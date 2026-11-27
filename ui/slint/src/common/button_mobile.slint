@@ -9,6 +9,7 @@ export component ButtonMobile inherits Rectangle {
     in property <MouseCursor> mouse_cursor: pointer;
     in property <length> font_size: Theme.caption;
     in property <length> padding_h: Theme.paddingMd;
+    in property <color> text_color: Theme.textInverse;
     out property <bool> has_hover: touch.has-hover;
     out property <bool> pressed: touch.pressed;
 
@@ -44,7 +45,7 @@ export component ButtonMobile inherits Rectangle {
 
             Image {
                 source: root.icon;
-                colorize: Theme.textInverse;
+                colorize: root.text_color;
                 width: Theme.sizeXs;
                 height: Theme.sizeXs;
             }
@@ -54,7 +55,7 @@ export component ButtonMobile inherits Rectangle {
             accessible-role: none;
             vertical-alignment: center;
             text: root.text;
-            color: Theme.textInverse;
+            color: root.text_color;
             font-size: root.font_size;
         }
     }

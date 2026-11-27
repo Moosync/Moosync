@@ -59,19 +59,31 @@ pub const EXTENSION_LOCK_FILE: &str = "extension.lock";
 static ENV_VAR_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{([A-Z_][A-Z0-9_]*)\}").unwrap());
 
-/// Resolves `{CACHE_DIR}` and `{ENV_VAR}` placeholders in extension paths or
-/// binary names.
+/// Resolves `{CACHE_DIR}`, `{EXT_DIR}`, and `{ENV_VAR}` placeholders in
+/// extension paths or binary names.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn resolve_env_vars(input: &str, ext_cache_dir: &Path) -> String {
+pub fn resolve_path_vars(input: &str, ext_cache_dir: &Path, ext_dir: Option<&Path>) -> String {
     ENV_VAR_REGEX
         .replace_all(input, |caps: &Captures| {
             let var_name = &caps[1];
             if var_name == "CACHE_DIR" {
                 return ext_cache_dir.to_string_lossy().to_string();
             }
+            if var_name == "EXT_DIR"
+                && let Some(dir) = ext_dir
+            {
+                return dir.to_string_lossy().to_string();
+            }
             env::var(var_name).unwrap_or_default()
         })
         .to_string()
+}
+
+/// Resolves `{CACHE_DIR}` and `{ENV_VAR}` placeholders in extension paths or
+/// binary names.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn resolve_env_vars(input: &str, ext_cache_dir: &Path) -> String {
+    resolve_path_vars(input, ext_cache_dir, None)
 }
 pub use sanitize::Sanitize;
 

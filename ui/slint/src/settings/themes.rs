@@ -264,79 +264,74 @@ impl ThemesPageHandler {
             .value::<String>()
             .unwrap_or_else(|| "default".to_string());
 
-        let mut target_theme_id = active_theme_id.clone();
-
-        if active_theme_id != "current" {
-            let active_theme = theme_holder
-                .inner
-                .load_theme(active_theme_id.clone())
-                .unwrap_or_else(|_| ThemeDetails {
+        let mut theme = match theme_holder.inner.load_theme(active_theme_id.clone()) {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                tracing::warn!(
+                    "Active theme '{}' could not be loaded ({:?}); falling back to 'default'",
+                    active_theme_id,
+                    err
+                );
+                ThemeDetails {
                     id: "default".to_string(),
                     name: "Default".to_string(),
                     ..Default::default()
-                });
-
-            let mut current_theme = active_theme.clone();
-            current_theme.id = "current".to_string();
-            current_theme.name = "Current".to_string();
-            current_theme.author = Some("Me".to_string());
-            current_theme.description = Some("Modified theme".to_string());
-
-            if let Err(e) = theme_holder.inner.save_theme(current_theme) {
-                tracing::error!("Failed to clone active theme to 'current': {:?}", e);
-                return;
+                }
             }
+        };
 
+        if theme.id != "current" {
+            theme.id = "current".to_string();
+            theme.name = "Current".to_string();
+            theme.author = Some("Me".to_string());
+            theme.description = Some("Modified theme".to_string());
+        }
+
+        let mut theme_item = theme
+            .theme
+            .clone()
+            .unwrap_or_else(types::prelude::get_default_theme_item);
+
+        // Insert all pending changes before saving so listeners never see a
+        // stale 'current' theme
+        for (name, val) in pending_changes.drain() {
+            theme_item.set_constant(&name, val);
+        }
+        theme.theme = Some(theme_item);
+
+        if let Err(e) = theme_holder.inner.save_theme(theme.clone()) {
+            tracing::error!("Failed to save theme modifications to 'current': {:?}", e);
+            return;
+        }
+
+        if active_theme_id != "current" {
             let mut pref_item = (*ACTIVE_THEME_ID).clone();
             pref_item.value = Some(PreferenceValue {
                 value: Some(preference_value::Value::StringValue("current".to_string())),
             });
-            let _ = preference_config.inner.save(pref_item);
-            target_theme_id = "current".to_string();
+            if let Err(e) = preference_config.inner.save(pref_item) {
+                tracing::error!("Failed to save active theme preference 'current': {:?}", e);
+            }
         }
 
-        match theme_holder.inner.load_theme(target_theme_id.clone()) {
-            Ok(mut theme) => {
-                let mut theme_item = theme
-                    .theme
-                    .clone()
-                    .unwrap_or_else(types::prelude::get_default_theme_item);
+        let configs = Self::get_all_theme_configs(&theme_holder.inner);
 
-                // Insert all pending changes
-                for (name, val) in pending_changes.drain() {
-                    theme_item.set_constant(&name, val);
-                }
-                theme.theme = Some(theme_item);
+        let _ = slint::invoke_from_event_loop({
+            let main_window_weak = main_window_weak.clone();
+            move || {
+                if let Some(main_window) = main_window_weak.upgrade() {
+                    let themes_props = main_window.global::<ThemesPageProps>();
+                    themes_props.set_active_theme_id("current".into());
+                    Self::apply_theme(&main_window, &theme);
 
-                if let Err(e) = theme_holder.inner.save_theme(theme.clone()) {
-                    tracing::error!("Failed to save theme modifications to 'current': {:?}", e);
-                    return;
-                }
-
-                let configs = Self::get_all_theme_configs(&theme_holder.inner);
-
-                let _ = slint::invoke_from_event_loop({
-                    let main_window_weak = main_window_weak.clone();
-                    let target_theme_id = target_theme_id.clone();
-                    move || {
-                        if let Some(main_window) = main_window_weak.upgrade() {
-                            let themes_props = main_window.global::<ThemesPageProps>();
-                            themes_props.set_active_theme_id(target_theme_id.into());
-                            Self::apply_theme(&main_window, &theme);
-
-                            let vec_model = slint::VecModel::default();
-                            for c in configs {
-                                vec_model.push(c);
-                            }
-                            themes_props.set_available_themes(slint::ModelRc::new(vec_model));
-                        }
+                    let vec_model = slint::VecModel::default();
+                    for c in configs {
+                        vec_model.push(c);
                     }
-                });
+                    themes_props.set_available_themes(slint::ModelRc::new(vec_model));
+                }
             }
-            Err(e) => {
-                tracing::error!("Failed to load theme '{}': {:?}", target_theme_id, e);
-            }
-        }
+        });
     }
 }
 

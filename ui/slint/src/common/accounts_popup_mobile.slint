@@ -74,22 +74,21 @@ component GoogleAccountRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
 
-            Text {
-                accessible-role: none;
-                text: root.item.logged_in ? @tr("Sign out") : @tr("Sign in");
-                font-size: Theme.caption;
-                font-weight: 600;
-                color: root.item.logged_in ? Theme.danger : Theme.accent;
+            Rectangle {
+                width: Theme.statusDotSize;
+                height: Theme.statusDotSize;
+                border-radius: self.width / 2;
+                background: root.item.logged_in ? Theme.statusInfo : Theme.statusOff;
             }
         }
     }
 }
 
 export component AccountsPopupMobile inherits Rectangle {
+    in property <bool> is_open: true;
     callback close();
 
     property <bool> is_closing: false;
-    property <bool> accounts_expanded: true;
 
     close_timer := Timer {
         interval: Theme.durationMedium;
@@ -108,7 +107,13 @@ export component AccountsPopupMobile inherits Rectangle {
     }
 
     init => {
-        root.ease_progress = 1.0;
+        if (root.is_open) {
+            root.ease_progress = 1.0;
+        }
+    }
+
+    changed is_open => {
+        root.ease_progress = root.is_open ? 1.0 : 0.0;
     }
 
     width: 100%;
@@ -133,19 +138,22 @@ export component AccountsPopupMobile inherits Rectangle {
 
     // Google app style floating accounts card
     dialog_card := Rectangle {
+        property <length> max_card_height: parent.height - (Theme.mobileTopBarPaddingTop + Theme.spacingMd) - (Theme.paddingXl + Theme.spacingMd + Theme.mobileBottomBarPaddingBottom);
+
         accessible-role: button;
         accessible-label: "Accounts Card";
         accessible-value: "\{root.ease_progress}";
         x: Theme.paddingLg;
         y: (Theme.mobileTopBarPaddingTop + Theme.spacingMd) + (1.0 - root.ease_progress) * 20px;
         width: parent.width - (Theme.paddingLg * 2);
-        height: Math.min(parent.height - (Theme.mobileTopBarPaddingTop + Theme.spacingMd) - Theme.paddingLg, card_layout.preferred-height);
+        height: Math.min(self.max_card_height, card_layout.preferred-height);
         background: Theme.secondary;
         border-radius: Theme.mobileBottomSheetRadius;
         opacity: root.ease_progress;
         clip: true;
 
         card_layout := VerticalLayout {
+            height: 100%;
             padding: Theme.paddingLg;
             spacing: Theme.spacingMd;
             alignment: start;
@@ -182,142 +190,19 @@ export component AccountsPopupMobile inherits Rectangle {
                 }
             }
 
-            // Hero profile avatar, greeting, and Settings pill
-            VerticalLayout {
-                alignment: center;
-                spacing: Theme.spacingSm;
-
-                HorizontalLayout {
-                    alignment: center;
-
-                    Rectangle {
-                        width: Theme.size6Xl;
-                        height: Theme.size6Xl;
-                        border-radius: self.width / 2;
-                        background: Theme.primary;
-                        border-width: Theme.borderWidthLg;
-                        border-color: Theme.accent;
-
-                        Image {
-                            width: Theme.iconSizeXl;
-                            height: Theme.iconSizeXl;
-                            source: @image-url("../icons/profile.svg");
-                            colorize: Theme.textPrimary;
-                        }
-                    }
-                }
-
-                Text {
-                    text: AccountsProps.accounts.length > 0 ? @tr("Manage your accounts") : @tr("Welcome to Moosync");
-                    font-size: Theme.modelTitle;
-                    font-weight: 600;
-                    color: Theme.textPrimary;
-                    horizontal-alignment: center;
-                }
-
-                HorizontalLayout {
-                    alignment: center;
-
-                    PillButton {
-                        text: @tr("Settings");
-                        has_custom_layout: true;
-                        background: transparent;
-                        border-width: Theme.borderWidth;
-                        border-color: Theme.divider;
-                        clicked => {
-                            if (!root.is_closing) {
-                                root.is_closing = true;
-                                SettingsState.show_settings = true;
-                                close_timer.running = true;
-                            }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: Theme.paddingLg;
-                            padding-right: Theme.paddingLg;
-                            spacing: Theme.spacingSm;
-                            alignment: center;
-
-                            VerticalLayout {
-                                alignment: center;
-
-                                Image {
-                                    width: Theme.iconSizeSm;
-                                    height: Theme.iconSizeSm;
-                                    source: @image-url("../icons/settings.svg");
-                                    colorize: Theme.textPrimary;
-                                }
-                            }
-
-                            Text {
-                                accessible-role: none;
-                                text: @tr("Settings");
-                                font-size: Theme.caption;
-                                font-weight: 600;
-                                color: Theme.textPrimary;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
-            }
-
             // Grouped accounts card
             Rectangle {
+                vertical-stretch: 1;
+                min-height: 0px;
                 background: Theme.primary;
                 border-radius: Theme.borderRadiusXl;
                 clip: true;
 
                 VerticalLayout {
+                    height: 100%;
                     alignment: start;
 
-                    // Expand/collapse header row
-                    Rectangle {
-                        height: Theme.size4Xl;
-                        background: expand_touch.pressed ? Theme.secondary.darker(0.1) : transparent;
-
-                        expand_touch := TouchArea {
-                            accessible-role: button;
-                            accessible-label: root.accounts_expanded ? @tr("Hide more accounts") : @tr("Show more accounts");
-                            clicked => {
-                                root.accounts_expanded = !root.accounts_expanded;
-                            }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: Theme.paddingMd;
-                            padding-right: Theme.paddingMd;
-                            alignment: space-between;
-
-                            Text {
-                                accessible-role: none;
-                                text: root.accounts_expanded ? @tr("Hide more accounts") : @tr("Show more accounts");
-                                font-size: Theme.caption;
-                                font-weight: 600;
-                                color: Theme.textPrimary;
-                                vertical-alignment: center;
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-
-                                Image {
-                                    width: Theme.iconSizeSm;
-                                    height: Theme.iconSizeSm;
-                                    source: @image-url("../icons/chevron.svg");
-                                    colorize: Theme.textSecondary;
-                                    transform-rotation: root.accounts_expanded ? Theme.angle180 : Theme.angle0;
-                                }
-                            }
-                        }
-                    }
-
-                    if (root.accounts_expanded): Rectangle {
-                        height: Theme.borderWidth;
-                        background: Theme.divider;
-                    }
-
-                    if (root.accounts_expanded && AccountsProps.accounts.length == 0): Rectangle {
+                    if (AccountsProps.accounts.length == 0): Rectangle {
                         height: Theme.size5Xl;
 
                         Text {
@@ -329,11 +214,17 @@ export component AccountsPopupMobile inherits Rectangle {
                         }
                     }
 
-                    if (root.accounts_expanded): ScrollView {
-                        max-height: 240px;
+                    if (AccountsProps.accounts.length > 0): ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        preferred-height: accounts_list_layout.preferred-height;
+                        horizontal-scrollbar-policy: always-off;
 
-                        VerticalLayout {
+                        accounts_list_layout := VerticalLayout {
+                            width: parent.visible-width;
                             alignment: start;
+                            padding-top: Theme.paddingXs;
+                            padding-bottom: Theme.paddingXs;
 
                             for item[idx] in AccountsProps.accounts: VerticalLayout {
                                 if idx > 0: Rectangle {
@@ -355,6 +246,52 @@ export component AccountsPopupMobile inherits Rectangle {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                PillButton {
+                    text: @tr("Settings");
+                    has_custom_layout: true;
+                    background: transparent;
+                    border-width: Theme.borderWidth;
+                    border-color: Theme.divider;
+                    clicked => {
+                        if (!root.is_closing) {
+                            root.is_closing = true;
+                            SettingsState.show_settings = true;
+                            close_timer.running = true;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.paddingLg;
+                        padding-right: Theme.paddingLg;
+                        spacing: Theme.spacingSm;
+                        alignment: center;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Image {
+                                width: Theme.iconSizeSm;
+                                height: Theme.iconSizeSm;
+                                source: @image-url("../icons/settings.svg");
+                                colorize: Theme.textPrimary;
+                            }
+                        }
+
+                        Text {
+                            accessible-role: none;
+                            text: @tr("Settings");
+                            font-size: Theme.caption;
+                            font-weight: 600;
+                            color: Theme.textPrimary;
+                            vertical-alignment: center;
                         }
                     }
                 }

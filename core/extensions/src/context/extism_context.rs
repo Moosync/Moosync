@@ -27,7 +27,7 @@ use crate::{
     errors::ExtensionError,
     extension::Extension,
     models::SanitizeCommand,
-    resolve_env_vars,
+    resolve_path_vars,
     sanitize::Sanitize,
 };
 
@@ -127,7 +127,9 @@ impl TryFrom<&Extension> for Arc<ExtismContext> {
         }
 
         if let Some(permissions) = &manifest.permissions {
-            let allowed_paths = ExtismContext::get_allowed_paths(permissions, &ext_cache_dir);
+            let ext_dir = Path::new(&manifest.extension_entry).parent();
+            let allowed_paths =
+                ExtismContext::get_allowed_paths(permissions, &ext_cache_dir, ext_dir);
             plugin_manifest = plugin_manifest
                 .with_allowed_hosts(permissions.hosts.iter().map(|h| h.host.clone()))
                 .with_allowed_paths(allowed_paths.into_iter())
@@ -199,13 +201,14 @@ impl ExtismContext {
     pub(crate) fn get_allowed_paths(
         permissions: &ManifestPermissions,
         ext_cache_dir: &Path,
+        ext_dir: Option<&Path>,
     ) -> HashMap<String, PathBuf> {
         let mut allowed_paths = HashMap::new();
 
         for p in &permissions.paths {
             let key = &p.source;
             let value = &p.target;
-            let parsed = resolve_env_vars(key.as_str(), ext_cache_dir);
+            let parsed = resolve_path_vars(key.as_str(), ext_cache_dir, ext_dir);
 
             let Ok(parsed_path) = PathBuf::from_str(&parsed);
             if !parsed_path.exists()

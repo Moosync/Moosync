@@ -5,31 +5,6 @@ import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks } from "../callbacks.slint";
 
 export { ButtonItem }
-export component GroupActionButtonMobile inherits PillButton {
-    in property <bool> is_destructive: false;
-    in property <bool> is_neutral: false;
-
-    has_custom_layout: true;
-    border-width: Theme.borderWidth;
-    border-color: is_destructive ? (root.has_hover ? Theme.danger : Theme.textSecondary) : is_neutral ? Theme.secondary : Theme.accent;
-    background: is_destructive ? (root.pressed ? Theme.danger : transparent) : is_neutral ? Theme.secondary : Theme.accent;
-    opacity: root.pressed ? 0.7 : (root.has_hover ? 0.85 : 1.0);
-
-    animate border-color { duration: Theme.durationFast; }
-    animate background { duration: Theme.durationFast; }
-    animate opacity { duration: Theme.durationFastest; }
-
-    Text {
-        accessible-role: none;
-        text: root.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        color: is_destructive ? (root.pressed ? Theme.textInverse : (root.has_hover ? Theme.danger : Theme.textPrimary)) : root.is_neutral ? Theme.textPrimary : Theme.textInverse;
-        font-size: Theme.body;
-        animate color { duration: Theme.durationFast; }
-    }
-}
-
 export component ButtonGroupMobile inherits VerticalLayout {
     in property <PreferenceItem> preference;
     in property <string> title: root.preference.title;
@@ -67,8 +42,9 @@ export component ButtonGroupMobile inherits VerticalLayout {
         spacing: Theme.spacingMd;
         alignment: start;
 
-        for btn in buttons: GroupActionButtonMobile {
+        for btn in buttons: PillButton {
             text: btn.text;
+            filled: !btn.is_destructive;
             is_destructive: btn.is_destructive;
             is_neutral: btn.is_neutral;
 
@@ -96,7 +72,7 @@ export component ButtonGroupMobile inherits VerticalLayout {
             spacing: Theme.spacingMd;
             alignment: start;
 
-            for opt in root.preference.options: GroupActionButtonMobile {
+            for opt in root.preference.options: PillButton {
                 text: opt.label != "" ? opt.label : opt.id;
                 is_neutral: root.preference.value_string != opt.id;
 

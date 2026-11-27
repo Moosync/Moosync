@@ -230,9 +230,10 @@ export global Theme {
     in-out property <length> confirmModalHeight: 160px;
 
     // Mobile UI Specific Dimensions
-    in-out property <length> mobileBottomNavHeight: 72px;
+    in-out property <length> mobileBottomBarPaddingBottom: 0px;
+    in-out property <length> mobileBottomNavHeight: 72px + self.mobileBottomBarPaddingBottom;
     in-out property <length> mobileMiniPlayerHeight: 60px;
-    in-out property <length> mobileDockingSpacerHeight: 132px;
+    in-out property <length> mobileDockingSpacerHeight: self.mobileBottomNavHeight + self.mobileMiniPlayerHeight;
     in-out property <length> mobileMiniPlayerProgressHeight: 2px;
     in-out property <length> mobilePlayPauseButtonSize: 44px;
     in-out property <length> mobilePlayPauseIconSize: 24px;

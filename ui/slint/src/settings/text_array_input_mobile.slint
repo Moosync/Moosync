@@ -1,8 +1,11 @@
 import { Theme } from "../constants_mobile.slint";
 import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks, UtilCallbacks } from "../callbacks.slint";
-import { Button } from "../common/button_mobile.slint";
+import { PillButton } from "../common/pill_button_mobile.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
+import {
+    ScrollableTextInputMobile,
+} from "../common/scrollable_text_input_mobile.slint";
 
 export component TextArrayInputMobile inherits VerticalLayout {
     in property <PreferenceItem> preference;
@@ -48,7 +51,7 @@ export component TextArrayInputMobile inherits VerticalLayout {
         if root.preference.id == "extension_registries": VerticalLayout {
             alignment: center;
 
-            Button {
+            PillButton {
                 text: @tr("Refresh");
                 clicked => {
                     AppCallbacks.refresh_extension_registries();
@@ -63,8 +66,9 @@ export component TextArrayInputMobile inherits VerticalLayout {
 
         Rectangle {
             horizontal-stretch: 1;
+            min-width: 0px;
             border-radius: Theme.borderRadiusLg;
-            border-color: (root.new_text != "" && !root.is_valid) ? Theme.danger : (text_input.has-focus ? Theme.accent : Theme.textSecondary.transparentize(Theme.percent60));
+            border-color: (root.new_text != "" && !root.is_valid) ? Theme.danger : (text_input.has_focus ? Theme.accent : Theme.textSecondary.transparentize(Theme.percent60));
             border-width: Theme.borderWidth;
             background: Theme.secondary.transparentize(Theme.percent50);
             clip: true;
@@ -73,63 +77,35 @@ export component TextArrayInputMobile inherits VerticalLayout {
                 padding-left: Theme.paddingMd;
                 padding-right: Theme.paddingMd;
 
-                Rectangle {
+                text_input := ScrollableTextInputMobile {
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    clip: true;
-
-                    if (text_input.text == "" && root.placeholder != ""): Text {
-                        text: root.placeholder;
-                        color: Theme.textSecondary;
-                        font-size: Theme.body;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-
-                    text_input := TextInput {
-                        property <length> computed_x;
-
-                        x: Math.min(0px, Math.max(parent.width - self.width - self.text-cursor-width, self.computed_x));
-                        width: Math.max(parent.width - self.text-cursor-width, self.preferred-width);
-                        height: 100%;
-                        vertical-alignment: center;
-                        color: Theme.textPrimary;
-                        font-size: Theme.body;
-
-                        cursor-position-changed(cursor-position) => {
-                            if cursor-position.x + self.computed_x < 0px {
-                                self.computed_x = - cursor-position.x;
-                            } else if cursor-position.x + self.computed_x > parent.width - self.text-cursor-width {
-                                self.computed_x = parent.width - cursor-position.x - self.text-cursor-width;
-                            }
-                        }
-
-                        edited => {
-                            root.new_text = self.text;
-                        }
-                    }
+                    text <=> root.new_text;
+                    placeholder: root.placeholder;
                 }
             }
         }
 
-        Button {
-            text: @tr("Add");
-            icon: @image-url("../icons/plus.svg");
-            height: Theme.size4Xl;
-            clicked => {
-                if (root.new_text != "" && root.is_valid) {
-                    if (root.preference.id != "") {
-                        AppCallbacks.preference_changed({
-                            id: root.preference.id,
-                            value_string: root.new_text,
-                            value_bool: false,
-                            value_number: 0.0,
-                            value_list: []
-                        });
+        VerticalLayout {
+            alignment: center;
+
+            PillButton {
+                text: @tr("Add");
+                icon: @image-url("../icons/plus.svg");
+                clicked => {
+                    if (root.new_text != "" && root.is_valid) {
+                        if (root.preference.id != "") {
+                            AppCallbacks.preference_changed({
+                                id: root.preference.id,
+                                value_string: root.new_text,
+                                value_bool: false,
+                                value_number: 0.0,
+                                value_list: []
+                            });
+                        }
+                        root.added(root.new_text);
+                        root.new_text = "";
                     }
-                    root.added(root.new_text);
-                    text_input.text = "";
-                    root.new_text = "";
                 }
             }
         }
@@ -163,7 +139,7 @@ export component TextArrayInputMobile inherits VerticalLayout {
 
                 IconButton {
                     icon_source: @image-url("../icons/cross.svg");
-                    icon_size: Theme.extraSmall;
+                    icon_size: Theme.iconSizeMd;
                     width: Theme.mobileButtonSize;
                     height: Theme.mobileButtonSize;
                     clicked => {

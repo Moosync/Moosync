@@ -43,7 +43,7 @@ fn test_get_allowed_paths() {
         binaries: vec![],
     };
 
-    let allowed = ExtismContext::get_allowed_paths(&permissions, &cache_dir);
+    let allowed = ExtismContext::get_allowed_paths(&permissions, &cache_dir, None);
 
     assert_some!(allowed.get(&existing_sub.to_string_lossy().to_string()));
     assert_some!(allowed.get(&env_sub.to_string_lossy().to_string()));

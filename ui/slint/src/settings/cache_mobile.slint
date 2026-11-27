@@ -1,7 +1,7 @@
 import { Theme } from "../constants_mobile.slint";
 import { SettingsPageLayoutMobile } from "settings_page_layout_mobile.slint";
 import { CacheState } from "cache_props.slint";
-import { GroupActionButtonMobile } from "button_group_mobile.slint";
+import { PillButton } from "../common/pill_button_mobile.slint";
 import { ActionGroupMobile } from "action_group_mobile.slint";
 import { PreferenceType } from "preferences.slint";
 
@@ -35,7 +35,7 @@ export component CachePageMobile inherits SettingsPageLayoutMobile {
                 spacing: Theme.spacingSm;
                 alignment: start;
 
-                GroupActionButtonMobile {
+                PillButton {
                     width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingLg);
                     text: @tr("Refresh");
                     is_neutral: true;
@@ -44,18 +44,20 @@ export component CachePageMobile inherits SettingsPageLayoutMobile {
                     }
                 }
 
-                if CacheState.orphan_caches.length > 0: GroupActionButtonMobile {
+                if CacheState.orphan_caches.length > 0: PillButton {
                     width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingLg);
                     text: @tr("Clear Orphans");
+                    filled: false;
                     is_destructive: true;
                     clicked => {
                         CacheState.clear_all_orphans();
                     }
                 }
 
-                GroupActionButtonMobile {
+                PillButton {
                     width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingLg);
                     text: @tr("Clear All");
+                    filled: false;
                     is_destructive: true;
                     clicked => {
                         CacheState.clear_all_cache();

@@ -1,6 +1,7 @@
 import { Theme } from "../constants_mobile.slint";
 import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks } from "../callbacks.slint";
+import { SettingsState } from "settings_props.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
 
 export component SingleFileInputMobile inherits VerticalLayout {
@@ -9,6 +10,16 @@ export component SingleFileInputMobile inherits VerticalLayout {
     in property <string> subtitle: root.preference.subtitle;
     in property <string> filter: "";
     in-out property <string> value: root.preference.value_string;
+    property <bool> waiting_for_pick: false;
+    property <string> async_picked_path: SettingsState.picked_file_path;
+
+    changed async_picked_path => {
+        if (root.waiting_for_pick && root.async_picked_path != "") {
+            root.waiting_for_pick = false;
+            root.value = root.async_picked_path;
+            root.browse_clicked();
+        }
+    }
 
     callback browse_clicked();
 
@@ -62,8 +73,12 @@ export component SingleFileInputMobile inherits VerticalLayout {
                 width: Theme.mobileButtonSize;
                 height: Theme.mobileButtonSize;
                 clicked => {
+                    root.waiting_for_pick = true;
+                    SettingsState.picked_file_path = "";
+                    SettingsState.picker_target_id = root.preference.id;
                     let chosen = root.filter != "" ? AppCallbacks.open_file_picker(root.filter) : AppCallbacks.open_directory_picker();
                     if (chosen != "") {
+                        root.waiting_for_pick = false;
                         if (root.preference.id != "") {
                             AppCallbacks.preference_changed({
                                 id: root.preference.id,

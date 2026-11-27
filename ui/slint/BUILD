@@ -423,6 +423,7 @@ SLINT_SOURCES = [
     "src/common/save_theme_modal_props.slint",
     "src/common/scroll_activity.slint",
     "src/common/scroll_activity_mobile.slint",
+    "src/common/scrollable_text_input_mobile.slint",
     "src/common/selection_props.slint",
     "src/common/song_details.slint",
     "src/common/song_details_mobile.slint",
@@ -523,6 +524,7 @@ SLINT_SOURCES = [
     "src/settings/logs.slint",
     "src/settings/logs_mobile.slint",
     "src/settings/toggle.slint",
+    "src/settings/toggle_base.slint",
     "src/settings/toggle_mobile.slint",
     "src/sidebar/sidebar.slint",
     "src/sidebar/sidebar_button.slint",
@@ -674,6 +676,7 @@ rust_shared_library(
     srcs = ["src/main.rs"],
     crate_name = "slint_app",
     edition = "2021",
+    rustc_flags = ["-Clink-arg=-Wl,-z,max-page-size=16384"],
     target_compatible_with = ["@platforms//os:android"],
     deps = [
         ":slint_app_lib",

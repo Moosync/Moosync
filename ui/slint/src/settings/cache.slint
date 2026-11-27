@@ -1,7 +1,7 @@
 import { Theme } from "../constants.slint";
 import { SettingsPageLayout } from "settings_page_layout.slint";
 import { CacheState } from "cache_props.slint";
-import { GroupActionButton } from "button_group.slint";
+import { PillButton } from "../common/pill_button.slint";
 import { ActionGroup } from "action_group.slint";
 import { PreferenceType } from "preferences.slint";
 
@@ -44,7 +44,7 @@ export component CachePage inherits SettingsPageLayout {
                 VerticalLayout {
                     alignment: center;
 
-                    GroupActionButton {
+                    PillButton {
                         width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXl);
                         text: @tr("Refresh");
                         is_neutral: true;
@@ -57,9 +57,10 @@ export component CachePage inherits SettingsPageLayout {
                 if CacheState.orphan_caches.length > 0: VerticalLayout {
                     alignment: center;
 
-                    GroupActionButton {
+                    PillButton {
                         width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXl);
                         text: @tr("Clear Orphans");
+                        filled: false;
                         is_destructive: true;
                         clicked => {
                             CacheState.clear_all_orphans();
@@ -70,9 +71,10 @@ export component CachePage inherits SettingsPageLayout {
                 VerticalLayout {
                     alignment: center;
 
-                    GroupActionButton {
+                    PillButton {
                         width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXl);
                         text: @tr("Clear All");
+                        filled: false;
                         is_destructive: true;
                         clicked => {
                             CacheState.clear_all_cache();

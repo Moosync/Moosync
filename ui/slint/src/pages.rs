@@ -260,6 +260,9 @@ impl NavigationManager {
                     let Some(mw) = mw_weak_global.upgrade() else {
                         return false;
                     };
+                    if mw.invoke_close_all_modals() {
+                        return true;
+                    }
                     if nav_b_global.borrow_mut().go_back(&mw) {
                         life_b_global
                             .borrow_mut()

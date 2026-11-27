@@ -225,7 +225,15 @@ export component MainWindow inherits Window {
 
     public function close_all_modals() -> bool {
         let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode;
+        if (AccountsProps.show_accounts) {
+            root.accounts_closing = true;
+            accounts_close_timer.running = true;
+        }
         AccountsProps.show_accounts = false;
+        if (SettingsState.show_settings) {
+            root.settings_closing = true;
+            settings_close_timer.running = true;
+        }
         SettingsState.show_settings = false;
         SavePlaylistState.show_modal = false;
         SaveThemeState.show_modal = false;
@@ -372,6 +380,8 @@ export component MainWindow inherits Window {
             height: parent.height;
             y: 0px;
             visible: QueuePageProps.show_queue || player_sheet.is_dragging || player_sheet.y < player_sheet.collapsed_y;
+            is_dragging <=> player_sheet.is_dragging;
+            sheet_drag <=> player_sheet.sheet_drag;
         }
 
         BottomBarMobile {
@@ -436,66 +446,41 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Fixed touch area for queue drag down (restricted to top drag handle region)
-    if QueuePageProps.show_queue: TouchArea {
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: Theme.mobileQueueDragHandleHeight;
+    property <bool> accounts_closing: false;
+    property <bool> settings_closing: false;
 
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                player_sheet.is_dragging = true;
-            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                player_sheet.is_dragging = false;
-                if (player_sheet.sheet_drag > Theme.mobileSheetDismissThreshold) {
-                    QueuePageProps.show_queue = false;
-                }
-                player_sheet.sheet_drag = 0px;
-            }
-        }
-
-        moved => {
-            if (self.pressed) {
-                player_sheet.sheet_drag = Math.max(0px, self.mouse-y - self.pressed-y);
-            }
+    accounts_close_timer := Timer {
+        interval: Theme.durationNormal;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.accounts_closing = false;
         }
     }
 
-    // Cover image drag down area on Now Playing tab (holding cover drags down, excludes top buttons and bottom playback controls)
-    if QueuePageProps.show_queue && QueuePageProps.active_tab == 0: TouchArea {
-        x: (parent.width - self.width) / 2;
-        y: Theme.mobileCoverDragTop;
-        width: Math.min(parent.width - Theme.paddingLg * 2, Theme.mobileModalWidth);
-        height: self.width;
-
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                player_sheet.is_dragging = true;
-            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                player_sheet.is_dragging = false;
-                if (player_sheet.sheet_drag > Theme.mobileSheetDismissThreshold) {
-                    QueuePageProps.show_queue = false;
-                }
-                player_sheet.sheet_drag = 0px;
-            }
-        }
-
-        moved => {
-            if (self.pressed) {
-                player_sheet.sheet_drag = Math.max(0px, self.mouse-y - self.pressed-y);
-            }
+    settings_close_timer := Timer {
+        interval: Theme.durationMedium;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.settings_closing = false;
         }
     }
 
-    if AccountsProps.show_accounts: AccountsPopupMobile {
+    if AccountsProps.show_accounts || root.accounts_closing: AccountsPopupMobile {
+        is_open: AccountsProps.show_accounts;
         close => {
+            root.accounts_closing = true;
+            accounts_close_timer.running = true;
             AccountsProps.show_accounts = false;
         }
     }
 
-    if SettingsState.show_settings: SettingsMobile {
+    if SettingsState.show_settings || root.settings_closing: SettingsMobile {
+        is_open: SettingsState.show_settings;
         close => {
+            root.settings_closing = true;
+            settings_close_timer.running = true;
             SettingsState.show_settings = false;
         }
     }

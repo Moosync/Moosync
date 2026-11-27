@@ -189,6 +189,7 @@ pub fn run() {
         .get_or_init(|| StateManager::new(android_context).expect("StateManager::new failed"));
 
     let main_window = MainWindow::new().unwrap();
+    android_bridge::set_main_window(&main_window);
 
     setup_ui(&main_window, state_manager);
 

@@ -1,0 +1,125 @@
+import { PreferenceItem } from "preferences.slint";
+import { AppCallbacks } from "../callbacks.slint";
+
+export component ToggleGroupBase inherits Rectangle {
+    in property <PreferenceItem> preference;
+    in property <string> title: root.preference.title;
+    in property <string> subtitle: root.preference.subtitle;
+    in-out property <bool> checked: root.preference.value_bool;
+    in property <bool> full_row_clickable: false;
+
+    in property <length> spacing_md;
+    in property <length> spacing_xs;
+    in property <length> title_font_size;
+    in property <length> subtitle_font_size;
+    in property <length> toggle_width;
+    in property <length> toggle_height;
+    in property <length> toggle_thumb_size;
+    in property <length> border_width_lg;
+    in property <duration> duration_fast;
+    in property <color> text_primary;
+    in property <color> text_secondary;
+    in property <color> accent;
+
+    callback toggled(bool);
+
+    function toggle_state() {
+        root.checked = !root.checked;
+        if (root.preference.id != "") {
+            AppCallbacks.preference_changed({
+                id: root.preference.id,
+                value_string: "",
+                value_bool: root.checked,
+                value_number: 0.0,
+                value_list: []
+            });
+        }
+        root.toggled(root.checked);
+    }
+
+    width: 100%;
+    accessible-role: AccessibleRole.checkbox;
+    accessible-label: root.title;
+    accessible-checked: root.checked;
+    accessible-value: root.checked ? "true" : "false";
+
+    if root.full_row_clickable: TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => {
+            root.toggle_state();
+        }
+    }
+
+    HorizontalLayout {
+        width: 100%;
+        spacing: root.spacing_md;
+        alignment: space-between;
+
+        // The Left Side: Text
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: root.spacing_xs;
+
+            Text {
+                width: 100%;
+                text: root.title;
+                font-size: root.title_font_size;
+                font-weight: 600;
+                wrap: word-wrap;
+                color: root.text_primary;
+            }
+
+            if (root.subtitle != ""): Text {
+                width: 100%;
+                text: root.subtitle;
+                font-size: root.subtitle_font_size;
+                wrap: word-wrap;
+                color: root.text_secondary;
+            }
+        }
+
+        // The Right Side: Toggle Switch
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: root.toggle_width;
+                height: root.toggle_height;
+
+                touch := TouchArea {
+                    enabled: !root.full_row_clickable;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.toggle_state();
+                    }
+                }
+
+                Rectangle {
+                    border-radius: self.height / 2;
+                    background: root.checked
+                        ? (touch.has-hover ? root.accent.brighter(0.1) : root.accent)
+                        : (touch.has-hover ? root.text_secondary.brighter(0.1) : root.text_secondary);
+
+                    animate background { duration: root.duration_fast; }
+
+                    thumb := Rectangle {
+                        width: root.toggle_thumb_size;
+                        height: root.toggle_thumb_size;
+                        border-radius: self.width / 2;
+                        background: root.text_primary;
+                        y: (parent.height - self.height) / 2;
+                        x: root.checked ? (root.toggle_width - self.width - root.border_width_lg) : root.border_width_lg;
+
+                        animate x {
+                            duration: root.duration_fast;
+                            easing: cubic-bezier(0.25, 0.8, 0.25, 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

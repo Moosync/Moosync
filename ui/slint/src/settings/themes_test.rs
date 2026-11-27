@@ -1,8 +1,10 @@
-use preferences::keys::THEME_REGISTRIES;
+use preferences::keys::{ACTIVE_THEME_ID, THEME_REGISTRIES};
+use preferences_proto::moosync::types::{PreferenceValue, preference_value};
 use rstest::rstest;
 use slint::{ComponentHandle, Model};
 use themes_proto::moosync::types::{ThemeDetails, ThemeItem, ThemeManifest};
 use tracing_test::traced_test;
+use types::prelude::ThemeItemExt;
 
 use crate::{
     MainWindow, ThemesPageProps,
@@ -163,5 +165,39 @@ async fn test_themes_page_handler_registry_and_remote(
         all_configs
             .iter()
             .any(|c| c.id == "remote_ocean" && c.registry == "Official")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_theme_constant_changed_creates_current_when_missing(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ThemesPageHandler::new(&main_window, &sm);
+    handler.initialize();
+
+    let mut pref_item = (*ACTIVE_THEME_ID).clone();
+    pref_item.value = Some(PreferenceValue {
+        value: Some(preference_value::Value::StringValue("current".to_string())),
+    });
+    sm.get_preference_config().inner.save(pref_item).unwrap();
+
+    main_window
+        .global::<crate::AppCallbacks>()
+        .invoke_theme_constant_changed("accent".into(), "rgba(96,165,250,1)".into());
+    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+
+    let saved = sm
+        .get_theme_holder()
+        .inner
+        .load_theme("current".to_string())
+        .expect("'current' theme should be created when missing");
+    assert_eq!(
+        saved.theme.unwrap().get_constant("accent").as_deref(),
+        Some("rgba(96,165,250,1)")
     );
 }

@@ -3,10 +3,29 @@ import { Theme } from "../constants_mobile.slint";
 
 export { PillButtonMobile as PillButton }
 export component PillButtonMobile inherits ButtonMobile {
+    in property <bool> filled: true;
+    in property <bool> is_destructive: false;
+    in property <bool> is_neutral: false;
+
     height: Theme.mobilePillButtonHeight;
     vertical-stretch: 0;
     horizontal-stretch: 0;
     border-radius: self.height / 2;
     font_size: Theme.caption;
     padding_h: Theme.paddingMd;
+    border-width: root.filled && !root.is_neutral ? 0px : Theme.borderWidth;
+    border-color: root.is_destructive ? (root.has_hover ? Theme.danger : Theme.textSecondary) : root.is_neutral ? Theme.secondary : Theme.accent;
+    background: root.filled ? (
+        root.is_destructive ? (root.pressed ? Theme.danger.darker(0.15) : (root.has_hover ? Theme.danger.darker(0.08) : Theme.danger)) :
+        root.is_neutral ? Theme.secondary :
+        (root.pressed ? Theme.accent.darker(0.15) : (root.has_hover ? Theme.accent.darker(0.08) : Theme.accent))) : (
+        root.is_destructive ? (root.pressed ? Theme.danger : transparent) :
+        root.is_neutral ? (root.pressed ? Theme.secondary : transparent) :
+        (root.pressed ? Theme.accent : transparent));
+    text_color: root.filled ? (root.is_neutral ? Theme.textPrimary : Theme.textInverse) : (
+        root.is_destructive ? (root.pressed ? Theme.textInverse : (root.has_hover ? Theme.danger : Theme.textPrimary)) :
+        root.is_neutral ? Theme.textPrimary :
+        (root.pressed ? Theme.textInverse : Theme.accent));
+
+    animate border-color { duration: Theme.durationFast; }
 }

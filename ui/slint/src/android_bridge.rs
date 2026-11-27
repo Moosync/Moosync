@@ -1,10 +1,91 @@
-use std::time::Duration;
+use std::{cell::RefCell, sync::Mutex, time::Duration};
 
 use jni::{
     Env, EnvUnowned, NativeMethod, jni_str,
     objects::{JClass, JString},
-    sys::jboolean,
+    sys::{jboolean, jfloat},
 };
+use slint::{ComponentHandle, Weak};
+
+use crate::{MainWindow, Theme};
+
+static PENDING_WINDOW_INSETS: Mutex<Option<(f32, f32)>> = Mutex::new(None);
+
+thread_local! {
+    static MAIN_WINDOW: RefCell<Option<Weak<MainWindow>>> = const { RefCell::new(None) };
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn apply_insets_to_window(main_window: &MainWindow, top_dp: f32, bottom_dp: f32) {
+    tracing::info!(
+        "apply_insets_to_window: top_dp={}, bottom_dp={}",
+        top_dp,
+        bottom_dp
+    );
+    let theme = main_window.global::<Theme>();
+    theme.set_mobileTopBarPaddingTop(top_dp.max(24.0));
+    theme.set_mobileBottomBarPaddingBottom(bottom_dp.max(0.0));
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn set_main_window(main_window: &MainWindow) {
+    MAIN_WINDOW.with(|cell| {
+        *cell.borrow_mut() = Some(main_window.as_weak());
+    });
+    match PENDING_WINDOW_INSETS.lock() {
+        Ok(guard) => {
+            if let Some((top_dp, bottom_dp)) = *guard {
+                apply_insets_to_window(main_window, top_dp, bottom_dp);
+            }
+        }
+        Err(err) => {
+            tracing::error!("Failed to lock PENDING_WINDOW_INSETS: {:?}", err);
+        }
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn with_main_window<F: FnOnce(&MainWindow) + Send + 'static>(callback: F) {
+    if let Err(err) = slint::invoke_from_event_loop(move || {
+        MAIN_WINDOW.with(|cell| {
+            if let Some(main_window) = cell.borrow().as_ref().and_then(|weak| weak.upgrade()) {
+                callback(&main_window);
+            }
+        });
+    }) {
+        tracing::error!("Failed to dispatch callback to Slint event loop: {:?}", err);
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub extern "system" fn native_on_window_insets_changed(
+    _env: EnvUnowned,
+    _class: JClass,
+    top_dp: jfloat,
+    bottom_dp: jfloat,
+) {
+    match PENDING_WINDOW_INSETS.lock() {
+        Ok(mut guard) => {
+            *guard = Some((top_dp, bottom_dp));
+        }
+        Err(err) => {
+            tracing::error!("Failed to lock PENDING_WINDOW_INSETS: {:?}", err);
+        }
+    }
+
+    if let Err(err) = slint::invoke_from_event_loop(move || {
+        MAIN_WINDOW.with(|cell| {
+            if let Some(main_window) = cell.borrow().as_ref().and_then(|weak| weak.upgrade()) {
+                apply_insets_to_window(&main_window, top_dp, bottom_dp);
+            }
+        });
+    }) {
+        tracing::debug!(
+            "Could not dispatch window insets to Slint event loop yet: {:?}",
+            err
+        );
+    }
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub extern "system" fn native_on_back_pressed(_env: EnvUnowned, _class: JClass) -> jboolean {
@@ -82,6 +163,13 @@ pub fn register_ui_natives(env: &mut Env, class: &JClass) -> Result<(), jni::err
                 jni_str!("nativeOnFilePicked"),
                 jni_str!("(Ljava/lang/String;)V"),
                 native_on_file_picked as *mut _,
+            )
+        },
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("nativeOnWindowInsetsChanged"),
+                jni_str!("(FF)V"),
+                native_on_window_insets_changed as *mut _,
             )
         },
     ];

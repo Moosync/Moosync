@@ -2,7 +2,7 @@ import { Button } from "button.slint";
 import { Theme } from "../constants.slint";
 
 export component TextButton inherits Button {
-    in property <color> text_color: Theme.accent;
+    text_color: Theme.accent;
     in property <int> font_weight: 600;
 
     has_custom_layout: true;

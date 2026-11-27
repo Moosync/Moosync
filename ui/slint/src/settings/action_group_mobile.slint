@@ -1,7 +1,7 @@
 import { Theme } from "../constants_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { PreferenceItem } from "preferences.slint";
-import { GroupActionButtonMobile } from "button_group_mobile.slint";
+import { PillButton } from "../common/pill_button_mobile.slint";
 
 export component ActionGroupMobile inherits Rectangle {
     in property <PreferenceItem> preference;
@@ -67,9 +67,10 @@ export component ActionGroupMobile inherits Rectangle {
                 padding-left: Theme.spacingXs;
                 padding-top: Theme.spacingXs;
 
-                GroupActionButtonMobile {
+                PillButton {
                     padding_h: Theme.paddingLg;
                     text: option.label;
+                    filled: !root.is_destructive;
                     is_destructive: root.is_destructive;
                     clicked => {
                         if (root.preference.id != "") {

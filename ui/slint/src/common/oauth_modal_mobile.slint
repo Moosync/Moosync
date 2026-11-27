@@ -21,7 +21,7 @@ export component OAuthModalMobile inherits Rectangle {
         padding-top: Theme.mobileTopBarPaddingTop;
         padding-left: Theme.paddingMd;
         padding-right: Theme.paddingMd;
-        padding-bottom: Theme.paddingMd;
+        padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
         spacing: Theme.spacingLg;
 
         // Top App Bar with back navigation
@@ -287,7 +287,7 @@ export component OAuthModalMobile inherits Rectangle {
         // Bottom Action Button / Loading Spinner
         HorizontalLayout {
             alignment: center;
-            padding-bottom: Theme.paddingMd;
+            padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
 
             if (!OAuthState.has_extra_content && OAuthState.is_submitting): Spinner {
                 accessible-role: progress-indicator;

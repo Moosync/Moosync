@@ -2,8 +2,10 @@ package app.moosync.android
 
 import android.app.NativeActivity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.WindowInsets
 
 class MainActivity : NativeActivity() {
     val deepLinkHandler = DeepLinkHandler()
@@ -20,7 +22,54 @@ class MainActivity : NativeActivity() {
         app.moosync.android.services.MoosyncService.isTaskRemoved = false
         super.onCreate(savedInstanceState)
         Log.d("MoosyncAndroid", "MainActivity onCreate - Slint app starting via NativeActivity")
+        setupWindowInsetsListener()
         deepLinkHandler.handleIntent(intent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            window?.decorView?.rootWindowInsets?.let { dispatchWindowInsets(it) }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        window?.decorView?.rootWindowInsets?.let { dispatchWindowInsets(it) }
+    }
+
+    private fun setupWindowInsetsListener() {
+        val decorView = window?.decorView ?: return
+        decorView.setOnApplyWindowInsetsListener { view, insets ->
+            dispatchWindowInsets(insets)
+            view.onApplyWindowInsets(insets)
+        }
+        decorView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            view.rootWindowInsets?.let { dispatchWindowInsets(it) }
+        }
+        decorView.requestApplyInsets()
+    }
+
+    private fun dispatchWindowInsets(insets: WindowInsets) {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val (topPx, bottomPx) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val sysInsets = insets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            val gestureInsets = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+            maxOf(sysInsets.top, gestureInsets.top) to maxOf(sysInsets.bottom, gestureInsets.bottom)
+        } else {
+            @Suppress("DEPRECATION")
+            insets.systemWindowInsetTop to insets.systemWindowInsetBottom
+        }
+        val topDp = topPx / density
+        val bottomDp = bottomPx / density
+        Log.d("MoosyncAndroid", "dispatchWindowInsets: topPx=$topPx bottomPx=$bottomPx density=$density topDp=$topDp bottomDp=$bottomDp")
+        try {
+            NativeBridge.nativeOnWindowInsetsChanged(topDp, bottomDp)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w("MoosyncAndroid", "nativeOnWindowInsetsChanged not yet registered", e)
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {

@@ -1,7 +1,7 @@
 import { Theme } from "../constants.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { PreferenceItem } from "preferences.slint";
-import { GroupActionButton } from "button_group.slint";
+import { PillButton } from "../common/pill_button.slint";
 
 export component ActionGroup inherits Rectangle {
     in property <PreferenceItem> preference;
@@ -69,9 +69,10 @@ export component ActionGroup inherits Rectangle {
             for option in root.preference.options: VerticalLayout {
                 alignment: center;
 
-                GroupActionButton {
+                PillButton {
                     width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXl);
                     text: option.label;
+                    filled: !root.is_destructive;
                     is_destructive: root.is_destructive;
                     clicked => {
                         if (root.preference.id != "") {

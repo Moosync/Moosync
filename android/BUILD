@@ -154,6 +154,7 @@ cc_import(
 android_binary(
     name = "moosync_apk",
     custom_package = "app.moosync.android",
+    debug_signing_keys = ["moosync_debug.keystore"],
     manifest = "AndroidManifest.xml",
     resource_files = glob(["res/**"]),
     deps = [

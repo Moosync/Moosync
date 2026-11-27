@@ -4,10 +4,17 @@ import {
     Constants,
     Theme,
 } from "../constants_mobile.slint";
+import { SongSelectionState } from "selection_props.slint";
 
 export component PageWrapperMobile inherits Rectangle {
     in property <Pages> page-type;
     in-out property <Pages> active-page;
+
+    changed active-page => {
+        if (root.active-page != root.page-type && SongSelectionState.selection_mode) {
+            SongSelectionState.trigger_clear_selection();
+        }
+    }
 
     pure function page-index(p: Pages) -> int {
         if (p == Pages.AllSongs) { return 0; }

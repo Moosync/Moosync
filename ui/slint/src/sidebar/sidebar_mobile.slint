@@ -52,7 +52,7 @@ export component SidebarMobile inherits Rectangle {
     HorizontalLayout {
         width: 100%;
         height: 100%;
-        padding-bottom: Theme.mobileBottomNavButtonPaddingBottom;
+        padding-bottom: Theme.mobileBottomNavButtonPaddingBottom + Theme.mobileBottomBarPaddingBottom;
         alignment: space-around;
 
         for item in root.items: SidebarButtonMobile {

@@ -396,7 +396,7 @@
     },
     "@@extensions_sdk+//:signing.bzl%signing": {
       "general": {
-        "bzlTransitiveDigest": "GCtNAVn2bKOLp5sO0xuUsk5KygRyrfSvnMDSgdiUZws=",
+        "bzlTransitiveDigest": "R+dYYXKyAIhBrYDfotZl8n4HOmXOuu6/IEpmCrJds3s=",
         "usagesDigest": "LggmC3o7Uqc+N4MK1o2/39HVcztM+GU1NnJ6WARR5uM=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},

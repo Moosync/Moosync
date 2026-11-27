@@ -1,0 +1,93 @@
+import { Theme } from "../constants_mobile.slint";
+
+export component ScrollableTextInputMobile inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <color> text_color: Theme.textPrimary;
+    in property <color> placeholder_color: Theme.textSecondary;
+    in property <length> font_size: Theme.body;
+    in property <int> font_weight: 400;
+    in property <InputType> input_type: InputType.text;
+    in property <bool> read_only: false;
+    out property <bool> has_focus: text_input.has-focus;
+
+    property <length> scroll_x: 0px;
+
+    callback edited(string);
+    callback accepted(string);
+
+    public function focus_input() {
+        text_input.focus();
+    }
+
+    public function select_all_text() {
+        text_input.select-all();
+    }
+
+    clip: true;
+    forward-focus: text_input;
+
+    if (text_input.text == "" && root.placeholder != ""): Text {
+        width: 100%;
+        height: 100%;
+        text: root.placeholder;
+        color: root.placeholder_color;
+        font-size: root.font_size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    text_input := TextInput {
+        x: Math.min(0px, Math.max(Math.min(0px, root.width - self.width), root.scroll_x));
+        y: 0px;
+        width: Math.max(root.width, self.preferred-width + self.text-cursor-width);
+        height: root.height;
+        text <=> root.text;
+        color: root.text_color;
+        font-size: root.font_size;
+        font-weight: root.font_weight;
+        input-type: root.input_type;
+        read-only: root.read_only;
+        single-line: true;
+        vertical-alignment: center;
+
+        cursor-position-changed(cursor_position) => {
+            if (cursor_position.x + root.scroll_x < 0px) {
+                root.scroll_x = -cursor_position.x;
+            } else if (cursor_position.x + root.scroll_x > root.width - self.text-cursor-width) {
+                root.scroll_x = root.width - cursor_position.x - self.text-cursor-width;
+            }
+        }
+
+        edited => {
+            root.edited(self.text);
+        }
+
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+
+    TouchArea {
+        property <length> drag_start_scroll_x: 0px;
+        width: 100%;
+        height: 100%;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.drag_start_scroll_x = root.scroll_x;
+            }
+        }
+
+        moved => {
+            if (self.pressed) {
+                let min_scroll = Math.min(0px, root.width - text_input.width);
+                root.scroll_x = Math.min(0px, Math.max(min_scroll, self.drag_start_scroll_x + (self.mouse-x - self.pressed-x)));
+            }
+        }
+
+        clicked => {
+            text_input.focus();
+        }
+    }
+}

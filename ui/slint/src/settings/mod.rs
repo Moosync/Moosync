@@ -12,8 +12,6 @@ use slint::{ComponentHandle, Model};
 use state_manager::StateManager;
 use tracing::Instrument;
 
-#[cfg(target_os = "android")]
-use crate::utils::android::get_android_context;
 use crate::{
     AppCallbacks, MainWindow,
     pages::PageHandler,
@@ -22,6 +20,11 @@ use crate::{
         system::SystemPageHandler, themes::ThemesPageHandler,
     },
     utils::autostart::update_auto_startup,
+};
+#[cfg(target_os = "android")]
+use crate::{
+    PreferenceChange, SettingsState, android_bridge::with_main_window,
+    utils::android::get_android_context,
 };
 
 pub mod cache;
@@ -74,89 +77,64 @@ fn select_file(filter: String) -> String {
 }
 
 #[cfg(target_os = "android")]
-static DIRECTORY_PICKER_TX: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> =
-    std::sync::Mutex::new(None);
-
-#[cfg(target_os = "android")]
-static FILE_PICKER_TX: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> =
-    std::sync::Mutex::new(None);
-
-#[cfg(target_os = "android")]
 #[tracing::instrument(level = "debug", skip_all)]
 fn select_directory() -> String {
-    let (tx, rx) = std::sync::mpsc::channel();
-    {
-        let mut guard = DIRECTORY_PICKER_TX.lock().unwrap();
-        *guard = Some(tx);
-    }
-
     let context = get_android_context();
     if let Err(err) = context.call_activity::<_, ()>("openDirectoryPicker", ()) {
         tracing::error!("Failed to invoke openDirectoryPicker via JNI: {:?}", err);
-        panic!("openDirectoryPicker failed: {:?}", err);
     }
-
-    rx.recv_timeout(std::time::Duration::from_secs(120))
-        .unwrap_or_default()
+    String::new()
 }
 
 #[cfg(target_os = "android")]
 #[tracing::instrument(level = "debug", skip_all)]
 fn select_file(filter: String) -> String {
-    let (tx, rx) = std::sync::mpsc::channel();
-    {
-        let mut guard = FILE_PICKER_TX.lock().unwrap();
-        *guard = Some(tx);
-    }
-
     let context = get_android_context();
     if let Err(err) = context.call_activity::<_, ()>("openFilePicker", filter.as_str()) {
         tracing::error!("Failed to invoke openFilePicker via JNI: {:?}", err);
-        panic!("openFilePicker failed: {:?}", err);
     }
+    String::new()
+}
 
-    rx.recv_timeout(std::time::Duration::from_secs(120))
-        .unwrap_or_default()
+#[cfg(target_os = "android")]
+#[tracing::instrument(level = "debug", skip_all)]
+fn dispatch_picked_path(path: String) {
+    if path.is_empty() {
+        return;
+    }
+    with_main_window(move |main_window| {
+        let settings_state = main_window.global::<SettingsState>();
+        let target_id = settings_state.get_picker_target_id().to_string();
+        settings_state.set_picker_target_id("".into());
+        settings_state.set_picked_file_path(path.clone().into());
+
+        let app_callbacks = main_window.global::<AppCallbacks>();
+        if target_id == "__install_extension__" {
+            app_callbacks.invoke_install_extension(path.into());
+        } else if !target_id.is_empty() {
+            app_callbacks.invoke_preference_changed(PreferenceChange {
+                id: target_id.into(),
+                value_string: path.into(),
+                value_bool: false,
+                value_number: 0.0,
+                value_list: Default::default(),
+            });
+        }
+    });
 }
 
 #[cfg(target_os = "android")]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn on_directory_picked(path: String) {
     tracing::info!("on_directory_picked: {}", path);
-    match DIRECTORY_PICKER_TX.lock() {
-        Ok(mut guard) => {
-            if let Some(tx) = guard.take() {
-                if let Err(err) = tx.send(path) {
-                    tracing::error!("Failed to send picked directory to channel: {:?}", err);
-                }
-            } else {
-                tracing::warn!("No pending directory picker receiver found");
-            }
-        }
-        Err(err) => {
-            tracing::error!("DIRECTORY_PICKER_TX lock poisoned: {:?}", err);
-        }
-    }
+    dispatch_picked_path(path);
 }
 
 #[cfg(target_os = "android")]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn on_file_picked(path: String) {
     tracing::info!("on_file_picked: {}", path);
-    match FILE_PICKER_TX.lock() {
-        Ok(mut guard) => {
-            if let Some(tx) = guard.take() {
-                if let Err(err) = tx.send(path) {
-                    tracing::error!("Failed to send picked file to channel: {:?}", err);
-                }
-            } else {
-                tracing::warn!("No pending file picker receiver found");
-            }
-        }
-        Err(err) => {
-            tracing::error!("FILE_PICKER_TX lock poisoned: {:?}", err);
-        }
-    }
+    dispatch_picked_path(path);
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

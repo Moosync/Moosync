@@ -1674,23 +1674,26 @@ async fn do_mobile_accounts_popup_google_layout(
     main_window: MainWindow,
     _state_manager: StateManager,
 ) {
-    let account = slint_app::AccountItem {
-        id: "acc_1".into(),
-        name: "Spotify".into(),
-        username: "testuser".into(),
-        logged_in: true,
-        package_name: "ext.spotify".into(),
-        ..Default::default()
-    };
+    let accounts: Vec<slint_app::AccountItem> = (1..=30)
+        .map(|i| slint_app::AccountItem {
+            id: format!("acc_{i}").into(),
+            name: format!("Account {i}").into(),
+            username: format!("user_{i}").into(),
+            logged_in: i % 2 == 0,
+            package_name: "ext.many_accounts".into(),
+            ..Default::default()
+        })
+        .collect();
     main_window
         .global::<AccountsProps>()
-        .set_accounts(ModelRc::new(VecModel::from(vec![account])));
+        .set_accounts(ModelRc::new(VecModel::from(accounts)));
     main_window
         .global::<AccountsProps>()
         .set_show_accounts(true);
 
     let opened = wait_until_timeout(Duration::from_secs(2), || {
-        ElementHandle::find_by_accessible_label(&main_window, "Hide more accounts").count() > 0
+        ElementHandle::find_by_accessible_label(&main_window, "Accounts Card").count() > 0
+            && ElementHandle::find_by_accessible_label(&main_window, "Close").count() > 0
     })
     .await;
     assert!(opened);
@@ -1707,16 +1710,16 @@ async fn do_mobile_accounts_popup_google_layout(
         "Close button should be on the right side of the Google-style accounts card"
     );
 
-    let toggle_btn = ElementHandle::find_by_accessible_label(&main_window, "Hide more accounts")
-        .next()
-        .unwrap();
-    click_element(&toggle_btn).await;
-
-    let collapsed = wait_until_timeout(Duration::from_secs(2), || {
-        ElementHandle::find_by_accessible_label(&main_window, "Show more accounts").count() > 0
-    })
-    .await;
-    assert!(collapsed);
+    let win_height = main_window.window().size().height as f32;
+    let card_bottom = card_handles[0].absolute_position().y + card_handles[0].size().height;
+    assert!(
+        card_bottom <= win_height,
+        "Accounts Card must not expand beyond screen (bottom={card_bottom}, win_height={win_height})"
+    );
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Hide more accounts").count(),
+        0
+    );
 
     main_window
         .global::<AccountsProps>()

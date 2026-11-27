@@ -1,5 +1,7 @@
 import { Theme } from "../constants_mobile.slint";
 import { IconButtonMobile } from "icon_button_mobile.slint";
+import { Button } from "button_mobile.slint";
+import { TextButton } from "text_button.slint";
 import { ScrollView } from "std-widgets.slint";
 import {
     ExtensionItem,
@@ -13,6 +15,7 @@ import { ExtensionDetailsState } from "extension_details_modal_props.slint";
 
 export component ExtensionDetailsModalMobile inherits Rectangle {
     in property <ExtensionItem> item: ExtensionDetailsState.item;
+    in property <bool> show_install_prompt: ExtensionDetailsState.show_install_prompt;
     callback close();
 
     width: 100%;
@@ -44,7 +47,7 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
         padding-top: Theme.mobileTopBarPaddingTop;
         padding-left: Theme.paddingMd;
         padding-right: Theme.paddingMd;
-        padding-bottom: Theme.paddingMd;
+        padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
         spacing: Theme.spacingLg;
 
         // Top App Bar with back navigation
@@ -77,6 +80,7 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
 
             VerticalLayout {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 alignment: center;
 
                 Text {
@@ -84,12 +88,14 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
                     font-size: Theme.modelTitle;
                     font-weight: 700;
                     color: Theme.textPrimary;
+                    overflow: elide;
                 }
 
                 Text {
                     text: "v" + root.item.version + (root.item.author != "" ? (" • " + root.item.author) : "");
                     font-size: Theme.caption;
                     color: Theme.textSecondary;
+                    overflow: elide;
                 }
             }
         }
@@ -97,12 +103,16 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
         // Details Container
         Rectangle {
             vertical-stretch: 1;
+            min-height: 0px;
             background: Theme.secondary;
             border-radius: Theme.borderRadiusXl;
             clip: true;
 
             ScrollView {
+                horizontal-scrollbar-policy: always-off;
+
                 VerticalLayout {
+                    width: parent.visible-width;
                     padding: Theme.paddingMd;
                     spacing: Theme.spacingMd;
                     alignment: start;
@@ -112,6 +122,7 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
                         font-size: Theme.body;
                         color: Theme.textPrimary;
                         wrap: word-wrap;
+                        min-width: 0px;
                     }
 
                     if root.item.is_unsigned: Rectangle {
@@ -129,6 +140,7 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
                                 font-size: Theme.body;
                                 font-weight: 800;
                                 color: Theme.danger;
+                                wrap: word-wrap;
                             }
 
                             Text {
@@ -156,6 +168,7 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
                                 font-size: Theme.body;
                                 font-weight: 800;
                                 color: Theme.danger;
+                                wrap: word-wrap;
                             }
 
                             for bin in root.item.binaries_permissions: VerticalLayout {
@@ -166,6 +179,7 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
                                     font-size: Theme.caption;
                                     font-weight: 700;
                                     color: Theme.textPrimary;
+                                    wrap: word-wrap;
                                 }
 
                                 Text {
@@ -202,21 +216,57 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
                             }
 
                             VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+
                                 Text {
                                     text: root.scope_to_display_string(scope_item.scope);
                                     font-size: Theme.body;
                                     color: Theme.textPrimary;
+                                    wrap: word-wrap;
                                 }
 
                                 Text {
                                     text: scope_item.justification != "" ? scope_item.justification : @tr("No justification provided");
                                     font-size: Theme.caption;
                                     color: Theme.textSecondary;
+                                    wrap: word-wrap;
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // Action Buttons
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.spacingMd;
+
+            if root.show_install_prompt: TextButton {
+                text: @tr("Reject");
+                accessible-label: @tr("Reject Extension Installation");
+                text_color: Theme.danger;
+                clicked => {
+                    ExtensionDetailsState.reject();
+                    root.close();
+                }
+            }
+
+            if root.show_install_prompt: Button {
+                text: @tr("Approve & Install");
+                accessible-label: @tr("Approve Extension Installation");
+                clicked => {
+                    ExtensionDetailsState.approve();
+                    root.close();
+                }
+            }
+
+            if !root.show_install_prompt: Button {
+                text: @tr("Close");
+                accessible-label: @tr("Close Extension Details");
+                clicked => { root.close(); }
             }
         }
     }

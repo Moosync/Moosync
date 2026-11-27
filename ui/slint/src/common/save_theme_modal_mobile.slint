@@ -18,7 +18,7 @@ export component SaveThemeModalMobile inherits Rectangle {
         padding-top: Theme.mobileTopBarPaddingTop;
         padding-left: Theme.paddingMd;
         padding-right: Theme.paddingMd;
-        padding-bottom: Theme.paddingMd;
+        padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
         spacing: Theme.spacingLg;
 
         // Top App Bar with back navigation
@@ -147,7 +147,7 @@ export component SaveThemeModalMobile inherits Rectangle {
         // Save Theme Button at bottom
         HorizontalLayout {
             alignment: center;
-            padding-bottom: Theme.paddingMd;
+            padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
 
             ButtonMobile {
                 text: @tr("Save Theme");

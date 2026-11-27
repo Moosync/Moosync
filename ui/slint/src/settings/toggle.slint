@@ -1,92 +1,17 @@
 import { Theme } from "../constants.slint";
-import { PreferenceItem } from "preferences.slint";
-import { AppCallbacks } from "../callbacks.slint";
+import { ToggleGroupBase } from "toggle_base.slint";
 
-export component ToggleGroup inherits Rectangle {
-    in property <PreferenceItem> preference;
-    in property <string> title: root.preference.title;
-    in property <string> subtitle: root.preference.subtitle;
-    in-out property <bool> checked: root.preference.value_bool;
-    callback toggled(bool);
-
-    accessible-role: AccessibleRole.checkbox;
-    accessible-label: root.title;
-    accessible-checked: root.checked;
-    accessible-value: root.checked ? "true" : "false";
-
-    HorizontalLayout {
-        spacing: Theme.spacingMd;
-
-        // The Left Side: Text
-        VerticalLayout {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            spacing: Theme.spacingXs;
-
-            Text {
-                text: root.title;
-                font-size: Theme.modelTitle;
-                font-weight: 600;
-                wrap: word-wrap;
-                color: Theme.textPrimary;
-            }
-
-            if (root.subtitle != ""): Text {
-                text: root.subtitle;
-                font-size: Theme.caption;
-                wrap: word-wrap;
-                color: Theme.textSecondary;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-
-            Rectangle {
-                width: Theme.toggleWidth;
-                height: Theme.toggleHeight;
-
-                touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.checked = !root.checked;
-                        if (root.preference.id != "") {
-                            AppCallbacks.preference_changed({
-                                id: root.preference.id,
-                                value_string: "",
-                                value_bool: root.checked,
-                                value_number: 0.0,
-                                value_list: []
-                            });
-                        }
-                        root.toggled(root.checked);
-                    }
-                }
-
-                Rectangle {
-                    border-radius: self.height / 2;
-                    background: root.checked
-                        ? (touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent)
-                        : (touch.has-hover ? Theme.textSecondary.brighter(0.1) : Theme.textSecondary);
-
-                    animate background { duration: Theme.durationFast; }
-
-                    thumb := Rectangle {
-                        width: Theme.toggleThumbSize;
-                        height: Theme.toggleThumbSize;
-                        border-radius: self.width / 2;
-                        background: Theme.textPrimary;
-                        y: (parent.height - self.height) / 2;
-
-                        x: root.checked ? (Theme.toggleWidth - self.width - Theme.borderWidthLg) : Theme.borderWidthLg;
-
-                        animate x {
-                            duration: Theme.durationFast;
-                            easing: cubic-bezier(0.25, 0.8, 0.25, 1);
-                        }
-                    }
-                }
-            }
-        }
-    }
+export component ToggleGroup inherits ToggleGroupBase {
+    spacing_md: Theme.spacingMd;
+    spacing_xs: Theme.spacingXs;
+    title_font_size: Theme.modelTitle;
+    subtitle_font_size: Theme.caption;
+    toggle_width: Theme.toggleWidth;
+    toggle_height: Theme.toggleHeight;
+    toggle_thumb_size: Theme.toggleThumbSize;
+    border_width_lg: Theme.borderWidthLg;
+    duration_fast: Theme.durationFast;
+    text_primary: Theme.textPrimary;
+    text_secondary: Theme.textSecondary;
+    accent: Theme.accent;
 }

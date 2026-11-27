@@ -162,6 +162,8 @@ component QueueItemMobile inherits Rectangle {
 export component QueuePageMobile inherits Rectangle {
 
     in-out property <int> active_tab <=> QueuePageProps.active_tab; // 0 = Now Playing, 1 = Queue, 2 = Lyrics
+    in-out property <bool> is_dragging: false;
+    in-out property <length> sheet_drag: 0px;
 
     in-out property <int> drag-source-idx: -1;
     in-out property <int> drag-target-idx: -1;
@@ -231,8 +233,35 @@ export component QueuePageMobile inherits Rectangle {
         }
     }
 
+    // Background drag-down area covering all empty space, drag handle, and tab bar background
+    TouchArea {
+        width: 100%;
+        height: 100%;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.is_dragging = true;
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.is_dragging = false;
+                if (root.sheet_drag > Theme.mobileSheetDismissThreshold) {
+                    QueuePageProps.show_queue = false;
+                }
+                root.sheet_drag = 0px;
+            }
+        }
+
+        moved => {
+            if (self.pressed) {
+                root.sheet_drag = Math.max(0px, self.mouse-y - self.pressed-y);
+            }
+        }
+    }
+
     VerticalLayout {
-        padding: Theme.paddingMd;
+        padding-top: Theme.mobileTopBarPaddingTop + Theme.paddingMd;
+        padding-bottom: Theme.mobileBottomBarPaddingBottom + Theme.paddingMd;
+        padding-left: Theme.paddingMd;
+        padding-right: Theme.paddingMd;
         spacing: Theme.spacingMd;
 
         // Top Drag Handle Visual
@@ -460,32 +489,39 @@ export component QueuePageMobile inherits Rectangle {
                         }
                     }
 
-                    queue_list := ListView {
+                    Rectangle {
                         vertical-stretch: 1;
-                        horizontal-scrollbar-policy: always-off;
-                        vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
-                        for song[idx] in QueuePageProps.queue: VerticalLayout {
-                            padding-bottom: Theme.spacingXs;
 
-                            property <int> mapped-idx: root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx);
-                            property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
+                        queue_list := ListView {
+                            x: 0px;
+                            y: 0px;
+                            width: 100%;
+                            height: Math.min(parent.height, QueuePageProps.queue.length * (Theme.mobileSongListItemHeight + Theme.spacingXs));
+                            horizontal-scrollbar-policy: always-off;
+                            vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
+                            for song[idx] in QueuePageProps.queue: VerticalLayout {
+                                padding-bottom: Theme.spacingXs;
 
-                            QueueItemMobile {
-                                song: mapped-song;
-                                item-idx: idx;
-                                model-idx: mapped-idx;
-                                is-active: mapped-idx == QueuePageProps.active-idx;
-                                is-ghost: mapped-idx == root.drag-source-idx && idx == root.drag-target-idx;
-                                drag-source-idx <=> root.drag-source-idx;
-                                drag-target-idx <=> root.drag-target-idx;
-                                drag-mouse-y <=> root.drag-mouse-y;
-                                list-viewport-y: queue_list.content-y;
+                                property <int> mapped-idx: root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx);
+                                property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
 
-                                clicked => {
-                                    AppCallbacks.play-queue-index(mapped-idx);
-                                }
-                                remove-clicked => {
-                                    AppCallbacks.remove-from-queue(mapped-idx);
+                                QueueItemMobile {
+                                    song: mapped-song;
+                                    item-idx: idx;
+                                    model-idx: mapped-idx;
+                                    is-active: mapped-idx == QueuePageProps.active-idx;
+                                    is-ghost: mapped-idx == root.drag-source-idx && idx == root.drag-target-idx;
+                                    drag-source-idx <=> root.drag-source-idx;
+                                    drag-target-idx <=> root.drag-target-idx;
+                                    drag-mouse-y <=> root.drag-mouse-y;
+                                    list-viewport-y: queue_list.content-y;
+
+                                    clicked => {
+                                        AppCallbacks.play-queue-index(mapped-idx);
+                                    }
+                                    remove-clicked => {
+                                        AppCallbacks.remove-from-queue(mapped-idx);
+                                    }
                                 }
                             }
                         }

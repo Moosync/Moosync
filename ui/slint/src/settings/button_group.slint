@@ -11,30 +11,6 @@ export struct ButtonItem {
     is_neutral: bool,
 }
 
-export component GroupActionButton inherits PillButton {
-    in property <bool> is_destructive: false;
-    in property <bool> is_neutral: false;
-
-    has_custom_layout: true;
-    border-width: Theme.borderWidth;
-    border-color: is_destructive ? (root.has_hover ? Theme.danger : Theme.textSecondary) : is_neutral ? Theme.secondary : Theme.accent;
-    background: is_destructive ? (root.pressed ? Theme.danger : transparent) : is_neutral ? Theme.secondary : Theme.accent;
-    opacity: root.pressed ? 0.7 : (root.has_hover ? 0.85 : 1.0);
-
-    animate border-color { duration: Theme.durationFast; }
-    animate background { duration: Theme.durationFast; }
-    animate opacity { duration: Theme.durationFastest; }
-
-    Text {
-        accessible-role: none;
-        text: root.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        color: is_destructive ? (root.pressed ? Theme.textInverse : (root.has_hover ? Theme.danger : Theme.textPrimary)) : root.is_neutral ? Theme.textPrimary : Theme.textInverse;
-        animate color { duration: Theme.durationFast; }
-    }
-}
-
 export component ModalActionButton inherits Button {
     in property <bool> is_confirm: false;
     in property <bool> is_neutral: false;
@@ -96,9 +72,10 @@ export component ButtonGroup inherits VerticalLayout {
         spacing: Theme.spacingMd;
         alignment: start;
 
-        for btn in buttons: GroupActionButton {
+        for btn in buttons: PillButton {
             width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXxl);
             text: btn.text;
+            filled: !btn.is_destructive;
             is_destructive: btn.is_destructive;
             is_neutral: btn.is_neutral;
 
@@ -129,9 +106,10 @@ export component ButtonGroup inherits VerticalLayout {
             spacing: Theme.spacingMd;
             alignment: start;
 
-            for opt in root.preference.options: GroupActionButton {
+            for opt in root.preference.options: PillButton {
                 width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXxl);
                 text: opt.label != "" ? opt.label : opt.id;
+                filled: true;
                 is_neutral: root.preference.value_string != opt.id;
 
                 clicked => {

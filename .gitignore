@@ -7,6 +7,8 @@ src-extensions/*.blob
 src-extensions/server
 perf.data*
 keystore.properties
+*.keystore
+*.jks
 src-tauri/gen/android/app/
 ffmpeg-android-maker/
 bazel-*

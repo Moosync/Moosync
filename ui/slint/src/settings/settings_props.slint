@@ -5,6 +5,8 @@ export global SettingsState {
     in-out property <bool> show_settings: false;
     in-out property <bool> settings_mounted: false;
     in-out property <SettingsPages> active_page: SettingsPages.Paths;
+    in-out property <string> picker_target_id: "";
+    in-out property <string> picked_file_path: "";
 
     changed show_settings => {
         if (self.show_settings) {

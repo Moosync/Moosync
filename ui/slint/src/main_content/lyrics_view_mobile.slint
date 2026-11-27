@@ -116,48 +116,54 @@ export component LyricsViewMobile inherits Rectangle {
             }
         }
 
-        lyrics_list := ScrollView {
+        Rectangle {
             visible: !root.lyrics_loading && root.has_lyrics;
-            width: 100%;
             vertical-stretch: 1;
-            horizontal-scrollbar-policy: always-off;
-            vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
 
-            changed height => {
-                root.scroll_to_active_lyric();
-            }
+            lyrics_list := ScrollView {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: Math.min(parent.height, lyrics_content.preferred-height);
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
 
-            changed content-height => {
-                root.scroll_to_active_lyric();
-            }
+                changed height => {
+                    root.scroll_to_active_lyric();
+                }
 
-            animate content-y {
-                duration: Theme.durationMedium;
-                easing: ease-out;
-            }
+                changed content-height => {
+                    root.scroll_to_active_lyric();
+                }
 
-            VerticalLayout {
-                width: parent.visible-width;
-                alignment: start;
-                padding-top: Theme.size3Xl;
-                padding-bottom: Theme.size3Xl;
+                animate content-y {
+                    duration: Theme.durationMedium;
+                    easing: ease-out;
+                }
 
-                for line[idx] in root.lyrics_lines: Rectangle {
-                    min-height: Theme.mobileLyricsActiveFontSize + Theme.spacingSm * 2;
-                    width: 100%;
+                lyrics_content := VerticalLayout {
+                    width: parent.visible-width;
+                    alignment: start;
+                    padding-top: Theme.size3Xl;
+                    padding-bottom: Theme.size3Xl;
 
-                    Text {
-                        accessible-role: text;
-                        accessible-label: line.text;
+                    for line[idx] in root.lyrics_lines: Rectangle {
+                        min-height: Theme.mobileLyricsActiveFontSize + Theme.spacingSm * 2;
                         width: 100%;
-                        text: line.text;
-                        font-size: (idx == root.active_index) ? Theme.mobileLyricsActiveFontSize : Theme.mobileLyricsInactiveFontSize;
-                        font-weight: (idx == root.active_index) ? 700 : 500;
-                        color: (idx == root.active_index) ? Theme.accent : Theme.textPrimary;
-                        opacity: root.get_line_opacity(idx, root.active_index);
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
+
+                        Text {
+                            accessible-role: text;
+                            accessible-label: line.text;
+                            width: 100%;
+                            text: line.text;
+                            font-size: (idx == root.active_index) ? Theme.mobileLyricsActiveFontSize : Theme.mobileLyricsInactiveFontSize;
+                            font-weight: (idx == root.active_index) ? 700 : 500;
+                            color: (idx == root.active_index) ? Theme.accent : Theme.textPrimary;
+                            opacity: root.get_line_opacity(idx, root.active_index);
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }

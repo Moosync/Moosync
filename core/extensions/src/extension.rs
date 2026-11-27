@@ -414,7 +414,7 @@ impl Extension {
         let allowed_paths = manifest
             .permissions
             .as_ref()
-            .map(|p| ExtismContext::get_allowed_paths(p, &ext_cache_dir));
+            .map(|p| ExtismContext::get_allowed_paths(p, &ext_cache_dir, Some(&extension_dir)));
         let allowed_binaries = manifest
             .permissions
             .as_ref()

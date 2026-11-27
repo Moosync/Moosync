@@ -1,6 +1,7 @@
 import { Theme } from "../constants_mobile.slint";
 import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks } from "../callbacks.slint";
+import { SettingsState } from "settings_props.slint";
 import { PillButton } from "../common/pill_button_mobile.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
 
@@ -46,6 +47,7 @@ export component PathSelectorMobile inherits VerticalLayout {
                 font_size: Theme.caption;
                 padding_h: Theme.paddingSm;
                 clicked => {
+                    SettingsState.picker_target_id = root.preference.id;
                     let chosen = AppCallbacks.open_directory_picker();
                     if (chosen != "") {
                         if (root.preference.id != "") {
@@ -80,12 +82,15 @@ export component PathSelectorMobile inherits VerticalLayout {
                 padding-right: Theme.paddingSm;
                 spacing: Theme.spacingMd;
 
-                Image {
-                    width: Theme.mobileLyricsActiveFontSize;
-                    height: Theme.mobileLyricsActiveFontSize;
-                    source: @image-url("../icons/folder_hollow.svg");
-                    colorize: Theme.textPrimary;
-                    vertical-alignment: center;
+                VerticalLayout {
+                    alignment: center;
+
+                    Image {
+                        width: Theme.mobileLyricsActiveFontSize;
+                        height: Theme.mobileLyricsActiveFontSize;
+                        source: @image-url("../icons/folder_hollow.svg");
+                        colorize: Theme.textPrimary;
+                    }
                 }
 
                 Text {

@@ -10,6 +10,7 @@ import {
     ExtensionDetailsState,
 } from "../common/extension_details_modal_props.slint";
 import { SettingsPageLayoutMobile } from "settings_page_layout_mobile.slint";
+import { SettingsState } from "settings_props.slint";
 import {
     ExtensionPreferenceGroup,
     ExtensionsPreferenceProps,
@@ -19,6 +20,7 @@ import {
 export component ExtensionItemMobile inherits Rectangle {
     in property <ExtensionItem> item;
 
+    width: 100%;
     border-radius: Theme.borderRadiusLg;
     border-width: Theme.borderWidth;
     border-color: Theme.textSecondary.transparentize(Theme.percent60);
@@ -51,10 +53,12 @@ export component ExtensionItemMobile inherits Rectangle {
 
         VerticalLayout {
             horizontal-stretch: 1;
+            min-width: 0px;
             alignment: center;
             spacing: Theme.spacingTiny;
 
             HorizontalLayout {
+                min-width: 0px;
                 spacing: Theme.spacingSm;
 
                 Text {
@@ -64,6 +68,7 @@ export component ExtensionItemMobile inherits Rectangle {
                     color: Theme.textPrimary;
                     overflow: elide;
                     horizontal-stretch: 1;
+                    min-width: 0px;
                 }
 
                 Text {
@@ -75,40 +80,54 @@ export component ExtensionItemMobile inherits Rectangle {
             }
 
             if root.item.error != "": Text {
+                width: 100%;
                 text: root.item.error;
                 font-size: Theme.caption;
                 color: Theme.danger;
                 overflow: elide;
+                min-width: 0px;
             }
 
             if root.item.description != "": Text {
+                width: 100%;
                 text: root.item.description;
                 font-size: Theme.caption;
                 color: Theme.textSecondary;
                 overflow: elide;
+                min-width: 0px;
             }
         }
 
         VerticalLayout {
             alignment: center;
+            horizontal-stretch: 0;
+            width: Theme.mobileButtonSize + Theme.spacingSm + Theme.mobileQueueDragHandleHeight;
 
             HorizontalLayout {
                 spacing: Theme.spacingSm;
-                alignment: center;
+                alignment: end;
 
-                IconButton {
-                    icon_source: @image-url("../icons/info.svg");
-                    icon_size: Theme.mobileSearchBarIconSize;
+                Rectangle {
                     width: Theme.mobileButtonSize;
                     height: Theme.mobileButtonSize;
-                    clicked => {
-                        ExtensionDetailsState.item = root.item;
-                        ExtensionDetailsState.show_install_prompt = false;
-                        ExtensionDetailsState.show_modal = true;
+
+                    if !root.item.loading: IconButton {
+                        icon_source: @image-url("../icons/info.svg");
+                        icon_size: Theme.mobileSearchBarIconSize;
+                        width: Theme.mobileButtonSize;
+                        height: Theme.mobileButtonSize;
+                        clicked => {
+                            ExtensionDetailsState.item = root.item;
+                            ExtensionDetailsState.show_install_prompt = false;
+                            ExtensionDetailsState.show_modal = true;
+                        }
+                    }
+
+                    if root.item.loading: Spinner {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
                     }
                 }
-
-                if root.item.loading: Spinner { }
 
                 toggle_touch := TouchArea {
                     width: Theme.mobileQueueDragHandleHeight;
@@ -187,6 +206,7 @@ export component ExtensionsPageMobile inherits SettingsPageLayoutMobile {
                         font_size: Theme.caption;
                         padding_h: Theme.paddingSm;
                         clicked => {
+                            SettingsState.picker_target_id = "__install_extension__";
                             let chosen = AppCallbacks.open_file_picker("msxt");
                             if (chosen != "") {
                                 AppCallbacks.install_extension(chosen);

@@ -271,8 +271,6 @@ fn test_find_and_spawn_extensions() {
         description: Some("Test".to_string()),
         icon: "icon.png".to_string(),
         author: Some("Author".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     std::fs::write(
@@ -316,8 +314,7 @@ async fn test_handle_extension_command() {
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: [13, 0, 1, 2, 3, 4, 10]
             .into_iter()
             .map(|s| extensions_proto::moosync::types::ScopePermission {
@@ -376,8 +373,6 @@ fn test_register_unregister_ui_preferences() {
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     std::fs::write(
@@ -432,8 +427,6 @@ fn test_extension_removal() {
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     std::fs::write(

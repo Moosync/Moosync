@@ -427,10 +427,7 @@ fn test_to_fetched_extension_item() {
         icon: "".to_string(),
         permissions: None,
         description: Some("Fetched description".to_string()),
-        url: None,
         registry: None,
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
 
@@ -542,10 +539,7 @@ fn test_from_fetched_extension_manifest_default_icon() {
         icon: "".to_string(),
         permissions: None,
         description: Some("Remote description".to_string()),
-        url: Some("https://example.com/ext.msox".to_string()),
         registry: Some("Community".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
 

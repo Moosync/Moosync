@@ -692,6 +692,14 @@ message ManifestPermissions {
   repeated BinaryPermission binaries = 3;
 }
 
+message ExtensionBuild {
+  optional string os = 1;
+  optional string arch = 2;
+  optional string url = 3;
+  optional string sha256 = 4;
+  map<string, string> file_hashes = 5;
+}
+
 message ExtensionManifest {
   bool moosync_extension = 1;
   string display_name = 2;
@@ -702,11 +710,9 @@ message ExtensionManifest {
   string icon = 7;
   optional ManifestPermissions permissions = 8;
   optional string description = 9;
-  optional string url = 10;
   optional string registry = 11;
   repeated ScopePermission scopes = 12;
-  map<string, string> file_hashes = 13;
-  optional string sha256 = 14;
+  repeated ExtensionBuild builds = 13;
 }
 
 message ExtensionDetail {

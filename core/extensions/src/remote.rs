@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    env,
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -12,6 +13,7 @@ use tokio::{fs::File, io::AsyncWriteExt};
 
 use crate::{
     errors::ExtensionError,
+    platform::select_compatible_build,
     signing::{KeyStoreOutcome, RegistryKeyStorage, store_registry_key_checked},
 };
 
@@ -183,22 +185,48 @@ impl RemoteExtensions {
 
         let mut list = Vec::new();
         for mut item in parsed.extensions {
-            if item.version.is_empty() || item.package_name.is_empty() {
-                continue;
-            }
+            if !item.version.is_empty() && !item.package_name.is_empty() {
+                for build in &mut item.builds {
+                    if let Some(url) = build.url.as_ref()
+                        && !url.is_empty()
+                        && !url.starts_with("http://")
+                        && !url.starts_with("https://")
+                    {
+                        build.url = Some(format!("{}{}", base_url, url.trim_start_matches('/')));
+                    }
+                }
 
-            if let Some(url) = item.url.as_ref()
-                && !url.starts_with("http://")
-                && !url.starts_with("https://")
-            {
-                item.url = Some(format!("{}{}", base_url, url.trim_start_matches('/')));
-            }
+                if item.registry.is_none() || item.registry.as_deref() == Some("") {
+                    item.registry = Some(registry_name.clone());
+                }
 
-            if item.registry.is_none() || item.registry.as_deref() == Some("") {
-                item.registry = Some(registry_name.clone());
+                match select_compatible_build(
+                    &item.builds,
+                    env::consts::OS,
+                    env::consts::ARCH,
+                    &item.package_name,
+                ) {
+                    Ok(Some(matched)) => {
+                        item.builds = vec![matched.clone()];
+                        list.push(item);
+                    }
+                    Ok(None) => {
+                        tracing::debug!(
+                            "Skipping {} — no compatible build for {}/{}",
+                            item.package_name,
+                            env::consts::OS,
+                            env::consts::ARCH
+                        );
+                    }
+                    Err(err) => {
+                        tracing::error!(
+                            "Skipping {} due to invalid platform metadata: {:?}",
+                            item.package_name,
+                            err
+                        );
+                    }
+                }
             }
-
-            list.push(item);
         }
 
         Ok(list)
@@ -209,10 +237,23 @@ impl RemoteExtensions {
         &self,
         ext_manifest: ExtensionManifest,
     ) -> Result<PathBuf, ExtensionError> {
-        let parsed_url = ext_manifest
+        let matched_build = select_compatible_build(
+            &ext_manifest.builds,
+            env::consts::OS,
+            env::consts::ARCH,
+            &ext_manifest.package_name,
+        )?
+        .ok_or_else(|| ExtensionError::IncompatiblePlatform {
+            package_name: ext_manifest.package_name.clone(),
+            host_os: env::consts::OS.to_string(),
+            host_arch: env::consts::ARCH.to_string(),
+        })?;
+        let parsed_url = matched_build
             .url
-            .as_ref()
+            .as_deref()
+            .filter(|url| !url.is_empty())
             .ok_or(ExtensionError::InvalidResponse)?;
+        let expected_sha256 = matched_build.sha256.clone();
         let file_path = self.tmp_dir.join(format!(
             "{}-{}.msox",
             ext_manifest.package_name,
@@ -239,7 +280,7 @@ impl RemoteExtensions {
         file.flush().await?;
 
         let actual_sha256 = hex::encode(hasher.finalize());
-        if let Some(expected_sha256) = ext_manifest.sha256.as_ref()
+        if let Some(expected_sha256) = expected_sha256.as_ref()
             && !expected_sha256.is_empty()
             && actual_sha256 != expected_sha256.to_lowercase()
         {

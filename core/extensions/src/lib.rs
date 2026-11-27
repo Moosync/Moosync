@@ -34,6 +34,7 @@ pub mod http;
 #[cfg(test)]
 mod http_test;
 pub mod models;
+mod platform;
 pub mod process;
 #[cfg(test)]
 mod process_test;

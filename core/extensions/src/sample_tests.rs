@@ -607,8 +607,6 @@ fn write_test_manifest(dest_ext_path: &Path, actual_pkg: &str) {
             extension_entry: "sample_extension.wasm".to_string(),
             icon: "icon.png".to_string(),
             author: Some("Moosync".to_string()),
-            file_hashes: Default::default(),
-            sha256: None,
             ..Default::default()
         };
         std::fs::write(&manifest_pb_path, prost::Message::encode_to_vec(&manifest)).unwrap();

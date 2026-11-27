@@ -79,6 +79,7 @@ rust_library(
         "src/lib_test_smoke.rs",
         "src/models.rs",
         "src/models_test.rs",
+        "src/platform.rs",
         "src/process.rs",
         "src/process_test.rs",
         "src/remote.rs",

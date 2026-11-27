@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fs, process::Command, sync::Mutex};
 
-use extensions_proto::moosync::types::ExtensionManifest;
+use extensions_proto::moosync::types::{ExtensionBuild, ExtensionManifest};
 use prost::Message;
 use rstest::rstest;
 use tempdir::TempDir;
@@ -97,7 +97,10 @@ fn test_verify_package_contents_unsigned_and_tampered() {
         package_name: "app.test.verify".to_string(),
         extension_entry: "ext.wasm".to_string(),
         version: "1.0.0".to_string(),
-        file_hashes,
+        builds: vec![ExtensionBuild {
+            file_hashes,
+            ..Default::default()
+        }],
         ..Default::default()
     };
     fs::write(temp.path().join(MANIFEST_FILE), manifest.encode_to_vec()).unwrap();
@@ -167,7 +170,10 @@ fn test_verify_package_contents_with_gpg_signature() {
         package_name: "app.test.signed".to_string(),
         extension_entry: "ext.wasm".to_string(),
         version: "1.0.0".to_string(),
-        file_hashes,
+        builds: vec![ExtensionBuild {
+            file_hashes,
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let manifest_path = pkg_dir.join(MANIFEST_FILE);

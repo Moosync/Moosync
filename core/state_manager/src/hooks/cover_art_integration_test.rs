@@ -38,10 +38,10 @@ fn find_sample_extension_msxt() -> PathBuf {
     let runfiles_dir = std::env::var("TEST_SRCDIR").unwrap_or_else(|_| ".".to_string());
     let candidates = [
         PathBuf::from(&runfiles_dir)
-            .join("_main/sample_extensions/default/app.moosync.sample.msxt"),
+            .join("_main/sample_extensions/default/app.moosync.sample-universal.msxt"),
         PathBuf::from(&runfiles_dir)
-            .join("moosync/sample_extensions/default/app.moosync.sample.msxt"),
-        PathBuf::from("bazel-bin/sample_extensions/default/app.moosync.sample.msxt"),
+            .join("moosync/sample_extensions/default/app.moosync.sample-universal.msxt"),
+        PathBuf::from("bazel-bin/sample_extensions/default/app.moosync.sample-universal.msxt"),
     ];
     candidates
         .iter()

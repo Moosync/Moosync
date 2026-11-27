@@ -286,7 +286,9 @@ async fn do_search_not_logged_in_message(main_window: MainWindow, state_manager:
         let results = main_window
             .global::<SearchPageProps>()
             .get_provider_results();
-        results.iter().any(|r| r.extension == "app.moosync.sample.empty")
+        results
+            .iter()
+            .any(|r| r.extension == "app.moosync.sample.empty")
     })
     .await;
     assert!(provider_loaded);
@@ -535,7 +537,9 @@ async fn do_search_extension_pills_appear_immediately(
         results.row_count() == 2
             && results.row_data(0).is_some_and(|r| r.extension.is_empty())
             && results.row_data(1).is_some_and(|r| {
-                r.extension == "app.moosync.sample" && r.extension_name == "Sample Extension" && !r.loading
+                r.extension == "app.moosync.sample"
+                    && r.extension_name == "Sample Extension"
+                    && !r.loading
             })
     })
     .await;
@@ -560,9 +564,9 @@ async fn do_search_extension_pills_appear_immediately(
             .global::<SearchPageProps>()
             .get_provider_results();
         results.row_count() == 2
-            && results
-                .iter()
-                .any(|r| r.extension == "app.moosync.sample" && !r.loading && r.songs.row_count() == 2)
+            && results.iter().any(|r| {
+                r.extension == "app.moosync.sample" && !r.loading && r.songs.row_count() == 2
+            })
     })
     .await;
     assert!(searched);
@@ -791,7 +795,8 @@ async fn do_search_extension_album_with_scope_enables_provider(
             .get_provider_results();
         results.row_count() == 2
             && results.iter().any(|r| {
-                r.extension == "app.moosync.sample" && r.albums.iter().any(|a| a.title == "Search Album 1")
+                r.extension == "app.moosync.sample"
+                    && r.albums.iter().any(|a| a.title == "Search Album 1")
             })
     })
     .await;
@@ -831,7 +836,9 @@ async fn do_search_extension_album_with_scope_enables_provider(
         let providers = main_window
             .global::<AlbumContentPageProps>()
             .get_extension_providers();
-        providers.iter().any(|p| p.id == "app.moosync.sample" && p.enabled)
+        providers
+            .iter()
+            .any(|p| p.id == "app.moosync.sample" && p.enabled)
     })
     .await;
     assert!(provider_enabled);

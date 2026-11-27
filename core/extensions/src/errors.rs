@@ -139,4 +139,14 @@ pub enum ExtensionError {
 
     #[error("URL parse error: {0}")]
     UrlParse(#[from] url::ParseError),
+
+    #[error("Extension '{package_name}' has no compatible build for {host_os}/{host_arch}")]
+    IncompatiblePlatform {
+        package_name: String,
+        host_os: String,
+        host_arch: String,
+    },
+
+    #[error("Extension '{package_name}' has invalid platform identifier '{value}'")]
+    InvalidPlatform { package_name: String, value: String },
 }

@@ -496,13 +496,13 @@ pub mod integration {
         let runfiles_dir = env::var("TEST_SRCDIR").expect("TEST_SRCDIR must be set");
         let candidates = [
             PathBuf::from(&runfiles_dir)
-                .join("_main/sample_extensions/default/app.moosync.sample.msxt"),
+                .join("_main/sample_extensions/default/app.moosync.sample-universal.msxt"),
             PathBuf::from(&runfiles_dir)
-                .join("moosync/sample_extensions/default/app.moosync.sample.msxt"),
+                .join("moosync/sample_extensions/default/app.moosync.sample-universal.msxt"),
             PathBuf::from(&runfiles_dir)
-                .join("moosync_ext+/sample_extensions/default/app.moosync.sample.msxt"),
+                .join("moosync_ext+/sample_extensions/default/app.moosync.sample-universal.msxt"),
             PathBuf::from(&runfiles_dir)
-                .join("moosync_ext/sample_extensions/default/app.moosync.sample.msxt"),
+                .join("moosync_ext/sample_extensions/default/app.moosync.sample-universal.msxt"),
         ];
         candidates
             .iter()

@@ -177,8 +177,6 @@ fn test_extension_handler_check_for_updates_v1(handler_context: TestHandlerConte
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
         author: Some("Tester".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     fs::write(
@@ -211,10 +209,11 @@ fn test_extension_handler_check_for_updates_v1(handler_context: TestHandlerConte
         icon: "".to_string(),
         permissions: None,
         description: None,
-        url: Some("https://example.com/test_ext.msxt".to_string()),
         registry: Some("default".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![extensions_proto::moosync::types::ExtensionBuild {
+            url: Some("https://example.com/test_ext.msxt".to_string()),
+            ..Default::default()
+        }],
         scopes: vec![],
     }];
     handler_context
@@ -244,8 +243,6 @@ fn test_extension_handler_check_for_updates_older_remote(handler_context: TestHa
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
         author: Some("Tester".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     fs::write(
@@ -278,10 +275,11 @@ fn test_extension_handler_check_for_updates_older_remote(handler_context: TestHa
         icon: "".to_string(),
         permissions: None,
         description: None,
-        url: Some("https://example.com/test_ext.msxt".to_string()),
         registry: Some("default".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![extensions_proto::moosync::types::ExtensionBuild {
+            url: Some("https://example.com/test_ext.msxt".to_string()),
+            ..Default::default()
+        }],
         scopes: vec![],
     }];
     handler_context
@@ -322,8 +320,6 @@ async fn test_extension_handler_update_all_extensions_failed(handler_context: Te
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
         author: Some("Tester".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     fs::write(
@@ -356,10 +352,11 @@ async fn test_extension_handler_update_all_extensions_failed(handler_context: Te
         icon: "".to_string(),
         permissions: None,
         description: None,
-        url: Some("http://127.0.0.1:9/non_existent.msxt".to_string()),
         registry: Some("default".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![extensions_proto::moosync::types::ExtensionBuild {
+            url: Some("http://127.0.0.1:9/non_existent.msxt".to_string()),
+            ..Default::default()
+        }],
         scopes: vec![],
     }];
     handler_context
@@ -390,8 +387,6 @@ fn test_extension_info_methods_and_traits() {
     let remote_info =
         crate::ExtensionInfo::Remote(extensions_proto::moosync::types::ExtensionManifest {
             package_name: "test.pkg".to_string(),
-            file_hashes: Default::default(),
-            sha256: None,
             ..Default::default()
         });
     let path_info = crate::ExtensionInfo::LocalPath(std::path::PathBuf::from("/some/path"));
@@ -435,8 +430,7 @@ async fn test_extension_handler_get_active_and_toggle(handler_context: TestHandl
         display_name: "Active Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
             justification: "Search".to_string(),
@@ -493,8 +487,6 @@ async fn test_extension_version_and_installation(handler_context: TestHandlerCon
         display_name: "Zip Extension".to_string(),
         version: "2.3.4".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     fs::write(
@@ -538,15 +530,11 @@ fn test_check_for_updates_invalid_semver_edge_cases(handler_context: TestHandler
         extensions_proto::moosync::types::ExtensionManifest {
             package_name: "uninstalled_ext".to_string(),
             version: "1.0.0".to_string(),
-            file_hashes: Default::default(),
-            sha256: None,
             ..Default::default()
         },
         extensions_proto::moosync::types::ExtensionManifest {
             package_name: "bad_remote_ver".to_string(),
             version: "invalid-semver".to_string(),
-            file_hashes: Default::default(),
-            sha256: None,
             ..Default::default()
         },
     ];
@@ -567,8 +555,6 @@ fn test_remove_extension_mismatched_dir_name(handler_context: TestHandlerContext
         display_name: "Mismatched Dir Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     fs::write(
@@ -698,7 +684,10 @@ async fn test_update_signing_key_mismatch_and_match(handler_context: TestHandler
             display_name: "Signed Update".to_string(),
             version: ver.to_string(),
             extension_entry: "main.wasm".to_string(),
-            file_hashes: hashes,
+            builds: vec![extensions_proto::moosync::types::ExtensionBuild {
+                file_hashes: hashes,
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let manifest_path = dir.join(crate::MANIFEST_FILE);

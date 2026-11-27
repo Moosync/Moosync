@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    fs,
+    env, fs,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock, RwLock,
@@ -55,6 +55,7 @@ use crate::{
     context::{ExtensionContext, ExtismContext},
     errors::ExtensionError,
     http::HttpManager,
+    platform::select_compatible_build,
     process::ExtensionProcessManager,
     sanitize::Sanitize,
     signing::{
@@ -255,6 +256,28 @@ impl Extension {
         let verification = verify_package_contents(&tmp_dir, &package_manifest, keys)?;
         if is_remote && verification.status != SignatureStatus::Verified {
             return Err(ExtensionError::MissingSignature);
+        }
+
+        if package_manifest.builds.len() > 1
+            && let Some(matched) = select_compatible_build(
+                &package_manifest.builds,
+                env::consts::OS,
+                env::consts::ARCH,
+                &package_manifest.package_name,
+            )?
+            && !matched.file_hashes.is_empty()
+        {
+            for entry in fs::read_dir(&tmp_dir)? {
+                let path = entry?.path();
+                if path.is_file()
+                    && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && name != MANIFEST_FILE
+                    && name != MANIFEST_SIGNATURE_FILE
+                    && !matched.file_hashes.contains_key(name)
+                {
+                    let _ = fs::remove_file(path);
+                }
+            }
         }
 
         let ext_extract_path = extensions_dir.join(&package_manifest.package_name);

@@ -690,8 +690,10 @@ async fn do_multiple_extensions_pagination_integration(
     main_window: MainWindow,
     state_manager: StateManager,
 ) {
-    let _ext1 = ExtensionFixture::new_with_name(&state_manager, "app.moosync.sample.one", "Sample 1").await;
-    let _ext2 = ExtensionFixture::new_with_name(&state_manager, "app.moosync.sample.two", "Sample 2").await;
+    let _ext1 =
+        ExtensionFixture::new_with_name(&state_manager, "app.moosync.sample.one", "Sample 1").await;
+    let _ext2 =
+        ExtensionFixture::new_with_name(&state_manager, "app.moosync.sample.two", "Sample 2").await;
 
     main_window
         .global::<PlaylistsPageProps>()

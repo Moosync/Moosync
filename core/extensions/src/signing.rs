@@ -1,4 +1,10 @@
-use std::{fs, io::Cursor, path::Path, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    env, fs,
+    io::Cursor,
+    path::Path,
+    sync::LazyLock,
+};
 
 use extensions_proto::moosync::types::ExtensionManifest;
 use pgp::{
@@ -8,7 +14,9 @@ use pgp::{
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
-use crate::{EXTENSION_LOCK_FILE, MANIFEST_FILE, errors::ExtensionError};
+use crate::{
+    EXTENSION_LOCK_FILE, MANIFEST_FILE, errors::ExtensionError, platform::select_compatible_build,
+};
 
 /// Detached ASCII-armored OpenPGP signature file for `manifest.pb`.
 pub const MANIFEST_SIGNATURE_FILE: &str = "manifest.pb.asc";
@@ -178,9 +186,9 @@ pub fn read_signing_key_fingerprint(
 #[tracing::instrument(level = "debug", skip_all)]
 fn verify_file_hashes(
     extracted_dir: &Path,
-    manifest: &ExtensionManifest,
+    file_hashes: &HashMap<String, String>,
 ) -> Result<(), ExtensionError> {
-    for (filename, expected_hash) in &manifest.file_hashes {
+    for (filename, expected_hash) in file_hashes {
         let file_path = extracted_dir.join(filename);
         if !file_path.exists() {
             return Err(ExtensionError::InvalidSignature(format!(
@@ -201,21 +209,19 @@ fn verify_file_hashes(
 #[tracing::instrument(level = "debug", skip_all)]
 fn ensure_no_unhashed_files(
     extracted_dir: &Path,
-    manifest: &ExtensionManifest,
+    allowed_files: &HashSet<&str>,
 ) -> Result<(), ExtensionError> {
-    if manifest.file_hashes.is_empty() {
+    if allowed_files.is_empty() {
         return Ok(());
     }
     for entry in fs::read_dir(extracted_dir)? {
         let path = entry?.path();
-        if !path.is_file() {
-            continue;
-        }
-        if let Some(name) = path.file_name().and_then(|n| n.to_str())
+        if path.is_file()
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
             && name != MANIFEST_FILE
             && name != MANIFEST_SIGNATURE_FILE
             && name != EXTENSION_LOCK_FILE
-            && !manifest.file_hashes.contains_key(name)
+            && !allowed_files.contains(name)
         {
             return Err(ExtensionError::InvalidSignature(format!(
                 "Unhashed file in package: {name}"
@@ -233,8 +239,28 @@ pub fn verify_package_contents(
     manifest: &ExtensionManifest,
     keys: &[Vec<u8>],
 ) -> Result<PackageVerification, ExtensionError> {
-    verify_file_hashes(extracted_dir, manifest)?;
-    ensure_no_unhashed_files(extracted_dir, manifest)?;
+    if !manifest.builds.is_empty() {
+        let matched = select_compatible_build(
+            &manifest.builds,
+            env::consts::OS,
+            env::consts::ARCH,
+            &manifest.package_name,
+        )?
+        .ok_or_else(|| ExtensionError::IncompatiblePlatform {
+            package_name: manifest.package_name.clone(),
+            host_os: env::consts::OS.to_string(),
+            host_arch: env::consts::ARCH.to_string(),
+        })?;
+        verify_file_hashes(extracted_dir, &matched.file_hashes)?;
+        if !matched.file_hashes.is_empty() {
+            let allowed_files: HashSet<&str> = manifest
+                .builds
+                .iter()
+                .flat_map(|build| build.file_hashes.keys().map(String::as_str))
+                .collect();
+            ensure_no_unhashed_files(extracted_dir, &allowed_files)?;
+        }
+    }
 
     let key_fingerprint = read_signing_key_fingerprint(extracted_dir, keys)?;
     let status = if key_fingerprint.is_some() {

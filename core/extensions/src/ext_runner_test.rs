@@ -175,8 +175,7 @@ async fn test_ext_runner_dynamic_extension_installation(runner_context: TestRunn
         display_name: "Extension One".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
             justification: "Search".to_string(),
@@ -214,8 +213,7 @@ async fn test_ext_runner_dynamic_extension_installation(runner_context: TestRunn
         display_name: "Extension Two".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::Playlists as i32,
             justification: "Playlists".to_string(),
@@ -258,8 +256,6 @@ fn test_ext_runner_missing_and_direct_manifests(runner_context: TestRunnerContex
         package_name: "direct.ext".to_string(),
         display_name: "Direct Ext".to_string(),
         version: "1.0.0".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     fs::write(

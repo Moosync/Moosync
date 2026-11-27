@@ -1,7 +1,9 @@
 use std::{collections::HashSet, fs};
 
 use assertables::{assert_err, assert_is_empty, assert_len_eq_x, assert_ok};
-use extensions_proto::moosync::types::{ExtensionManifest, ExtensionRegistryManifest};
+use extensions_proto::moosync::types::{
+    ExtensionBuild, ExtensionManifest, ExtensionRegistryManifest,
+};
 use prost::Message;
 use rstest::{fixture, rstest};
 use tempdir::TempDir;
@@ -35,6 +37,14 @@ fn remote_context() -> TestRemoteContext {
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+fn universal_build(url: &str) -> Vec<ExtensionBuild> {
+    vec![ExtensionBuild {
+        url: Some(url.to_string()),
+        ..Default::default()
+    }]
+}
+
 #[rstest]
 #[tokio::test]
 #[traced_test]
@@ -54,10 +64,8 @@ async fn test_fetch_registry_success_and_caching(remote_context: TestRemoteConte
             icon: "assets/discord.svg".to_string(),
             permissions: None,
             description: Some("Rich presence for discord".to_string()),
-            url: Some("discord.msox".to_string()),
             registry: None,
-            file_hashes: Default::default(),
-            sha256: None,
+            builds: universal_build("discord.msox"),
             scopes: vec![],
         }],
     };
@@ -88,7 +96,10 @@ async fn test_fetch_registry_success_and_caching(remote_context: TestRemoteConte
     assert_eq!(item.display_name, "Discord Integration");
     assert_eq!(item.version, "1.2.3");
     assert_eq!(item.registry, Some("test_community_registry".to_string()));
-    assert_eq!(item.url, Some(format!("{}/discord.msox", server.uri())));
+    assert_eq!(
+        item.builds[0].url,
+        Some(format!("{}/discord.msox", server.uri()))
+    );
     assert_eq!(item.icon, "assets/discord.svg");
 }
 
@@ -111,10 +122,8 @@ async fn test_fetch_registry_fallback_to_name(remote_context: TestRemoteContext)
             icon: "".to_string(),
             permissions: None,
             description: None,
-            url: Some("ext.msox".to_string()),
             registry: None,
-            file_hashes: Default::default(),
-            sha256: None,
+            builds: universal_build("ext.msox"),
             scopes: vec![],
         }],
     };
@@ -158,10 +167,8 @@ async fn test_fetch_registry_rejects_missing_version(remote_context: TestRemoteC
                 icon: "".to_string(),
                 permissions: None,
                 description: None,
-                url: Some("valid.msox".to_string()),
                 registry: None,
-                file_hashes: Default::default(),
-                sha256: None,
+                builds: universal_build("valid.msox"),
                 scopes: vec![],
             },
             ExtensionManifest {
@@ -174,10 +181,8 @@ async fn test_fetch_registry_rejects_missing_version(remote_context: TestRemoteC
                 icon: "".to_string(),
                 permissions: None,
                 description: None,
-                url: Some("invalid.msox".to_string()),
                 registry: None,
-                file_hashes: Default::default(),
-                sha256: None,
+                builds: universal_build("invalid.msox"),
                 scopes: vec![],
             },
         ],
@@ -221,10 +226,8 @@ async fn test_fetch_multiple_registries_and_download(remote_context: TestRemoteC
             icon: "".to_string(),
             permissions: None,
             description: None,
-            url: Some("pkg1.msox".to_string()),
             registry: None,
-            file_hashes: Default::default(),
-            sha256: None,
+            builds: universal_build("pkg1.msox"),
             scopes: vec![],
         }],
     };
@@ -241,10 +244,8 @@ async fn test_fetch_multiple_registries_and_download(remote_context: TestRemoteC
             icon: "".to_string(),
             permissions: None,
             description: None,
-            url: Some("pkg2.msox".to_string()),
             registry: None,
-            file_hashes: Default::default(),
-            sha256: None,
+            builds: universal_build("pkg2.msox"),
             scopes: vec![],
         }],
     };
@@ -398,10 +399,8 @@ async fn test_download_extension_http_404_error(remote_context: TestRemoteContex
         icon: "".to_string(),
         permissions: None,
         description: Some("Has a broken 404 download link".to_string()),
-        url: Some(format!("{}/broken_pkg.msox", server.uri())),
         registry: Some("Test Registry".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: universal_build(&format!("{}/broken_pkg.msox", server.uri())),
         scopes: vec![],
     };
 
@@ -434,10 +433,8 @@ async fn test_download_extension_http_500_error(remote_context: TestRemoteContex
         icon: "".to_string(),
         permissions: None,
         description: Some("Fails with 500 error".to_string()),
-        url: Some(format!("{}/crash_pkg.msox", server.uri())),
         registry: Some("Test Registry".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: universal_build(&format!("{}/crash_pkg.msox", server.uri())),
         scopes: vec![],
     };
 
@@ -467,10 +464,8 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
                 icon: "icons/spotify_logo.png".to_string(),
                 permissions: None,
                 description: Some("Stream metadata and controls from fake spotify".to_string()),
-                url: Some("downloads/spotify.msox".to_string()),
                 registry: None,
-                file_hashes: Default::default(),
-                sha256: None,
+                builds: universal_build("downloads/spotify.msox"),
                 scopes: vec![],
             },
             ExtensionManifest {
@@ -483,10 +478,8 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
                 icon: "".to_string(),
                 permissions: None,
                 description: None,
-                url: Some("broken.msox".to_string()),
                 registry: None,
-                file_hashes: Default::default(),
-                sha256: None,
+                builds: universal_build("broken.msox"),
                 scopes: vec![],
             },
             ExtensionManifest {
@@ -499,10 +492,8 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
                 icon: "https://cdn.example.com/icon.svg".to_string(),
                 permissions: None,
                 description: None,
-                url: Some("https://cdn.example.com/download.msox".to_string()),
                 registry: None,
-                file_hashes: Default::default(),
-                sha256: None,
+                builds: universal_build("https://cdn.example.com/download.msox"),
                 scopes: vec![],
             },
         ],
@@ -536,7 +527,7 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
     );
     assert_eq!(spotify.icon, "icons/spotify_logo.png");
     assert_eq!(
-        spotify.url,
+        spotify.builds[0].url,
         Some(format!("{}/downloads/spotify.msox", server.uri()))
     );
 
@@ -547,7 +538,138 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
     assert_eq!(absolute.display_name, "Absolute URLs Extension");
     assert_eq!(absolute.icon, "https://cdn.example.com/icon.svg");
     assert_eq!(
-        absolute.url,
+        absolute.builds[0].url,
         Some("https://cdn.example.com/download.msox".to_string())
     );
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_select_compatible_build_specificity_and_fallback() {
+    let universal = ExtensionBuild {
+        os: Some("universal".to_string()),
+        arch: Some("universal".to_string()),
+        url: Some("universal.msxt".to_string()),
+        ..Default::default()
+    };
+    let os_only = ExtensionBuild {
+        os: Some("linux".to_string()),
+        arch: None,
+        url: Some("linux-universal.msxt".to_string()),
+        ..Default::default()
+    };
+    let arch_only = ExtensionBuild {
+        os: None,
+        arch: Some("x86_64".to_string()),
+        url: Some("universal-x86_64.msxt".to_string()),
+        ..Default::default()
+    };
+    let exact = ExtensionBuild {
+        os: Some("linux".to_string()),
+        arch: Some("x86_64".to_string()),
+        url: Some("linux-x86_64.msxt".to_string()),
+        ..Default::default()
+    };
+    let other = ExtensionBuild {
+        os: Some("android".to_string()),
+        arch: Some("aarch64".to_string()),
+        url: Some("android-aarch64.msxt".to_string()),
+        ..Default::default()
+    };
+
+    let all = vec![
+        universal.clone(),
+        arch_only.clone(),
+        os_only.clone(),
+        exact.clone(),
+        other.clone(),
+    ];
+    let matched =
+        crate::platform::select_compatible_build(&all, "linux", "x86_64", "app.test.multi")
+            .unwrap()
+            .unwrap();
+    assert_eq!(matched.url.as_deref(), Some("linux-x86_64.msxt"));
+
+    let arm_builds = [universal.clone(), os_only.clone(), other.clone()];
+    let matched_arm =
+        crate::platform::select_compatible_build(&arm_builds, "linux", "aarch64", "app.test.multi")
+            .unwrap()
+            .unwrap();
+    assert_eq!(matched_arm.url.as_deref(), Some("linux-universal.msxt"));
+
+    let mac_builds = [universal, os_only, other.clone()];
+    let matched_mac =
+        crate::platform::select_compatible_build(&mac_builds, "macos", "aarch64", "app.test.multi")
+            .unwrap()
+            .unwrap();
+    assert_eq!(matched_mac.url.as_deref(), Some("universal.msxt"));
+
+    let win_builds = [other];
+    let none_matched = crate::platform::select_compatible_build(
+        &win_builds,
+        "windows",
+        "x86_64",
+        "app.test.multi",
+    )
+    .unwrap();
+    assert!(none_matched.is_none());
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_select_compatible_build_rejects_aliases_and_invalid_values() {
+    let alias_os = ExtensionBuild {
+        os: Some("darwin".to_string()),
+        arch: Some("x86_64".to_string()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        crate::platform::select_compatible_build(&[alias_os], "macos", "x86_64", "app.test.alias"),
+        Err(crate::errors::ExtensionError::InvalidPlatform { .. })
+    ));
+
+    let alias_arch = ExtensionBuild {
+        os: Some("android".to_string()),
+        arch: Some("arm64".to_string()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        crate::platform::select_compatible_build(
+            &[alias_arch],
+            "android",
+            "aarch64",
+            "app.test.alias"
+        ),
+        Err(crate::errors::ExtensionError::InvalidPlatform { .. })
+    ));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_download_extension_incompatible_platform(remote_context: TestRemoteContext) {
+    let other_os = if std::env::consts::OS == "linux" {
+        "android"
+    } else {
+        "linux"
+    };
+    let manifest = ExtensionManifest {
+        package_name: "app.test.incompat".to_string(),
+        version: "1.0.0".to_string(),
+        builds: vec![ExtensionBuild {
+            os: Some(other_os.to_string()),
+            arch: Some("x86_64".to_string()),
+            url: Some("https://example.com/incompat.msxt".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let result = remote_context.remote.download_extension(manifest).await;
+    assert!(matches!(
+        result,
+        Err(crate::errors::ExtensionError::IncompatiblePlatform { .. })
+    ));
 }

@@ -160,8 +160,6 @@ fn ext_context() -> TestExtContext {
         extension_entry: "main.wasm".to_string(),
         icon: "icon.png".to_string(),
         author: Some("Tester".to_string()),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     let manifest_path = temp_dir.path().join("manifest.pb");
@@ -252,8 +250,6 @@ fn test_extension_load_manifest_without_optional_fields() {
         display_name: "Sample Extension".to_string(),
         version: "0.1.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     let manifest_path = temp_dir.path().join("manifest.pb");
@@ -506,8 +502,6 @@ fn test_extension_load_invalid_wasm_records_error() {
         display_name: "Invalid WASM Extension".to_string(),
         version: "0.1.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     let manifest_path = temp_dir.path().join("manifest.pb");
@@ -544,8 +538,7 @@ async fn test_extension_group_with_order() {
         display_name: "Extension One".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
             justification: "Search".to_string(),
@@ -561,8 +554,7 @@ async fn test_extension_group_with_order() {
         display_name: "Extension Two".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
             justification: "Search".to_string(),
@@ -619,8 +611,7 @@ async fn test_extension_group_with_drop_cancels_pending() {
         display_name: "Fast Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::PlaybackDetails as i32,
             justification: "PlaybackDetails".to_string(),
@@ -636,8 +627,7 @@ async fn test_extension_group_with_drop_cancels_pending() {
         display_name: "Slow Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::PlaybackDetails as i32,
             justification: "PlaybackDetails".to_string(),
@@ -708,8 +698,7 @@ async fn test_extension_provider_scopes_from_manifest() {
         display_name: "Scoped Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![
             extensions_proto::moosync::types::ScopePermission {
                 scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
@@ -844,8 +833,6 @@ async fn test_extension_accounts_and_delegated_commands() {
         display_name: "Delegated Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
         ..Default::default()
     };
     let manifest_path = temp_dir.path().join("manifest.pb");
@@ -895,8 +882,7 @@ async fn test_extension_get_cover_art_api() {
         display_name: "Cover Art Test Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::CoverArt as i32,
             justification: "CoverArt".to_string(),
@@ -968,8 +954,7 @@ async fn test_extension_get_lyrics_api() {
         display_name: "Lyrics Test Extension".to_string(),
         version: "1.0.0".to_string(),
         extension_entry: "main.wasm".to_string(),
-        file_hashes: Default::default(),
-        sha256: None,
+        builds: vec![],
         scopes: vec![extensions_proto::moosync::types::ScopePermission {
             scope: extensions_proto::moosync::types::ExtensionProviderScope::Lyrics as i32,
             justification: "Lyrics".to_string(),
@@ -1065,4 +1050,135 @@ fn test_extension_player_data_set_position_updates_base() {
 
     assert!(pos >= std::time::Duration::from_secs(42));
     assert!(pos < std::time::Duration::from_secs(43));
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn write_test_msxt(
+    zip_path: &std::path::Path,
+    manifest: &extensions_proto::moosync::types::ExtensionManifest,
+    files: &[(&str, &[u8])],
+) {
+    let src_dir = TempDir::new("msxt_src").unwrap();
+    fs::write(
+        src_dir.path().join("manifest.pb"),
+        prost::Message::encode_to_vec(manifest),
+    )
+    .unwrap();
+    for (name, bytes) in files {
+        fs::write(src_dir.path().join(name), bytes).unwrap();
+    }
+    zip_extensions::zip_writer::zip_create_from_directory(
+        &zip_path.to_path_buf(),
+        &src_dir.path().to_path_buf(),
+    )
+    .unwrap();
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_stage_package_rejects_incompatible_platform() {
+    let temp = TempDir::new("stage_incompat").unwrap();
+    let other_os = if std::env::consts::OS == "linux" {
+        "android"
+    } else {
+        "linux"
+    };
+    let manifest = extensions_proto::moosync::types::ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.incompat".to_string(),
+        display_name: "Incompat".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        builds: vec![extensions_proto::moosync::types::ExtensionBuild {
+            os: Some(other_os.to_string()),
+            arch: Some("x86_64".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let msxt_path = temp.path().join("incompat.msxt");
+    write_test_msxt(&msxt_path, &manifest, &[("main.wasm", b"wasm")]);
+
+    let result = Extension::stage_package(
+        &msxt_path,
+        temp.path().join("staging"),
+        &temp.path().join("exts"),
+        false,
+        &[],
+        &[],
+    );
+    assert!(matches!(
+        result,
+        Err(crate::errors::ExtensionError::IncompatiblePlatform { .. })
+    ));
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_stage_package_selects_matching_build_in_multi_build_archive() {
+    let temp = TempDir::new("stage_multi").unwrap();
+    let host_bytes = b"host binary";
+    let other_bytes = b"other binary";
+    let other_os = if std::env::consts::OS == "linux" {
+        "android"
+    } else {
+        "linux"
+    };
+
+    let mut host_hashes = std::collections::HashMap::new();
+    host_hashes.insert(
+        "host.bin".to_string(),
+        crate::signing::compute_sha256_hex(host_bytes),
+    );
+    let mut other_hashes = std::collections::HashMap::new();
+    other_hashes.insert(
+        "other.bin".to_string(),
+        crate::signing::compute_sha256_hex(other_bytes),
+    );
+
+    let manifest = extensions_proto::moosync::types::ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.multi_stage".to_string(),
+        display_name: "Multi Stage".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "host.bin".to_string(),
+        builds: vec![
+            extensions_proto::moosync::types::ExtensionBuild {
+                os: Some(other_os.to_string()),
+                arch: Some("x86_64".to_string()),
+                file_hashes: other_hashes,
+                ..Default::default()
+            },
+            extensions_proto::moosync::types::ExtensionBuild {
+                os: Some(std::env::consts::OS.to_string()),
+                arch: Some(std::env::consts::ARCH.to_string()),
+                file_hashes: host_hashes,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    let msxt_path = temp.path().join("multi.msxt");
+    write_test_msxt(
+        &msxt_path,
+        &manifest,
+        &[("host.bin", host_bytes), ("other.bin", other_bytes)],
+    );
+
+    let staging_dir = temp.path().join("staging");
+    let staged = Extension::stage_package(
+        &msxt_path,
+        staging_dir.clone(),
+        &temp.path().join("exts"),
+        false,
+        &[],
+        &[],
+    )
+    .unwrap();
+
+    assert!(staged.tmp_dir.join("host.bin").exists());
+    assert!(!staged.tmp_dir.join("other.bin").exists());
 }

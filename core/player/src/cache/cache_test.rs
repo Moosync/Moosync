@@ -1,0 +1,356 @@
+use std::{
+    fs,
+    io::{Read, Seek, SeekFrom},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use assertables::{assert_gt, assert_ok};
+use cache::CacheManager;
+use rodio::Source;
+use tempdir::TempDir;
+use tokio::runtime::Runtime;
+use types::player::AudioCacheContext;
+use wiremock::{
+    Mock, MockServer, Request, Respond, ResponseTemplate,
+    matchers::{method, path},
+};
+
+use super::{
+    DiskAudioCacheContext, NoopAudioCacheContext,
+    downloader::ChunkCacheSession,
+    reader::CachedHttpReader,
+    sparse_file::{DEFAULT_CHUNK_SIZE, SparseCacheFile, hash_key},
+};
+use crate::rodio::decoder::FFMPEGDecoder;
+
+fn test_mp3_bytes() -> Vec<u8> {
+    fs::read("core/player/src/rodio/test_data/ff-16b-2c-44100hz.mp3")
+        .expect("failed to read test mp3")
+}
+
+struct RangeResponder {
+    data: Vec<u8>,
+    hits: Arc<AtomicUsize>,
+}
+
+impl Respond for RangeResponder {
+    fn respond(&self, req: &Request) -> ResponseTemplate {
+        self.hits.fetch_add(1, Ordering::SeqCst);
+        let total = self.data.len();
+
+        if let Some(range_hdr) = req.headers.get("range").and_then(|v| v.to_str().ok())
+            && let Some(spec) = range_hdr.strip_prefix("bytes=")
+        {
+            let (start_s, end_s) = spec.split_once('-').unwrap_or(("0", ""));
+            let start = start_s.parse::<usize>().unwrap_or(0);
+            let end = if end_s.is_empty() {
+                total.saturating_sub(1)
+            } else {
+                end_s
+                    .parse::<usize>()
+                    .unwrap_or(total.saturating_sub(1))
+                    .min(total.saturating_sub(1))
+            };
+            if start < total && start <= end {
+                let slice = self.data[start..=end].to_vec();
+                return ResponseTemplate::new(206)
+                    .insert_header("Accept-Ranges", "bytes")
+                    .insert_header("Content-Range", format!("bytes {start}-{end}/{total}"))
+                    .insert_header("Content-Length", slice.len().to_string())
+                    .insert_header("Content-Type", "audio/mpeg")
+                    .set_body_bytes(slice);
+            }
+        }
+
+        ResponseTemplate::new(200)
+            .insert_header("Accept-Ranges", "bytes")
+            .insert_header("Content-Length", total.to_string())
+            .insert_header("Content-Type", "audio/mpeg")
+            .set_body_bytes(self.data.clone())
+    }
+}
+
+#[test]
+fn test_noop_audio_cache_context_returns_unsupported() {
+    let ctx = NoopAudioCacheContext;
+    ctx.register_key("https://example.com/song.mp3", "k1");
+    let res = ctx.open_stream("https://example.com/song.mp3", None);
+    assert!(res.is_err());
+}
+
+#[test]
+fn test_range_cache_and_offline_replay() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let mp3 = test_mp3_bytes();
+    let cache_dir = TempDir::new("audio_cache_range").unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/song.mp3"))
+            .respond_with(RangeResponder {
+                data: mp3.clone(),
+                hits: Arc::clone(&hits),
+            })
+            .mount(&server)
+            .await;
+        server
+    });
+
+    let url = format!("{}/song.mp3", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    cache_ctx.register_key(&url, "test-song-1");
+
+    let decoder = FFMPEGDecoder::open(&url, None, 44100, Some(&cache_ctx))
+        .expect("FFMPEGDecoder::open failed");
+    let samples: Vec<f32> = decoder.collect();
+    assert_gt!(samples.len(), 1000);
+    assert_gt!(hits.load(Ordering::SeqCst), 0);
+
+    rt.block_on(async { drop(server) });
+    let offline_decoder = FFMPEGDecoder::open(&url, None, 44100, Some(&cache_ctx))
+        .expect("offline FFMPEGDecoder::open failed");
+    let offline_samples: Vec<f32> = offline_decoder.collect();
+    assert_eq!(offline_samples.len(), samples.len());
+}
+
+#[test]
+fn test_200_ok_without_range_support() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let mp3 = test_mp3_bytes();
+    let cache_dir = TempDir::new("audio_cache_200").unwrap();
+
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/stream.mp3"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Accept-Ranges", "none")
+                    .insert_header("Content-Type", "audio/mpeg")
+                    .set_body_bytes(mp3.clone()),
+            )
+            .mount(&server)
+            .await;
+        server
+    });
+
+    let url = format!("{}/stream.mp3", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    let decoder = FFMPEGDecoder::open(&url, None, 44100, Some(&cache_ctx))
+        .expect("FFMPEGDecoder::open failed");
+    let samples: Vec<f32> = decoder.take(1024).collect();
+    assert_eq!(samples.len(), 1024);
+}
+
+#[test]
+fn test_hls_manifest_handled_uniformly_via_cache_context() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let mp3 = test_mp3_bytes();
+    let cache_dir = TempDir::new("audio_cache_hls").unwrap();
+
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        let m3u8 = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:5.0,\n{}/seg0.mp3\n#EXT-X-ENDLIST\n",
+            server.uri()
+        );
+        Mock::given(method("GET"))
+            .and(path("/index.m3u8"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Content-Type", "application/vnd.apple.mpegurl")
+                    .set_body_string(m3u8),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/seg0.mp3"))
+            .respond_with(RangeResponder {
+                data: mp3.clone(),
+                hits: Arc::new(AtomicUsize::new(0)),
+            })
+            .mount(&server)
+            .await;
+        server
+    });
+
+    let url = format!("{}/index.m3u8", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    let decoder = FFMPEGDecoder::open(&url, None, 44100, Some(&cache_ctx))
+        .expect("HLS FFMPEGDecoder::open failed");
+    let samples: Vec<f32> = decoder.take(1024).collect();
+    assert_eq!(samples.len(), 1024);
+}
+
+#[test]
+fn test_decryption_key_mismatch_resets_cache() {
+    let cache_dir = TempDir::new("audio_cache_key_mismatch").unwrap();
+    let manager = Arc::new(CacheManager::new(cache_dir.path().to_path_buf()));
+    let key1 = Some(hash_key("secret-key-1"));
+    let key2 = Some(hash_key("secret-key-2"));
+
+    let mut store = assert_ok!(SparseCacheFile::open_or_create(
+        Arc::clone(&manager),
+        "song-key-test",
+        key1.clone()
+    ));
+    assert_ok!(store.write_chunk(0, b"encrypted-bytes"));
+    assert_ok!(store.persist_meta());
+    drop(store);
+
+    let mut reopened_same = assert_ok!(SparseCacheFile::open_or_create(
+        Arc::clone(&manager),
+        "song-key-test",
+        key1
+    ));
+    let mut buf = [0u8; 15];
+    let n = assert_ok!(reopened_same.read_at(0, &mut buf));
+    assert_eq!(&buf[..n], b"encrypted-bytes");
+    drop(reopened_same);
+
+    let mut reopened_changed = assert_ok!(SparseCacheFile::open_or_create(
+        manager,
+        "song-key-test",
+        key2
+    ));
+    let mut empty_buf = [0u8; 15];
+    let n_changed = assert_ok!(reopened_changed.read_at(0, &mut empty_buf));
+    assert_eq!(n_changed, 0);
+}
+
+#[test]
+fn test_decoder_open_with_cache_and_seek() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let mp3 = test_mp3_bytes();
+    let cache_dir = TempDir::new("decoder_cache_seek").unwrap();
+
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/track.mp3"))
+            .respond_with(RangeResponder {
+                data: mp3.clone(),
+                hits: Arc::new(AtomicUsize::new(0)),
+            })
+            .mount(&server)
+            .await;
+        server
+    });
+
+    let url = format!("{}/track.mp3", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    cache_ctx.register_key(&url, "yt:track-seek");
+
+    let mut decoder =
+        FFMPEGDecoder::open(&url, None, 44100, Some(&cache_ctx)).expect("open failed");
+
+    let samples_before: Vec<f32> = decoder.by_ref().take(1024).collect();
+    assert_eq!(samples_before.len(), 1024);
+
+    assert_ok!(decoder.try_seek(Duration::from_secs(2)));
+    let samples_after: Vec<f32> = decoder.by_ref().take(1024).collect();
+    assert_eq!(samples_after.len(), 1024);
+}
+
+#[test]
+fn test_active_session_deduplication_reuses_shared_state() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let mp3 = test_mp3_bytes();
+    let cache_dir = TempDir::new("session_dedup").unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/dedup.mp3"))
+            .respond_with(RangeResponder {
+                data: mp3.clone(),
+                hits: Arc::clone(&hits),
+            })
+            .mount(&server)
+            .await;
+        server
+    });
+
+    let url = format!("{}/dedup.mp3", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    cache_ctx.register_key(&url, "dedup-key");
+
+    let s1 = cache_ctx
+        .acquire_session(&url, "dedup-key", None)
+        .expect("acquire s1 failed");
+    let s2 = cache_ctx
+        .acquire_session(&url, "dedup-key", None)
+        .expect("acquire s2 failed");
+    assert!(Arc::ptr_eq(&s1.shared, &s2.shared));
+    assert_eq!(s1.shared.state.lock().unwrap().active_readers, 2);
+
+    drop(s1);
+    assert_eq!(s2.shared.state.lock().unwrap().active_readers, 1);
+
+    drop(s2);
+    let s3 = cache_ctx
+        .acquire_session(&url, "dedup-key", None)
+        .expect("acquire s3 failed");
+    assert_eq!(s3.shared.state.lock().unwrap().active_readers, 1);
+}
+
+#[test]
+fn test_reader_preloads_two_chunks_and_discards_on_seek() {
+    let cache_dir = TempDir::new("reader_preload").unwrap();
+    let manager = Arc::new(CacheManager::new(cache_dir.path().to_path_buf()));
+    let mut store = assert_ok!(SparseCacheFile::open_or_create(
+        Arc::clone(&manager),
+        "preload-key",
+        None
+    ));
+    let total_chunks = 6usize;
+    store.meta.total_size = Some((total_chunks * DEFAULT_CHUNK_SIZE) as u64);
+    for idx in 0..total_chunks {
+        let payload = vec![idx as u8; DEFAULT_CHUNK_SIZE];
+        assert_ok!(store.write_chunk(idx, &payload));
+    }
+    store.meta.check_complete();
+    assert_ok!(store.persist_meta());
+    drop(store);
+
+    let session = ChunkCacheSession::open(
+        "http://127.0.0.1:0/unused.mp3".to_string(),
+        manager,
+        "preload-key".to_string(),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("open session failed: {e}"));
+    let mut reader = CachedHttpReader::new(session);
+
+    let mut buf = [0u8; 64];
+    let n = assert_ok!(reader.read(&mut buf));
+    assert_eq!(n, 64);
+    assert!(buf.iter().all(|&b| b == 0));
+    let preloaded_indices: Vec<usize> = reader.prefetched.iter().map(|c| c.index).collect();
+    assert_eq!(preloaded_indices, vec![0, 1, 2]);
+
+    assert_ok!(reader.seek(SeekFrom::Start(DEFAULT_CHUNK_SIZE as u64)));
+    let kept_indices: Vec<usize> = reader.prefetched.iter().map(|c| c.index).collect();
+    assert_eq!(kept_indices, vec![1, 2]);
+
+    assert_ok!(reader.seek(SeekFrom::Start((4 * DEFAULT_CHUNK_SIZE) as u64)));
+    assert!(reader.prefetched.is_empty());
+
+    let n_after = assert_ok!(reader.read(&mut buf));
+    assert_eq!(n_after, 64);
+    assert!(buf.iter().all(|&b| b == 4));
+    let reloaded_indices: Vec<usize> = reader.prefetched.iter().map(|c| c.index).collect();
+    assert_eq!(reloaded_indices, vec![4, 5]);
+}

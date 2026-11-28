@@ -67,6 +67,7 @@ message PlaybackUrl {
   string url = 1;
   optional google.protobuf.Timestamp expires_at = 2;
   optional string decryption_key = 3;
+  optional string cache_key = 4;
 }
 
 message InnerSong {

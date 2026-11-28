@@ -1,6 +1,6 @@
 use std::{
     num::NonZero,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
     time::Duration,
 };
 
@@ -8,8 +8,10 @@ use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
 use rodio::{ChannelCount, MixerDeviceSink, Player, SampleRate, Source, source::SeekError};
 use tokio::sync::mpsc::UnboundedSender;
+use types::player::AudioCacheContext;
 
 use crate::{
+    cache::NoopAudioCacheContext,
     context::AudioPlayerContext,
     error::PlayerError,
     rodio::{decoder::FFMPEGDecoder, get_system_sample_rate},
@@ -80,6 +82,7 @@ impl<S: Source> Source for OnEnded<S> {
 pub struct RodioPlayerContext {
     sink: Mutex<Option<MixerDeviceSink>>,
     player: Arc<Mutex<Option<Player>>>,
+    audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
 }
 
 impl Default for RodioPlayerContext {
@@ -93,6 +96,7 @@ impl RodioPlayerContext {
         Self {
             sink: Mutex::new(None),
             player: Arc::new(Mutex::new(None)),
+            audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
         }
     }
 }
@@ -218,11 +222,23 @@ impl AudioPlayerContext for RodioPlayerContext {
             cfg.sample_format()
         );
 
-        let decoder = FFMPEGDecoder::open(
-            &src.inner(),
-            src.decryption_key().as_deref(),
-            output_sample_rate,
-        )?;
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        if let Some(cache_key) = src.cache_key() {
+            audio_cache.register_key(&src.inner(), &cache_key);
+        }
+
+        let src_url = src.inner().into_owned();
+        let decryption_key = src.decryption_key().map(|k| k.into_owned());
+        let decoder = tokio::task::spawn_blocking(move || {
+            FFMPEGDecoder::open(
+                &src_url,
+                decryption_key.as_deref(),
+                output_sample_rate,
+                Some(audio_cache.as_ref()),
+            )
+        })
+        .await
+        .map_err(|err| PlayerError::DecoderError(err.to_string()))??;
         let player = rodio::Player::connect_new(sink.mixer());
         let source = OnEnded::new(
             decoder,
@@ -237,5 +253,10 @@ impl AudioPlayerContext for RodioPlayerContext {
         *self.player.lock().unwrap() = Some(player);
         *self.sink.lock().unwrap() = Some(sink);
         Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_audio_cache_context(&self, context: Arc<dyn AudioCacheContext>) {
+        *self.audio_cache.write().unwrap() = context;
     }
 }

@@ -74,6 +74,9 @@ impl CacheManager {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn audio_cache_dir(&self) -> PathBuf { self.cache_dir.join("audio_cache") }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn with_backend(cache_dir: PathBuf, backend: Arc<dyn CacheBackend>) -> Self {
         Self {
             cache_dir,
@@ -86,6 +89,23 @@ impl CacheManager {
         self.backend
             .clone()
             .ok_or(CacheError::BackendNotInitialized)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn record_entry(&self, category: CacheCategory, owner: &str, path: &Path, size: u64) {
+        let record = make_record(category, owner, path, size);
+        if let Some(backend) = self.backend.clone()
+            && Handle::try_current().is_ok()
+        {
+            tokio::spawn(
+                async move {
+                    if let Err(err) = backend.upsert_disk_cache(record).await {
+                        tracing::error!("Failed to record disk cache entry: {:?}", err);
+                    }
+                }
+                .in_current_span(),
+            );
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -106,19 +126,7 @@ impl CacheManager {
             fs::create_dir_all(parent)?;
         }
         write_fn(path).map_err(|err| CacheError::WriteCallback(err.to_string()))?;
-        let record = make_record(category, owner, path, fs::metadata(path)?.len());
-        if let Some(backend) = self.backend.clone()
-            && let Ok(handle) = Handle::try_current()
-        {
-            handle.spawn(
-                async move {
-                    if let Err(err) = backend.upsert_disk_cache(record).await {
-                        tracing::error!("Failed to record disk cache entry: {:?}", err);
-                    }
-                }
-                .in_current_span(),
-            );
-        }
+        self.record_entry(category, owner, path, fs::metadata(path)?.len());
         Ok(())
     }
 
@@ -153,20 +161,36 @@ impl CacheManager {
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;
         let size = file.metadata().map(|m| m.len()).unwrap_or(0);
-        let record = make_record(category, owner, path, size);
-        if let Some(backend) = self.backend.clone()
-            && let Ok(handle) = Handle::try_current()
-        {
-            handle.spawn(
-                async move {
-                    if let Err(err) = backend.upsert_disk_cache(record).await {
-                        tracing::error!("Failed to record disk cache entry: {:?}", err);
-                    }
-                }
-                .in_current_span(),
-            );
-        }
+        self.record_entry(category, owner, path, size);
         Ok(file)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn open_read_write(
+        &self,
+        category: CacheCategory,
+        owner: &str,
+        path: &Path,
+    ) -> Result<File, CacheError> {
+        if let Some(parent) = path.parent() {
+            self.ensure_dir(parent)?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+        self.record_entry(category, owner, path, size);
+        Ok(file)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sync_file_record(&self, category: CacheCategory, owner: &str, path: &Path) {
+        if let Ok(meta) = fs::metadata(path) {
+            self.record_entry(category, owner, path, meta.len());
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -207,6 +231,14 @@ impl CacheManager {
             CacheCategory::Wasmtime,
             "app",
             &self.cache_dir.join("wasmtime").join("cache"),
+        )
+        .await?;
+
+        self.sync_directory(
+            backend,
+            CacheCategory::AudioCache,
+            "app",
+            &self.audio_cache_dir(),
         )
         .await?;
 
@@ -402,9 +434,53 @@ impl CacheManager {
         if category == CacheCategory::Wasmtime {
             let _ = tokio::fs::remove_dir_all(self.cache_dir.join("wasmtime").join("cache")).await;
         }
+        if category == CacheCategory::AudioCache {
+            let _ = tokio::fs::remove_dir_all(self.audio_cache_dir()).await;
+        }
         backend
             .remove_disk_cache(DiskCacheFilter::Category(category.as_str().to_string()))
             .await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn evict_category_to_limit(
+        &self,
+        category: CacheCategory,
+        max_bytes: u64,
+    ) -> Result<u64, CacheError> {
+        let backend = self.require_backend()?;
+        let mut entries: Vec<DiskCacheRecord> = backend
+            .get_disk_cache_entries()
+            .await?
+            .into_iter()
+            .filter(|entry| entry.category == category.as_str())
+            .collect();
+
+        let mut total_bytes: u64 = entries.iter().map(|entry| entry.size).sum();
+        if total_bytes <= max_bytes {
+            return Ok(0);
+        }
+
+        entries.sort_by_key(|entry| entry.last_accessed);
+
+        let mut evicted_bytes = 0u64;
+        for entry in entries {
+            if total_bytes <= max_bytes {
+                break;
+            }
+            let _ = tokio::fs::remove_file(&entry.path).await;
+            if entry.path.ends_with(".part") {
+                let meta_path = PathBuf::from(&entry.path).with_extension("meta");
+                let _ = tokio::fs::remove_file(meta_path).await;
+            }
+            backend
+                .remove_disk_cache(DiskCacheFilter::Path(entry.path))
+                .await?;
+            total_bytes = total_bytes.saturating_sub(entry.size);
+            evicted_bytes = evicted_bytes.saturating_add(entry.size);
+        }
+
+        Ok(evicted_bytes)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

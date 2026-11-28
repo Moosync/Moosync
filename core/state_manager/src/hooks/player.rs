@@ -1,13 +1,22 @@
 use std::{collections::HashSet, error::Error, sync::Arc};
 
 use async_trait::async_trait;
+use cache::{CacheCategory, CacheManager};
+use extensions::ExtensionGroupExt;
 use extensions_proto::moosync::types::{
     ExtensionProviderScope, PlaybackDetailsRequestedRequest, PlaybackDetailsRequestedResponse,
     PlayerState, PlayerStateChangedRequest, QueueState, SeekedRequest, SongChangedRequest,
     SongQueueChangedRequest, VolumeChangedRequest, player_event::Event as ProtoPlayerEvent,
 };
-use player::{PlayerHandler, SourceResolver, error::PlayerError};
-use preferences::keys::{CLEAR_QUEUE, PERSIST_PLAYBACK_STATE, PreferenceItemExt};
+use player::{
+    DiskAudioCacheContext, NoopAudioCacheContext, PlayerHandler, SourceResolver, error::PlayerError,
+};
+use preferences::keys::{
+    CACHE_MAX_SIZE_AUDIO_MB, CACHE_MAX_SIZE_BLURRED_COVER_MB, CACHE_MAX_SIZE_EXTENSION_DISK_MB,
+    CACHE_MAX_SIZE_IMAGE_MB, CACHE_MAX_SIZE_LOGS_MB, CACHE_MAX_SIZE_THUMBNAILS_MB,
+    CACHE_MAX_SIZE_WASMTIME_MB, CLEAR_QUEUE, DISABLE_AUDIO_CACHE, PERSIST_PLAYBACK_STATE,
+    PreferenceItemExt,
+};
 use songs_proto::moosync::types::Song;
 use tracing::{Instrument, error};
 use types::{player::AudioPlayerContext, prelude::ScopeListExt};
@@ -222,6 +231,145 @@ impl PlayerHook {
             .in_current_span(),
         );
     }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn apply_audio_cache_preferences(state_manager: &StateManager, player_handler: &PlayerHandler) {
+        let preferences = state_manager.get_preference_config();
+        let disabled = preferences
+            .load(&DISABLE_AUDIO_CACHE)
+            .value::<bool>()
+            .unwrap_or(false);
+        if disabled {
+            player_handler.set_audio_cache_context(Arc::new(NoopAudioCacheContext));
+        } else {
+            let cache_dir = state_manager.get_cache_dir();
+            player_handler.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(cache_dir)));
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn evict_caches_to_limits(state_manager: &StateManager) {
+        let preferences = state_manager.get_preference_config();
+        let cache_dir = state_manager.get_cache_dir();
+
+        let limits = [
+            (
+                CacheCategory::AudioCache,
+                preferences
+                    .load(&CACHE_MAX_SIZE_AUDIO_MB)
+                    .value::<u32>()
+                    .unwrap_or(10240),
+            ),
+            (
+                CacheCategory::ImageCache,
+                preferences
+                    .load(&CACHE_MAX_SIZE_IMAGE_MB)
+                    .value::<u32>()
+                    .unwrap_or(1024),
+            ),
+            (
+                CacheCategory::BlurredCover,
+                preferences
+                    .load(&CACHE_MAX_SIZE_BLURRED_COVER_MB)
+                    .value::<u32>()
+                    .unwrap_or(512),
+            ),
+            (
+                CacheCategory::Thumbnails,
+                preferences
+                    .load(&CACHE_MAX_SIZE_THUMBNAILS_MB)
+                    .value::<u32>()
+                    .unwrap_or(512),
+            ),
+            (
+                CacheCategory::Wasmtime,
+                preferences
+                    .load(&CACHE_MAX_SIZE_WASMTIME_MB)
+                    .value::<u32>()
+                    .unwrap_or(512),
+            ),
+            (
+                CacheCategory::ExtensionDisk,
+                preferences
+                    .load(&CACHE_MAX_SIZE_EXTENSION_DISK_MB)
+                    .value::<u32>()
+                    .unwrap_or(1024),
+            ),
+            (
+                CacheCategory::Logs,
+                preferences
+                    .load(&CACHE_MAX_SIZE_LOGS_MB)
+                    .value::<u32>()
+                    .unwrap_or(256),
+            ),
+        ];
+
+        tokio::spawn(
+            async move {
+                let manager = CacheManager::new(cache_dir);
+                for (category, max_mb) in limits {
+                    if max_mb == 0 {
+                        continue;
+                    }
+                    let max_bytes = u64::from(max_mb) * 1024 * 1024;
+                    if let Err(err) = manager.evict_category_to_limit(category, max_bytes).await {
+                        error!("Failed to evict {:?} cache: {:?}", category, err);
+                    }
+                }
+            }
+            .in_current_span(),
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_audio_cache_preferences(
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+    ) {
+        Self::apply_audio_cache_preferences(state_manager, player_handler);
+        Self::evict_caches_to_limits(state_manager);
+
+        let preferences = state_manager.get_preference_config();
+        let state_manager_prefs = state_manager.clone();
+        let player_handler_prefs = Arc::clone(player_handler);
+        preferences.on_preference_changed.listen_filtered_immediate(
+            move |_| {
+                Self::apply_audio_cache_preferences(&state_manager_prefs, &player_handler_prefs);
+                Self::evict_caches_to_limits(&state_manager_prefs);
+            },
+            vec![
+                DISABLE_AUDIO_CACHE.id.clone(),
+                CACHE_MAX_SIZE_AUDIO_MB.id.clone(),
+                CACHE_MAX_SIZE_IMAGE_MB.id.clone(),
+                CACHE_MAX_SIZE_BLURRED_COVER_MB.id.clone(),
+                CACHE_MAX_SIZE_THUMBNAILS_MB.id.clone(),
+                CACHE_MAX_SIZE_WASMTIME_MB.id.clone(),
+                CACHE_MAX_SIZE_EXTENSION_DISK_MB.id.clone(),
+                CACHE_MAX_SIZE_LOGS_MB.id.clone(),
+            ],
+        );
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn sync_secure_decryption_key(
+    state_manager: &StateManager,
+    resp: &mut PlaybackDetailsRequestedResponse,
+) {
+    let Some(ref cache_key) = resp.cache_key else {
+        return;
+    };
+    let secure_key = format!("audio_cache_key:{cache_key}");
+    let preferences = state_manager.get_preference_config();
+    if let Some(ref key) = resp.decryption_key {
+        if let Err(err) = preferences.set_secure(secure_key, Some(key.clone())) {
+            error!(
+                "Failed to cache decryption key in secure storage: {:?}",
+                err
+            );
+        }
+    } else if let Ok(cached_key) = preferences.get_secure::<String>(secure_key) {
+        resp.decryption_key = Some(cached_key);
+    }
 }
 
 struct ExtensionSourceResolver {
@@ -244,7 +392,7 @@ impl SourceResolver for ExtensionSourceResolver {
             && extension
                 .manifest
                 .contains_scope(ExtensionProviderScope::PlaybackDetails)
-            && let Ok(resp) = extension
+            && let Ok(mut resp) = extension
                 .playback_details_requested(PlaybackDetailsRequestedRequest {
                     song: Some(song.clone()),
                     is_prefetch,
@@ -252,6 +400,7 @@ impl SourceResolver for ExtensionSourceResolver {
                 .await
             && !resp.url.is_empty()
         {
+            sync_secure_decryption_key(&self.state_manager, &mut resp);
             return Ok(resp);
         }
         Err(Box::new(PlayerError::NoSrcFound(Box::new(song.clone()))))
@@ -280,7 +429,10 @@ impl SourceResolver for ExtensionSourceResolver {
                 })
                 .await
             {
-                Ok(resp) if !resp.url.is_empty() => return Ok(resp),
+                Ok(mut resp) if !resp.url.is_empty() => {
+                    sync_secure_decryption_key(&self.state_manager, &mut resp);
+                    return Ok(resp);
+                }
                 Ok(_) => {}
                 Err(err) => {
                     error!(
@@ -306,6 +458,7 @@ impl Hook for PlayerHook {
         player_handler.set_resolver(Arc::new(ExtensionSourceResolver {
             state_manager: state_manager.clone(),
         }));
+        Self::bind_audio_cache_preferences(state_manager, &player_handler);
         Self::bind_player_data_events(state_manager, &player_handler);
         Self::bind_player_ui_events(state_manager, &player_handler);
         Self::bind_extension_players(state_manager, &player_handler);

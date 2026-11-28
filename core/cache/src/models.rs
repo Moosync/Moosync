@@ -8,6 +8,7 @@ pub enum CacheCategory {
     Wasmtime,
     ExtensionDisk,
     Logs,
+    AudioCache,
 }
 
 impl CacheCategory {
@@ -20,6 +21,7 @@ impl CacheCategory {
             Self::Wasmtime => "wasmtime",
             Self::ExtensionDisk => "extension_disk",
             Self::Logs => "logs",
+            Self::AudioCache => "audio_cache",
         }
     }
 
@@ -32,6 +34,7 @@ impl CacheCategory {
             "wasmtime" => Some(Self::Wasmtime),
             "extension_disk" => Some(Self::ExtensionDisk),
             "logs" => Some(Self::Logs),
+            "audio_cache" => Some(Self::AudioCache),
             _ => None,
         }
     }
@@ -43,6 +46,7 @@ impl CacheCategory {
             Self::BlurredCover,
             Self::Thumbnails,
             Self::Wasmtime,
+            Self::AudioCache,
         ]
     }
 }

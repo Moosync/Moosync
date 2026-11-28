@@ -22,9 +22,10 @@ pub(crate) fn get_valid_src(song: &'_ Song) -> Result<ValidSrc<'_>, PlayerError>
         return Ok(ValidSrc::Path(path));
     }
     if let Some(pb) = song.get_valid_playback_url() {
-        return Ok(ValidSrc::new_url_with_key(
+        return Ok(ValidSrc::new_url_with_cache_key(
             pb.url.as_str(),
             pb.decryption_key.clone(),
+            pb.cache_key.clone(),
         ));
     }
     Err(PlayerError::NoSrcFound(Box::new(song.clone())))

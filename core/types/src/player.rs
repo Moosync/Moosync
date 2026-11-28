@@ -1,4 +1,11 @@
-use std::{borrow::Cow, fmt::Display, path::PathBuf, time::Duration};
+use std::{
+    borrow::Cow,
+    fmt::Display,
+    io::{Read, Seek},
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
@@ -13,6 +20,7 @@ pub enum ValidSrc<'a> {
     Url {
         url: Cow<'a, str>,
         decryption_key: Option<Cow<'a, str>>,
+        cache_key: Option<Cow<'a, str>>,
     },
 }
 
@@ -23,6 +31,7 @@ impl Display for ValidSrc<'_> {
             ValidSrc::Url {
                 url,
                 decryption_key,
+                ..
             } => {
                 if decryption_key.is_some() {
                     write!(f, "{} [key redacted]", url)
@@ -41,6 +50,7 @@ impl std::fmt::Debug for ValidSrc<'_> {
             ValidSrc::Url {
                 url,
                 decryption_key,
+                cache_key,
             } => f
                 .debug_struct("Url")
                 .field("url", url)
@@ -48,6 +58,7 @@ impl std::fmt::Debug for ValidSrc<'_> {
                     "decryption_key",
                     &decryption_key.as_ref().map(|_| "[REDACTED]"),
                 )
+                .field("cache_key", cache_key)
                 .finish(),
         }
     }
@@ -59,6 +70,7 @@ impl<'a> ValidSrc<'a> {
         Self::Url {
             url: url.into(),
             decryption_key: None,
+            cache_key: None,
         }
     }
 
@@ -70,6 +82,20 @@ impl<'a> ValidSrc<'a> {
         Self::Url {
             url: url.into(),
             decryption_key: decryption_key.map(Into::into),
+            cache_key: None,
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_url_with_cache_key(
+        url: impl Into<Cow<'a, str>>,
+        decryption_key: Option<impl Into<Cow<'a, str>>>,
+        cache_key: Option<impl Into<Cow<'a, str>>>,
+    ) -> Self {
+        Self::Url {
+            url: url.into(),
+            decryption_key: decryption_key.map(Into::into),
+            cache_key: cache_key.map(Into::into),
         }
     }
 
@@ -90,15 +116,25 @@ impl<'a> ValidSrc<'a> {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn cache_key(&self) -> Option<Cow<'_, str>> {
+        match self {
+            ValidSrc::Path(_) => None,
+            ValidSrc::Url { cache_key, .. } => cache_key.clone(),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn into_owned(self) -> ValidSrc<'static> {
         match self {
             ValidSrc::Path(path) => ValidSrc::Path(path),
             ValidSrc::Url {
                 url,
                 decryption_key,
+                cache_key,
             } => ValidSrc::Url {
                 url: Cow::Owned(url.into_owned()),
                 decryption_key: decryption_key.map(|k| Cow::Owned(k.into_owned())),
+                cache_key: cache_key.map(|k| Cow::Owned(k.into_owned())),
             },
         }
     }
@@ -151,6 +187,19 @@ impl PlayerEventExt for PlayerEvent {
     }
 }
 
+pub trait CachedStream: Read + Seek + Send {
+    fn total_size(&self) -> Option<u64>;
+}
+
+pub trait AudioCacheContext: Send + Sync {
+    fn register_key(&self, url: &str, cache_key: &str);
+    fn open_stream(
+        &self,
+        url: &str,
+        decryption_key: Option<&str>,
+    ) -> std::io::Result<Box<dyn CachedStream>>;
+}
+
 #[async_trait]
 pub trait AudioPlayerContext: Send + Sync {
     fn get_id(&self) -> &str;
@@ -168,4 +217,6 @@ pub trait AudioPlayerContext: Send + Sync {
         src: ValidSrc<'a>,
         events_tx: UnboundedSender<PlayerEvent>,
     ) -> Result<(), PlayerError>;
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_audio_cache_context(&self, _context: Arc<dyn AudioCacheContext>) {}
 }

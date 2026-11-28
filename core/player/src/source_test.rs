@@ -174,6 +174,7 @@ fn test_get_valid_src_playback_url_expiration() {
         url: "https://stream.example/valid.mp3".to_string(),
         expires_at: Some(Default::default()),
         decryption_key: None,
+        cache_key: None,
     };
     if let Some(ts) = valid_playback_url.expires_at.as_mut() {
         ts.seconds = now_secs + 3600;
@@ -199,6 +200,7 @@ fn test_get_valid_src_playback_url_expiration() {
         url: "https://stream.example/expired.mp3".to_string(),
         expires_at: Some(Default::default()),
         decryption_key: None,
+        cache_key: None,
     };
     if let Some(ts) = expired_playback_url.expires_at.as_mut() {
         ts.seconds = now_secs - 60;

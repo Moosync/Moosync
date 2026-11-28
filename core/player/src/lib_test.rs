@@ -1136,6 +1136,7 @@ async fn test_update_song_in_queue_preserves_metadata(player_handler: PlayerHand
             url: "https://cdn.example.com/audio.mp3".to_string(),
             expires_at: None,
             decryption_key: None,
+            cache_key: None,
         });
     }
     player_handler.add_to_queue(vec![song]).await;

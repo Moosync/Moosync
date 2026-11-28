@@ -1,3 +1,4 @@
+pub mod cache;
 pub mod context;
 pub mod error;
 pub mod mux_player;
@@ -22,6 +23,7 @@ use std::{
     time::Duration,
 };
 
+pub use cache::{DiskAudioCacheContext, NoopAudioCacheContext};
 pub use context::{AudioPlayerContext, RodioPlayerContext};
 #[cfg(any(test, feature = "test"))]
 pub use context::{DummyAudioPlayerContext, DummyPersistContext};
@@ -467,6 +469,11 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_audio_cache_context(&self, context: Arc<dyn types::player::AudioCacheContext>) {
+        self.player.set_audio_cache_context(context);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_resolver(&self, resolver: Arc<dyn SourceResolver>) {
         self.player.set_resolver(resolver);
     }
@@ -636,6 +643,7 @@ impl PlayerHandler {
             url: resp.url,
             expires_at: resp.expires_at,
             decryption_key: resp.decryption_key,
+            cache_key: resp.cache_key,
         };
         let updated_pd = {
             let mut data = self.player_data.write().unwrap();

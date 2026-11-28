@@ -170,6 +170,7 @@ message PlaybackDetailsRequestedResponse {
   string url = 2;
   optional string decryption_key = 3;
   optional google.protobuf.Timestamp expires_at = 4;
+  optional string cache_key = 5;
 }
 
 message CustomRequest {

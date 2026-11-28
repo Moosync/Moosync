@@ -264,3 +264,58 @@ async fn test_report_detects_orphans_and_clears_them() {
     assert!(!untracked_img.exists());
     assert!(!uninstalled_ext_file.exists());
 }
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_evict_category_to_limit_lru() {
+    let dir = TempDir::new("cache_evict_lru").unwrap();
+    let backend = Arc::new(MockCacheBackend::default());
+    let manager = CacheManager::with_backend(dir.path().to_path_buf(), backend.clone());
+
+    let audio_dir = manager.audio_cache_dir();
+    fs::create_dir_all(&audio_dir).unwrap();
+    let old_part = audio_dir.join("old.part");
+    let old_meta = audio_dir.join("old.meta");
+    let new_part = audio_dir.join("new.part");
+    fs::write(&old_part, vec![1u8; 60]).unwrap();
+    fs::write(&old_meta, b"{}").unwrap();
+    fs::write(&new_part, vec![2u8; 60]).unwrap();
+
+    {
+        let mut guard = backend.state.lock().unwrap();
+        let old_path = old_part.to_string_lossy().to_string();
+        let new_path = new_part.to_string_lossy().to_string();
+        guard.disk.insert(
+            old_path.clone(),
+            DiskCacheRecord {
+                path: old_path,
+                category: CacheCategory::AudioCache.as_str().to_string(),
+                owner: "app".to_string(),
+                size: 60,
+                created_at: 100,
+                last_accessed: 100,
+            },
+        );
+        guard.disk.insert(
+            new_path.clone(),
+            DiskCacheRecord {
+                path: new_path,
+                category: CacheCategory::AudioCache.as_str().to_string(),
+                owner: "app".to_string(),
+                size: 60,
+                created_at: 200,
+                last_accessed: 200,
+            },
+        );
+    }
+
+    let evicted = manager
+        .evict_category_to_limit(CacheCategory::AudioCache, 80)
+        .await
+        .unwrap();
+
+    assert_eq!(evicted, 60);
+    assert!(!old_part.exists());
+    assert!(!old_meta.exists());
+    assert!(new_part.exists());
+}

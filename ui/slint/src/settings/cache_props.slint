@@ -4,6 +4,7 @@ export enum CacheCategory {
     Thumbnails,
     Wasmtime,
     Logs,
+    AudioCache,
 }
 
 export enum OrphanCacheKind {
@@ -64,6 +65,9 @@ export global CacheState {
         if (category == CacheCategory.Wasmtime) {
             return @tr("WASM Compilation Cache");
         }
+        if (category == CacheCategory.AudioCache) {
+            return @tr("Audio Stream Cache");
+        }
         return @tr("Logs");
     }
 
@@ -79,6 +83,9 @@ export global CacheState {
         }
         if (category == CacheCategory.Wasmtime) {
             return @tr("Compiled WebAssembly machine code cache for extensions");
+        }
+        if (category == CacheCategory.AudioCache) {
+            return @tr("Cached remote song audio chunks for offline and seekable playback");
         }
         return @tr("Application and profiling log files");
     }

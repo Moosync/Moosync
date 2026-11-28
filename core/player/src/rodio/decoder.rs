@@ -2,29 +2,78 @@
 
 use std::{
     ffi::{CString, NulError, c_int},
+    io::SeekFrom,
     num::NonZero,
     ptr, slice,
     str::FromStr,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use rodio::{ChannelCount, Sample, SampleRate, Source, source::SeekError};
 use rsmpeg::{
     avcodec::AVCodecContext,
-    avformat::AVFormatContextInput,
-    avutil::{AVDictionary, AVFrame, AVRational, AVSamples, err2str},
+    avformat::{AVFormatContextInput, AVIOContextContainer, AVIOContextCustom},
+    avutil::{AVDictionary, AVFrame, AVMem, AVRational, AVSamples, err2str},
     error::RsmpegError,
     ffi::{
-        AV_NOPTS_VALUE, AV_SAMPLE_FMT_FLT, AVMEDIA_TYPE_AUDIO, AVSEEK_FLAG_BACKWARD, AVSampleFormat,
+        self, AV_NOPTS_VALUE, AV_SAMPLE_FMT_FLT, AVMEDIA_TYPE_AUDIO, AVSEEK_FLAG_BACKWARD,
+        AVSampleFormat,
     },
     swresample::SwrContext,
 };
 use thiserror::Error;
-use tracing::{error, trace};
+use tracing::{error, trace, warn};
+use types::player::{AudioCacheContext, CachedStream};
 
 const DEFAULT_CONVERSION_FORMAT: AVSampleFormat = AV_SAMPLE_FMT_FLT;
 const DEFAULT_FALLBACK_SAMPLE_RATE: u32 = 44100;
+const AVIO_BUFFER_SIZE: usize = 32 * 1024;
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn build_avio_from_stream(stream: Box<dyn CachedStream>) -> AVIOContextCustom {
+    let stream = Arc::new(Mutex::new(stream));
+    let stream_for_read = Arc::clone(&stream);
+    let stream_for_seek = Arc::clone(&stream);
+
+    AVIOContextCustom::alloc_context(
+        AVMem::new(AVIO_BUFFER_SIZE),
+        false,
+        Vec::new(),
+        Some(Box::new(move |_, buf| {
+            let mut guard = stream_for_read.lock().unwrap();
+            match guard.read(buf) {
+                Ok(0) => ffi::AVERROR_EOF,
+                Ok(n) => n as i32,
+                Err(err) => {
+                    error!("Cached stream read error: {:?}", err);
+                    ffi::AVERROR(ffi::EIO)
+                }
+            }
+        })),
+        None,
+        Some(Box::new(move |_, offset, whence| {
+            let mut guard = stream_for_seek.lock().unwrap();
+            if whence == ffi::AVSEEK_SIZE as i32 {
+                return guard.total_size().map(|s| s as i64).unwrap_or(-1);
+            }
+            let base_whence = whence & !(ffi::AVSEEK_FORCE as i32);
+            let seek_from = match base_whence {
+                0 if offset >= 0 => SeekFrom::Start(offset as u64),
+                1 => SeekFrom::Current(offset),
+                2 => SeekFrom::End(offset),
+                _ => return -1,
+            };
+            match guard.seek(seek_from) {
+                Ok(pos) => pos as i64,
+                Err(err) => {
+                    error!("Cached stream seek error: {:?}", err);
+                    -1
+                }
+            }
+        })),
+    )
+}
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum DecoderError {
@@ -143,21 +192,57 @@ impl FFMPEGDecoder {
         path: &str,
         decryption_key: Option<&str>,
         output_sample_rate: u32,
+        cache_context: Option<&dyn AudioCacheContext>,
     ) -> Result<FFMPEGDecoder, DecoderError> {
         let input_path = format_input_url(path)?;
         let mut options = Self::build_format_options(path, decryption_key);
-        let format_ctx = AVFormatContextInput::builder()
-            .url(&input_path)
-            .options(&mut options)
-            .open()
-            .map_err(|e| {
-                tracing::error!(
-                    "avformat_open_input error {:?}, remaining options: {:?}",
-                    e,
-                    options
-                );
-                DecoderError::AV(e.raw_error().unwrap_or_default())
-            })?;
+
+        let cached_ctx = if (path.starts_with("http://") || path.starts_with("https://"))
+            && let Some(ctx) = cache_context
+        {
+            match ctx.open_stream(path, decryption_key) {
+                Ok(stream) => {
+                    let avio = build_avio_from_stream(stream);
+                    match AVFormatContextInput::builder()
+                        .io_context(AVIOContextContainer::Custom(avio))
+                        .options(&mut options)
+                        .open()
+                    {
+                        Ok(fmt_ctx) => Some(fmt_ctx),
+                        Err(err) => {
+                            warn!(
+                                "Cached AVIO open failed for {}, falling back to direct FFmpeg open: {:?}",
+                                path, err
+                            );
+                            options = Self::build_format_options(path, decryption_key);
+                            None
+                        }
+                    }
+                }
+                Err(err) => {
+                    trace!("AudioCacheContext did not open {}: {:?}", path, err);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        let format_ctx = match cached_ctx {
+            Some(ctx) => ctx,
+            None => AVFormatContextInput::builder()
+                .url(&input_path)
+                .options(&mut options)
+                .open()
+                .map_err(|e| {
+                    tracing::error!(
+                        "avformat_open_input error {:?}, remaining options: {:?}",
+                        e,
+                        options
+                    );
+                    DecoderError::AV(e.raw_error().unwrap_or_default())
+                })?,
+        };
 
         let stream = format_ctx.find_best_stream(AVMEDIA_TYPE_AUDIO)?;
         let Some((stream_idx, codec)) = stream else {

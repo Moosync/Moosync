@@ -578,4 +578,58 @@ define_preferences! {
             ("trace", "Trace"),
         ],
     };
+    DISABLE_AUDIO_CACHE = "disable_audio_cache" => {
+        type: ToggleGroup,
+        title: "Disable Remote Song Caching",
+        subtitle: "Do not cache streamed remote song chunks to disk",
+    };
+    CACHE_MAX_SIZE_AUDIO_MB = "cache_max_size_audio_mb" => {
+        type: NumberInputGroup,
+        title: "Audio Cache Max Size (MiB)",
+        subtitle: "Maximum disk space for cached remote songs (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 10240.0,
+    };
+    CACHE_MAX_SIZE_IMAGE_MB = "cache_max_size_image_mb" => {
+        type: NumberInputGroup,
+        title: "Image Cache Max Size (MiB)",
+        subtitle: "Maximum disk space for cached album art images (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 1024.0,
+    };
+    CACHE_MAX_SIZE_BLURRED_COVER_MB = "cache_max_size_blurred_cover_mb" => {
+        type: NumberInputGroup,
+        title: "Blurred Cover Cache Max Size (MiB)",
+        subtitle: "Maximum disk space for blurred cover art cache (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 512.0,
+    };
+    CACHE_MAX_SIZE_THUMBNAILS_MB = "cache_max_size_thumbnails_mb" => {
+        type: NumberInputGroup,
+        title: "Thumbnails Cache Max Size (MiB)",
+        subtitle: "Maximum disk space for generated thumbnails (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 512.0,
+    };
+    CACHE_MAX_SIZE_WASMTIME_MB = "cache_max_size_wasmtime_mb" => {
+        type: NumberInputGroup,
+        title: "Wasmtime Cache Max Size (MiB)",
+        subtitle: "Maximum disk space for compiled WASM extension cache (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 512.0,
+    };
+    CACHE_MAX_SIZE_EXTENSION_DISK_MB = "cache_max_size_extension_disk_mb" => {
+        type: NumberInputGroup,
+        title: "Extension Disk Cache Max Size (MiB)",
+        subtitle: "Maximum disk space for extension disk caches (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 1024.0,
+    };
+    CACHE_MAX_SIZE_LOGS_MB = "cache_max_size_logs_mb" => {
+        type: NumberInputGroup,
+        title: "Logs Max Size (MiB)",
+        subtitle: "Maximum disk space for retained log files (0 = unlimited)",
+        validation: ">= 0",
+        default_number: 256.0,
+    };
 }

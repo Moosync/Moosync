@@ -210,6 +210,14 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_audio_cache_context(&self, context: Arc<dyn types::player::AudioCacheContext>) {
+        let players = self.players.read().unwrap().clone();
+        for player in players {
+            player.set_audio_cache_context(Arc::clone(&context));
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn set_src(&self, song: &Song) -> Result<(), PlayerError> {
         self.load_song(song).await
     }
@@ -266,7 +274,8 @@ impl MuxPlayer {
         //    resolve the URL, if yes then get the URL from that extension and
         //    play it
         if let Ok(resp) = self.source_resolver.resolve(song, false).await {
-            let src = ValidSrc::new_url_with_key(resp.url, resp.decryption_key);
+            let src =
+                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
             if self.load_src(src).await.is_ok() {
                 return Ok(());
             }
@@ -294,7 +303,8 @@ impl MuxPlayer {
         // 4. If no, fall back to other extensions to handle the song: 4a. Fall
         //    back to other extensions to resolve the URL
         if let Ok(resp) = self.source_resolver.resolve_fallback(song, false).await {
-            let src = ValidSrc::new_url_with_key(resp.url, resp.decryption_key);
+            let src =
+                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
             if self.load_src(src).await.is_ok() {
                 return Ok(());
             }

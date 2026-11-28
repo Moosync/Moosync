@@ -717,6 +717,7 @@ impl From<CoreCacheCategory> for CacheCategory {
             CoreCacheCategory::Thumbnails => Self::Thumbnails,
             CoreCacheCategory::Wasmtime | CoreCacheCategory::ExtensionDisk => Self::Wasmtime,
             CoreCacheCategory::Logs => Self::Logs,
+            CoreCacheCategory::AudioCache => Self::AudioCache,
         }
     }
 }
@@ -730,6 +731,7 @@ impl From<CacheCategory> for CoreCacheCategory {
             CacheCategory::Thumbnails => Self::Thumbnails,
             CacheCategory::Wasmtime => Self::Wasmtime,
             CacheCategory::Logs => Self::Logs,
+            CacheCategory::AudioCache => Self::AudioCache,
         }
     }
 }

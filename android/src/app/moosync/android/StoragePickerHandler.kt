@@ -78,10 +78,7 @@ class StoragePickerHandler(private val activity: Activity) {
 
     private fun handleFileResult(resultCode: Int, data: Intent?) {
         val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-        val cachedPath = uri?.let {
-            persistUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            copyUriToCache(it)
-        } ?: ""
+        val cachedPath = uri?.let { copyUriToCache(it) } ?: ""
         NativeBridge.nativeOnFilePicked(cachedPath)
     }
 

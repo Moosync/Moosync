@@ -232,3 +232,9 @@ Full documentation for the latest version is at [https://slint.dev/docs](https:/
 
 The documentation can be found at `https://snapshots.slint.dev/master/docs/slint/`.
 
+## Scrollable Multi-Section Lists (`ListView` vs `ScrollView`)
+
+- Slint's `ListView` only supports a single `for` loop as its children; adding `if` blocks, dividers, or a second `for` loop fails compilation.
+- When a scrollable list needs multiple sections or conditional dividers, use `ScrollView` wrapping a `VerticalLayout { alignment: start; ... }` and bind scroll position via `content-y` / `content-height` (not deprecated `viewport-y`).
+
+

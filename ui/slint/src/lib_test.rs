@@ -181,7 +181,13 @@ async fn test_ui_get_all_pages_and_setup(
     let _ = main_window
         .global::<AppCallbacks>()
         .invoke_filter_and_sort_songs(
-            ModelRc::new(VecModel::from(vec![song_model.clone()])),
+            ModelRc::new(LazySongVecModel::new(
+                vec![song_model.clone()],
+                64,
+                0,
+                std::env::temp_dir(),
+                false,
+            )),
             "test".into(),
             SongSortCriterion::Title,
             true,

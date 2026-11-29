@@ -101,6 +101,8 @@ pub struct FFMPEGDecoder {
     requested_seek_timestamp: i64,
     output_sample_rate: u32,
     demuxer_eof: bool,
+    #[cfg(target_os = "android")]
+    _owned_fd: Option<std::os::fd::OwnedFd>,
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -194,6 +196,34 @@ impl FFMPEGDecoder {
         output_sample_rate: u32,
         cache_context: Option<&dyn AudioCacheContext>,
     ) -> Result<FFMPEGDecoder, DecoderError> {
+        Self::open_internal(
+            path,
+            decryption_key,
+            output_sample_rate,
+            cache_context,
+            #[cfg(target_os = "android")]
+            None,
+        )
+    }
+
+    #[cfg(target_os = "android")]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn open_fd(
+        fd: std::os::fd::OwnedFd,
+        output_sample_rate: u32,
+    ) -> Result<FFMPEGDecoder, DecoderError> {
+        let fd_path = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&fd));
+        Self::open_internal(&fd_path, None, output_sample_rate, None, Some(fd))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn open_internal(
+        path: &str,
+        decryption_key: Option<&str>,
+        output_sample_rate: u32,
+        cache_context: Option<&dyn AudioCacheContext>,
+        #[cfg(target_os = "android")] owned_fd: Option<std::os::fd::OwnedFd>,
+    ) -> Result<FFMPEGDecoder, DecoderError> {
         let input_path = format_input_url(path)?;
         let mut options = Self::build_format_options(path, decryption_key);
 
@@ -281,6 +311,8 @@ impl FFMPEGDecoder {
             requested_seek_timestamp: 0,
             output_sample_rate: target_sample_rate,
             demuxer_eof: false,
+            #[cfg(target_os = "android")]
+            _owned_fd: owned_fd,
         })
     }
 
@@ -431,7 +463,8 @@ impl FFMPEGDecoder {
 
     /// Yields the next individual f32 sample from the buffer.
     #[inline]
-    #[tracing::instrument(level = "debug", skip_all)]
+    // moosync::no_instrument(reason = "hot loop: invoked per audio sample (~96k
+    // times/sec)")
     fn next_sample(&mut self) -> Sample {
         if self.current_frame_cursor >= self.current_frame.len() {
             return 0f32;

@@ -1,15 +1,26 @@
-use std::{error::Error, sync::Arc, time::Duration};
+use std::{
+    error::Error,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
 use assertables::{assert_err, assert_ok};
 use async_trait::async_trait;
-use extensions_proto::moosync::types::{PlaybackDetailsRequestedResponse, PlayerState};
+use extensions_proto::moosync::types::{
+    PlaybackDetailsRequestedResponse, PlayerState, player_event::Event,
+};
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, Song};
+use tokio::sync::mpsc::UnboundedSender;
 use tracing_test::traced_test;
 use types::subscription::SubscriberList;
 
 use crate::{
-    context::DummyAudioPlayerContext,
+    context::{AudioPlayerContext, DummyAudioPlayerContext},
+    error::PlayerError,
     mux_player::MuxPlayer,
     rodio::{get_cpal_default_sample_rate, get_system_sample_rate},
     source::{SourceResolver, ValidSrc},
@@ -379,16 +390,13 @@ async fn test_mux_player_ended_event_propagation() {
         ended_flag_clone.store(true, Ordering::SeqCst);
     });
 
-    let mux = MuxPlayer::new_with_contexts(
-        on_ended_list,
-        vec![Arc::new(DummyAudioPlayerContext::new())],
-    );
+    let player = Arc::new(TrackingPlayer::new("tracking", "https:"));
+    let mux = MuxPlayer::new_with_contexts(on_ended_list, vec![player.clone()]);
 
     let valid_src = ValidSrc::new_url("https://example.com/stream.mp3");
     assert_ok!(mux.load_src(valid_src).await);
 
-    let events_tx = mux.create_new_events_tx();
-    let _ = events_tx.send(extensions_proto::moosync::types::player_event::Event::Ended(true));
+    player.emit(Event::Ended(true));
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(ended_flag.load(Ordering::SeqCst));
@@ -672,42 +680,108 @@ async fn test_url_resolution_rule_4_fallback_player_provider() {
     assert_ok!(result);
 }
 
+struct TrackingPlayer {
+    id: &'static str,
+    scheme: &'static str,
+    stop_count: Arc<AtomicUsize>,
+    events_tx: Mutex<Option<UnboundedSender<Event>>>,
+}
+
+impl TrackingPlayer {
+    fn new(id: &'static str, scheme: &'static str) -> Self {
+        Self {
+            id,
+            scheme,
+            stop_count: Arc::new(AtomicUsize::new(0)),
+            events_tx: Mutex::new(None),
+        }
+    }
+
+    fn emit(&self, event: Event) {
+        if let Some(tx) = self.events_tx.lock().unwrap().as_ref() {
+            let _ = tx.send(event);
+        }
+    }
+}
+
+#[async_trait]
+impl AudioPlayerContext for TrackingPlayer {
+    fn get_id(&self) -> &str { self.id }
+    fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Stopped) }
+    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+    fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
+    async fn can_play(&self, src: &ValidSrc<'_>) -> bool { src.inner().starts_with(self.scheme) }
+    async fn set_src<'a>(
+        &self,
+        _src: ValidSrc<'a>,
+        events_tx: UnboundedSender<Event>,
+    ) -> Result<(), PlayerError> {
+        *self.events_tx.lock().unwrap() = Some(events_tx);
+        Ok(())
+    }
+    async fn play(&self) -> Result<(), PlayerError> { Ok(()) }
+    async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
+    async fn stop(&self) -> Result<(), PlayerError> {
+        self.stop_count.fetch_add(1, Ordering::SeqCst);
+        self.emit(Event::Ended(true));
+        Ok(())
+    }
+    async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
+    async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+}
+
 #[rstest]
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_mux_player_forwards_non_ended_events() {
-    let mux = MuxPlayer::new_with_contexts(
-        SubscriberList::new(),
-        vec![Arc::new(DummyAudioPlayerContext::new())],
-    );
-    let received = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let player = Arc::new(TrackingPlayer::new("tracking", "https:"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player.clone()]);
+    let received = Arc::new(Mutex::new(Vec::new()));
     let received_clone = Arc::clone(&received);
     mux.on_player_event.listen(move |event| {
         if let Some(ev) = event.event {
             received_clone.lock().unwrap().push(ev);
         }
     });
-    let tx = mux.create_new_events_tx();
+    assert_ok!(
+        mux.load_src(ValidSrc::new_url("https://example.com/stream.mp3"))
+            .await
+    );
 
-    tx.send(extensions_proto::moosync::types::player_event::Event::Pause(true))
-        .unwrap();
-    tx.send(
-        extensions_proto::moosync::types::player_event::Event::TimeUpdate(
-            types::prelude::core_to_proto_duration(Duration::from_secs(12)),
-        ),
-    )
-    .unwrap();
+    player.emit(Event::Pause(true));
+    player.emit(Event::TimeUpdate(types::prelude::core_to_proto_duration(
+        Duration::from_secs(12),
+    )));
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     let events = received.lock().unwrap();
     assert_eq!(events.len(), 2);
-    assert!(matches!(
-        events[0],
-        extensions_proto::moosync::types::player_event::Event::Pause(true)
-    ));
-    assert!(matches!(
-        events[1],
-        extensions_proto::moosync::types::player_event::Event::TimeUpdate(_)
-    ));
+    assert!(matches!(events[0], Event::Pause(true)));
+    assert!(matches!(events[1], Event::TimeUpdate(_)));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mux_player_stops_previous_player_and_ignores_stale_events() {
+    let ended_flag = Arc::new(AtomicBool::new(false));
+    let ended_flag_clone = ended_flag.clone();
+    let on_ended_list = SubscriberList::new();
+    on_ended_list.listen(move |()| {
+        ended_flag_clone.store(true, Ordering::SeqCst);
+    });
+
+    let player_a = Arc::new(TrackingPlayer::new("player_a", "spotify:"));
+    let player_b = Arc::new(TrackingPlayer::new("player_b", "file:"));
+
+    let mux = MuxPlayer::new_with_contexts(on_ended_list, vec![player_a.clone(), player_b.clone()]);
+
+    assert_ok!(mux.load_src(ValidSrc::new_url("spotify:track:123")).await);
+    assert_ok!(mux.load_src(ValidSrc::new_url("file:///song.mp3")).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    assert_eq!(player_a.stop_count.load(Ordering::SeqCst), 1);
+    assert!(!ended_flag.load(Ordering::SeqCst));
 }

@@ -3,6 +3,7 @@ import { Theme } from "../constants_mobile.slint";
 import { ButtonMobile } from "button_mobile.slint";
 import { IconButtonMobile } from "icon_button_mobile.slint";
 import { OAuthState } from "oauth_modal_props.slint";
+import { ScrollableTextInputMobile } from "scrollable_text_input_mobile.slint";
 import { Spinner } from "spinner.slint";
 
 export component OAuthModalMobile inherits Rectangle {
@@ -165,23 +166,21 @@ export component OAuthModalMobile inherits Rectangle {
                                 horizontal-stretch: 1;
                                 min-width: 0px;
 
-                                url_input := TextInput {
+                                url_input := ScrollableTextInputMobile {
                                     width: 100%;
                                     height: 100%;
                                     text: root.oauth_url;
-                                    read-only: true;
-                                    single-line: true;
-                                    font-size: Theme.body;
-                                    color: Theme.accent;
-                                    vertical-alignment: center;
+                                    read_only: true;
+                                    font_size: Theme.body;
+                                    text_color: Theme.accent;
                                 }
                             }
 
                             ButtonMobile {
                                 text: @tr("Copy");
                                 clicked => {
-                                    url_input.select-all();
-                                    url_input.copy();
+                                    url_input.select_all_text();
+                                    url_input.copy_text();
                                 }
                             }
                         }
@@ -217,24 +216,22 @@ export component OAuthModalMobile inherits Rectangle {
                                 horizontal-stretch: 1;
                                 min-width: 0px;
 
-                                device_code_input := TextInput {
+                                device_code_input := ScrollableTextInputMobile {
                                     width: 100%;
                                     height: 100%;
                                     text: OAuthState.device_code;
-                                    read-only: true;
-                                    single-line: true;
-                                    font-size: Theme.modelTitle;
-                                    font-weight: 700;
-                                    color: Theme.accent;
-                                    vertical-alignment: center;
+                                    read_only: true;
+                                    font_size: Theme.modelTitle;
+                                    font_weight: 700;
+                                    text_color: Theme.accent;
                                 }
                             }
 
                             ButtonMobile {
                                 text: @tr("Copy");
                                 clicked => {
-                                    device_code_input.select-all();
-                                    device_code_input.copy();
+                                    device_code_input.select_all_text();
+                                    device_code_input.copy_text();
                                 }
                             }
                         }
@@ -267,15 +264,13 @@ export component OAuthModalMobile inherits Rectangle {
                                 horizontal-stretch: 1;
                                 min-width: 0px;
 
-                                TextInput {
+                                ScrollableTextInputMobile {
                                     accessible-label: @tr("Authorization code input");
                                     width: 100%;
                                     height: 100%;
                                     text <=> root.oauth_code;
-                                    single-line: true;
-                                    font-size: Theme.body;
-                                    color: Theme.textPrimary;
-                                    vertical-alignment: center;
+                                    font_size: Theme.body;
+                                    text_color: Theme.textPrimary;
                                 }
                             }
                         }

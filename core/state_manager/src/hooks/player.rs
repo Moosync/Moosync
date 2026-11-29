@@ -5,17 +5,20 @@ use cache::{CacheCategory, CacheManager};
 use extensions::ExtensionGroupExt;
 use extensions_proto::moosync::types::{
     ExtensionProviderScope, PlaybackDetailsRequestedRequest, PlaybackDetailsRequestedResponse,
-    PlayerState, PlayerStateChangedRequest, QueueState, SeekedRequest, SongChangedRequest,
-    SongQueueChangedRequest, VolumeChangedRequest, player_event::Event as ProtoPlayerEvent,
+    PlayerState, PlayerStateChangedRequest, QueueState, RequestedRecommendationsRequest,
+    SeekedRequest, SongChangedRequest, SongQueueChangedRequest, VolumeChangedRequest,
+    player_event::Event as ProtoPlayerEvent,
 };
+use futures::StreamExt;
 use player::{
-    DiskAudioCacheContext, NoopAudioCacheContext, PlayerHandler, SourceResolver, error::PlayerError,
+    AutoplayResolver, DiskAudioCacheContext, NoopAudioCacheContext, PlayerHandler, SourceResolver,
+    error::PlayerError,
 };
 use preferences::keys::{
-    CACHE_MAX_SIZE_AUDIO_MB, CACHE_MAX_SIZE_BLURRED_COVER_MB, CACHE_MAX_SIZE_EXTENSION_DISK_MB,
-    CACHE_MAX_SIZE_IMAGE_MB, CACHE_MAX_SIZE_LOGS_MB, CACHE_MAX_SIZE_THUMBNAILS_MB,
-    CACHE_MAX_SIZE_WASMTIME_MB, CLEAR_QUEUE, DISABLE_AUDIO_CACHE, PERSIST_PLAYBACK_STATE,
-    PreferenceItemExt,
+    AUTOPLAY_WEIGHT, CACHE_MAX_SIZE_AUDIO_MB, CACHE_MAX_SIZE_BLURRED_COVER_MB,
+    CACHE_MAX_SIZE_EXTENSION_DISK_MB, CACHE_MAX_SIZE_IMAGE_MB, CACHE_MAX_SIZE_LOGS_MB,
+    CACHE_MAX_SIZE_THUMBNAILS_MB, CACHE_MAX_SIZE_WASMTIME_MB, CLEAR_QUEUE, DISABLE_AUDIO_CACHE,
+    DISABLE_AUTOPLAY, PERSIST_PLAYBACK_STATE, PreferenceItemExt,
 };
 use songs_proto::moosync::types::Song;
 use tracing::{Instrument, error};
@@ -38,132 +41,144 @@ impl PlayerHook {
     #[tracing::instrument(level = "debug", skip_all)]
     fn bind_player_data_events(state_manager: &StateManager, player_handler: &Arc<PlayerHandler>) {
         let sm_song = state_manager.clone();
-        player_handler.on_song_changed.listen(move |song| {
-            let sm = sm_song.clone();
-            tokio::spawn(
-                async move {
-                    let extensions = sm
-                        .get_extension_handler()
-                        .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
-                        .await;
-                    for ext in extensions {
-                        if let Err(err) = ext
-                            .song_changed(SongChangedRequest { song: song.clone() })
-                            .await
-                        {
-                            error!(
-                                "Failed to notify extension {} of song_changed: {:?}",
-                                ext.get_package_name(),
-                                err
-                            );
+        player_handler
+            .player_data
+            .on_song_changed
+            .listen(move |song| {
+                let sm = sm_song.clone();
+                tokio::spawn(
+                    async move {
+                        let extensions = sm
+                            .get_extension_handler()
+                            .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
+                            .await;
+                        for ext in extensions {
+                            if let Err(err) = ext
+                                .song_changed(SongChangedRequest { song: song.clone() })
+                                .await
+                            {
+                                error!(
+                                    "Failed to notify extension {} of song_changed: {:?}",
+                                    ext.get_package_name(),
+                                    err
+                                );
+                            }
                         }
                     }
-                }
-                .in_current_span(),
-            );
-        });
+                    .in_current_span(),
+                );
+            });
 
         let sm_queue = state_manager.clone();
-        player_handler.on_queue_updated.listen(move |songs| {
-            let sm = sm_queue.clone();
-            let index = sm.get_player_handler().get_current_idx() as u64;
-            tokio::spawn(
-                async move {
-                    let extensions = sm
-                        .get_extension_handler()
-                        .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
-                        .await;
-                    let queue_state = Some(QueueState { songs, index });
-                    for ext in extensions {
-                        if let Err(err) = ext
-                            .song_queue_changed(SongQueueChangedRequest {
-                                queue_state: queue_state.clone(),
-                            })
-                            .await
-                        {
-                            error!(
-                                "Failed to notify extension {} of song_queue_changed: {:?}",
-                                ext.get_package_name(),
-                                err
-                            );
+        player_handler
+            .player_data
+            .on_queue_updated
+            .listen(move |songs| {
+                let sm = sm_queue.clone();
+                let index = sm.get_player_handler().player_data.get_current_idx() as u64;
+                tokio::spawn(
+                    async move {
+                        let extensions = sm
+                            .get_extension_handler()
+                            .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
+                            .await;
+                        let queue_state = Some(QueueState { songs, index });
+                        for ext in extensions {
+                            if let Err(err) = ext
+                                .song_queue_changed(SongQueueChangedRequest {
+                                    queue_state: queue_state.clone(),
+                                })
+                                .await
+                            {
+                                error!(
+                                    "Failed to notify extension {} of song_queue_changed: {:?}",
+                                    ext.get_package_name(),
+                                    err
+                                );
+                            }
                         }
                     }
-                }
-                .in_current_span(),
-            );
-        });
+                    .in_current_span(),
+                );
+            });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn bind_player_ui_events(state_manager: &StateManager, player_handler: &Arc<PlayerHandler>) {
         let sm_state = state_manager.clone();
-        player_handler.on_player_event.listen(move |player_event| {
-            let Some(event) = player_event.event else {
-                return;
-            };
-            let state = match event {
-                ProtoPlayerEvent::Play(_) => PlayerState::Playing,
-                ProtoPlayerEvent::Pause(_) => PlayerState::Paused,
-                ProtoPlayerEvent::Ended(_) => PlayerState::Stopped,
-                ProtoPlayerEvent::Loading(_) => PlayerState::Loading,
-                ProtoPlayerEvent::TimeUpdate(_) | ProtoPlayerEvent::Error(_) => return,
-            };
-            let sm = sm_state.clone();
-            tokio::spawn(
-                async move {
-                    let extensions = sm
-                        .get_extension_handler()
-                        .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
-                        .await;
-                    for ext in extensions {
-                        if let Err(err) = ext
-                            .player_state_changed(PlayerStateChangedRequest {
-                                state: state as i32,
-                            })
-                            .await
-                        {
-                            error!(
-                                "Failed to notify extension {} of player_state_changed: {:?}",
-                                ext.get_package_name(),
-                                err
-                            );
+        player_handler
+            .player_data
+            .on_player_event
+            .listen(move |player_event| {
+                let Some(event) = player_event.event else {
+                    return;
+                };
+                let state = match event {
+                    ProtoPlayerEvent::Play(_) => PlayerState::Playing,
+                    ProtoPlayerEvent::Pause(_) => PlayerState::Paused,
+                    ProtoPlayerEvent::Ended(_) => PlayerState::Stopped,
+                    ProtoPlayerEvent::Loading(_) => PlayerState::Loading,
+                    ProtoPlayerEvent::TimeUpdate(_) | ProtoPlayerEvent::Error(_) => return,
+                };
+                let sm = sm_state.clone();
+                tokio::spawn(
+                    async move {
+                        let extensions = sm
+                            .get_extension_handler()
+                            .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
+                            .await;
+                        for ext in extensions {
+                            if let Err(err) = ext
+                                .player_state_changed(PlayerStateChangedRequest {
+                                    state: state as i32,
+                                })
+                                .await
+                            {
+                                error!(
+                                    "Failed to notify extension {} of player_state_changed: {:?}",
+                                    ext.get_package_name(),
+                                    err
+                                );
+                            }
                         }
                     }
-                }
-                .in_current_span(),
-            );
-        });
+                    .in_current_span(),
+                );
+            });
 
         let sm_vol = state_manager.clone();
-        player_handler.on_volume_changed.listen(move |volume| {
-            let sm = sm_vol.clone();
-            tokio::spawn(
-                async move {
-                    let extensions = sm
-                        .get_extension_handler()
-                        .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
-                        .await;
-                    for ext in extensions {
-                        if let Err(err) = ext
-                            .volume_changed(VolumeChangedRequest {
-                                volume: volume as f64,
-                            })
-                            .await
-                        {
-                            error!(
-                                "Failed to notify extension {} of volume_changed: {:?}",
-                                ext.get_package_name(),
-                                err
-                            );
+        player_handler
+            .player_data
+            .on_volume_changed
+            .listen(move |volume| {
+                let sm = sm_vol.clone();
+                tokio::spawn(
+                    async move {
+                        let extensions = sm
+                            .get_extension_handler()
+                            .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
+                            .await;
+                        for ext in extensions {
+                            if let Err(err) = ext
+                                .volume_changed(VolumeChangedRequest {
+                                    volume: volume as f64,
+                                })
+                                .await
+                            {
+                                error!(
+                                    "Failed to notify extension {} of volume_changed: {:?}",
+                                    ext.get_package_name(),
+                                    err
+                                );
+                            }
                         }
                     }
-                }
-                .in_current_span(),
-            );
-        });
+                    .in_current_span(),
+                );
+            });
 
         let sm_seek = state_manager.clone();
-        player_handler.on_seeked.listen(move |pos| {
+        player_handler.player_data.on_seeked.listen(move |pos| {
             let sm = sm_seek.clone();
             let position = pos.as_secs_f64();
             tokio::spawn(
@@ -188,7 +203,11 @@ impl PlayerHook {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn bind_extension_players(state_manager: &StateManager, player_handler: &Arc<PlayerHandler>) {
+    fn bind_extension_players(
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+        persist_playback_state: bool,
+    ) -> tokio::task::JoinHandle<()> {
         let sm = state_manager.clone();
         let ph = Arc::clone(player_handler);
         let extension_handler = state_manager.get_extension_handler();
@@ -196,41 +215,141 @@ impl PlayerHook {
         let sm_clone = sm.clone();
         let ph_clone = Arc::clone(&ph);
         extension_handler.on_extensions_updated.listen(move |_| {
-            Self::sync_extension_players(&sm_clone, &ph_clone);
+            let _sync_handle =
+                Self::sync_extension_players(&sm_clone, &ph_clone, persist_playback_state);
         });
 
-        Self::sync_extension_players(&sm, &ph);
+        Self::sync_extension_players(&sm, &ph, persist_playback_state)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn sync_extension_players(state_manager: &StateManager, player_handler: &Arc<PlayerHandler>) {
+    async fn sync_extension_players_once(
+        state_manager: &StateManager,
+        player_handler: &PlayerHandler,
+    ) {
+        let extensions = state_manager
+            .get_extension_handler()
+            .get_extensions_with_scope(ExtensionProviderScope::PlayerProvider)
+            .await;
+
+        let active_ids: HashSet<String> = extensions
+            .iter()
+            .map(|ext| ext.get_id().to_string())
+            .collect();
+
+        for ext in extensions {
+            player_handler.add_context(ext);
+        }
+
+        for player_id in player_handler.get_player_ids() {
+            if player_id.starts_with("extension:") && !active_ids.contains(&player_id) {
+                player_handler.remove_context(&player_id);
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn sync_extension_players(
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+        persist_playback_state: bool,
+    ) -> tokio::task::JoinHandle<()> {
         let sm_inner = state_manager.clone();
         let ph_inner = Arc::clone(player_handler);
         tokio::spawn(
             async move {
-                let extensions = sm_inner
-                    .get_extension_handler()
-                    .get_extensions_with_scope(ExtensionProviderScope::PlayerProvider)
-                    .await;
-
-                let active_ids: HashSet<String> = extensions
-                    .iter()
-                    .map(|ext| ext.get_id().to_string())
-                    .collect();
-
-                for ext in extensions {
-                    ph_inner.add_context(ext);
-                }
-
-                for player_id in ph_inner.get_player_ids() {
-                    if player_id.starts_with("extension:") && !active_ids.contains(&player_id) {
-                        ph_inner.remove_context(&player_id);
-                    }
+                Self::sync_extension_players_once(&sm_inner, &ph_inner).await;
+                if ph_inner.get_player_state() == PlayerState::Stopped as i32
+                    && ph_inner.player_data.current_song().is_some()
+                {
+                    ph_inner.load_initial_song(persist_playback_state).await;
                 }
             }
             .in_current_span(),
+        )
+    }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn apply_autoplay_preferences(state_manager: &StateManager, player_handler: &PlayerHandler) {
+        let preferences = state_manager.get_preference_config();
+        let disabled = preferences
+            .load(&DISABLE_AUTOPLAY)
+            .value::<bool>()
+            .unwrap_or(false);
+        player_handler.autoplay.set_enabled(!disabled);
+
+        let weight = preferences
+            .load(&AUTOPLAY_WEIGHT)
+            .value::<i32>()
+            .unwrap_or(50)
+            .clamp(0, 100) as u8;
+        player_handler.autoplay.set_weight(weight);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_autoplay_preferences(
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+    ) {
+        Self::apply_autoplay_preferences(state_manager, player_handler);
+        let preferences = state_manager.get_preference_config();
+
+        let state_manager_prefs = state_manager.clone();
+        let player_handler_prefs = Arc::clone(player_handler);
+        preferences.on_preference_changed.listen_filtered_immediate(
+            move |_| {
+                Self::apply_autoplay_preferences(&state_manager_prefs, &player_handler_prefs);
+            },
+            vec![DISABLE_AUTOPLAY.id.clone(), AUTOPLAY_WEIGHT.id.clone()],
         );
     }
+}
+
+struct ExtensionAutoplayResolver {
+    state_manager: StateManager,
+}
+
+#[async_trait]
+impl AutoplayResolver for ExtensionAutoplayResolver {
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fetch_recommendations(&self, related_songs: Vec<Song>) -> Vec<Song> {
+        let extensions = self
+            .state_manager
+            .get_extension_handler()
+            .get_extensions_with_scope(ExtensionProviderScope::Recommendations)
+            .await;
+
+        let mut stream = extensions.with(|ext| {
+            let related = related_songs.clone();
+            async move {
+                let package_name = ext.get_package_name().to_string();
+                let res = ext
+                    .get_recommendations(RequestedRecommendationsRequest {
+                        refresh: false,
+                        related_songs: related,
+                    })
+                    .await;
+                (package_name, res)
+            }
+            .in_current_span()
+        });
+
+        let mut collected = Vec::new();
+        while let Some((package_name, res)) = stream.next().await {
+            match res {
+                Ok(resp) => collected.extend(resp.songs),
+                Err(err) => {
+                    error!(
+                        "Failed to fetch autoplay recommendations from extension '{}': {:?}",
+                        package_name, err
+                    );
+                }
+            }
+        }
+        collected
+    }
+}
+
+impl PlayerHook {
     #[tracing::instrument(level = "debug", skip_all)]
     fn apply_audio_cache_preferences(state_manager: &StateManager, player_handler: &PlayerHandler) {
         let preferences = state_manager.get_preference_config();
@@ -458,21 +577,31 @@ impl Hook for PlayerHook {
         player_handler.set_resolver(Arc::new(ExtensionSourceResolver {
             state_manager: state_manager.clone(),
         }));
+        player_handler
+            .autoplay
+            .set_resolver(Arc::new(ExtensionAutoplayResolver {
+                state_manager: state_manager.clone(),
+            }));
+        Self::bind_autoplay_preferences(state_manager, &player_handler);
         Self::bind_audio_cache_preferences(state_manager, &player_handler);
         Self::bind_player_data_events(state_manager, &player_handler);
         Self::bind_player_ui_events(state_manager, &player_handler);
-        Self::bind_extension_players(state_manager, &player_handler);
-
         let persist_playback_state = state_manager
             .get_preference_config()
             .load(&PERSIST_PLAYBACK_STATE)
             .value::<bool>()
             .unwrap_or(false);
+        let sync_handle =
+            Self::bind_extension_players(state_manager, &player_handler, persist_playback_state);
+
         tokio::spawn(
             async move {
-                player_handler
-                    .load_initial_song(persist_playback_state)
-                    .await;
+                let _ = sync_handle.await;
+                if player_handler.get_player_state() == PlayerState::Stopped as i32 {
+                    player_handler
+                        .load_initial_song(persist_playback_state)
+                        .await;
+                }
             }
             .in_current_span(),
         );

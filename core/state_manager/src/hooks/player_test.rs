@@ -1,7 +1,7 @@
 use std::{
     sync::{
         Arc, RwLock,
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Duration,
 };
@@ -9,7 +9,7 @@ use std::{
 use assertables::assert_ok;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
 use player::PlayerHandler;
-use preferences::keys::CLEAR_QUEUE;
+use preferences::keys::{AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY};
 use preferences_proto::moosync::types::{PreferenceItem, PreferenceValue, preference_value};
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, Song, SongType};
@@ -75,7 +75,7 @@ async fn test_player_hook_on_startup(sm_context: TestSmContext) {
     player_handler.set_volume(55).await;
     player_handler.seek(Duration::from_secs(12)).await;
     let _ = player_handler.pause().await;
-    let current_song = player_handler.get_current_song();
+    let current_song = player_handler.player_data.current_song();
     assert!(current_song.is_some());
     assert_eq!(
         current_song.unwrap().song.as_ref().unwrap().id.as_deref(),
@@ -126,11 +126,11 @@ async fn test_player_hook_on_exit_clear_queue_enabled(sm_context: TestSmContext)
     player_handler
         .add_to_queue(vec![test_song_1, test_song_2])
         .await;
-    assert_eq!(player_handler.get_queue().len(), 2);
+    assert_eq!(player_handler.player_data.get_queue().len(), 2);
 
     assert_ok!(hook.on_exit(&sm).await);
 
-    assert!(player_handler.get_queue().is_empty());
+    assert!(player_handler.player_data.get_queue().is_empty());
 }
 
 #[rstest]
@@ -164,11 +164,11 @@ async fn test_player_hook_on_exit_clear_queue_disabled(sm_context: TestSmContext
         ..Default::default()
     };
     player_handler.add_to_queue(vec![test_song]).await;
-    assert_eq!(player_handler.get_queue().len(), 1);
+    assert_eq!(player_handler.player_data.get_queue().len(), 1);
 
     assert_ok!(hook.on_exit(&sm).await);
 
-    assert_eq!(player_handler.get_queue().len(), 1);
+    assert_eq!(player_handler.player_data.get_queue().len(), 1);
 }
 
 struct CustomSchemePlayer {
@@ -272,7 +272,7 @@ async fn test_player_hook_dynamic_extension_player(sm_context: TestSmContext) {
     );
 
     player_handler.play_now(vec![custom_song]).await;
-    let current = player_handler.get_current_song();
+    let current = player_handler.player_data.current_song();
     assert!(current.is_some());
     assert_eq!(
         current.unwrap().song.unwrap().id,
@@ -285,4 +285,84 @@ async fn test_player_hook_dynamic_extension_player(sm_context: TestSmContext) {
             .get_player_ids()
             .contains(&"extension:custom_ext".to_string())
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_autoplay_preferences(sm_context: TestSmContext) {
+    let TestSmContext { sm, .. } = sm_context;
+    let hook = PlayerHook::new();
+    assert_ok!(hook.on_startup(&sm).await);
+
+    let preference_config = sm.get_preference_config();
+    let player_handler = sm.plugins.get::<PlayerHandler>();
+
+    preference_config
+        .save(PreferenceItem {
+            id: DISABLE_AUTOPLAY.id.clone(),
+            value: Some(PreferenceValue {
+                value: Some(preference_value::Value::BoolValue(true)),
+            }),
+            ..DISABLE_AUTOPLAY.clone()
+        })
+        .unwrap();
+
+    preference_config
+        .save(PreferenceItem {
+            id: AUTOPLAY_WEIGHT.id.clone(),
+            value: Some(PreferenceValue {
+                value: Some(preference_value::Value::NumberValue(80.0)),
+            }),
+            ..AUTOPLAY_WEIGHT.clone()
+        })
+        .unwrap();
+
+    assert!(player_handler.autoplay.get_queue().is_empty());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_reloads_initial_song_on_extensions_updated(sm_context: TestSmContext) {
+    let TestSmContext { sm, .. } = sm_context;
+    let player_handler = sm.plugins.get::<PlayerHandler>();
+    let queued_song = Song {
+        song: Some(InnerSong {
+            id: Some("ext_startup_song".to_string()),
+            title: Some("Startup Extension Song".to_string()),
+            url: Some("ext://track/1".to_string()),
+            extension: Some("custom_ext".to_string()),
+            r#type: SongType::Spotify.into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    player_handler.player_data.clear_and_set(vec![queued_song]);
+
+    let hook = PlayerHook::new();
+    assert_ok!(hook.on_startup(&sm).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let loading_emitted = Arc::new(AtomicBool::new(false));
+    let loading_emitted_clone = Arc::clone(&loading_emitted);
+    player_handler
+        .player_data
+        .on_player_event
+        .listen(move |event| {
+            if matches!(event.event, Some(PlayerEvent::Loading(_))) {
+                loading_emitted_clone.store(true, Ordering::SeqCst);
+            }
+        });
+
+    sm.get_extension_handler().trigger_extensions_updated();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while !loading_emitted.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("load_initial_song did not retry when extensions updated");
 }

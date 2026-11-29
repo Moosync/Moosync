@@ -1,6 +1,6 @@
 use std::{
     error::Error,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -13,11 +13,19 @@ use types::prelude::SongsExt;
 use crate::error::PlayerError;
 
 #[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn is_valid_local_path(path: &Path, allow_content_uri: bool) -> bool {
+    if allow_content_uri && path.to_string_lossy().starts_with("content://") {
+        return true;
+    }
+    path.exists()
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn get_valid_src(song: &'_ Song) -> Result<ValidSrc<'_>, PlayerError> {
     let path_opt = song
         .get_path()
         .map(|p| PathBuf::from(p.as_ref()))
-        .filter(|p| p.exists());
+        .filter(|p| is_valid_local_path(p, cfg!(target_os = "android")));
     if let Some(path) = path_opt {
         return Ok(ValidSrc::Path(path));
     }

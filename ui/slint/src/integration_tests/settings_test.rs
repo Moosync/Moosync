@@ -35,7 +35,7 @@ async fn do_preference_paths_list(
 
     let paths_loaded = wait_until(|| {
         let items = main_window.global::<AppPreferences>().get_paths_items();
-        items.row_count() == 7
+        items.row_count() == 9
     })
     .await;
     assert!(paths_loaded);
@@ -84,7 +84,7 @@ async fn do_preference_scan_number(
             .global::<AppPreferences>()
             .get_paths_items()
             .row_count()
-            == 7
+            == 9
     })
     .await;
 
@@ -132,7 +132,7 @@ async fn do_preference_path_string(
             .global::<AppPreferences>()
             .get_paths_items()
             .row_count()
-            == 7
+            == 9
     })
     .await;
 
@@ -177,7 +177,7 @@ async fn do_preference_system_bool(
 
     let system_loaded = wait_until(|| {
         let items = main_window.global::<AppPreferences>().get_system_items();
-        items.row_count() == 7
+        items.row_count() == 9
     })
     .await;
     assert!(system_loaded);
@@ -563,7 +563,7 @@ async fn do_language_dropdown_ui_selection(main_window: MainWindow, state_manage
 
     let system_loaded = wait_until(|| {
         let items = main_window.global::<AppPreferences>().get_system_items();
-        items.row_count() == 7
+        items.row_count() == 9
             && ElementHandle::find_by_accessible_label(&main_window, "Language")
                 .next()
                 .is_some()

@@ -4,7 +4,7 @@ import {
     CoverHelper,
 } from "../types/song_view.slint";
 import { Theme, Constants, QueuePages } from "../constants.slint";
-import { ListView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
 import { Button } from "../common/button.slint";
 import { PillButton } from "../common/pill_button.slint";
@@ -28,6 +28,9 @@ component QueueListItem inherits Rectangle {
     in property <int> model-idx;
     in property <bool> is-active: false;
     in property <bool> is-ghost: false;
+    in property <bool> draggable: true;
+    in property <bool> accept-drop: true;
+    in property <string> drag-prefix: "";
     in-out property <int> drag-source-idx: -1;
     in-out property <int> drag-target-idx: -1;
     in-out property <length> drag-mouse-y: -Theme.borderWidth;
@@ -42,27 +45,40 @@ component QueueListItem inherits Rectangle {
     DragArea {
         width: 100%;
         height: 100%;
-        allow-move: true;
+        allow-move: root.draggable;
         // preferred-action: DragAction.move;
-        data: AppCallbacks.string-to-transfer(root.model-idx);
+        data: AppCallbacks.string-to-transfer(root.drag-prefix + root.model-idx);
 
         DropArea {
             width: 100%;
             height: 100%;
 
             can-drop(event) => {
+                if (!root.accept-drop) {
+                    return DragAction.none;
+                }
                 if (event.proposed-action == DragAction.move) {
-                    root.drag-source-idx = AppCallbacks.transfer-to-string(event.data).to-float();
-                    root.drag-target-idx = root.item-idx;
-                    // Computes y coordinate of mouse relative to visible list viewport
-                    root.drag-mouse-y = root.item-idx * (Theme.songListItemHeight + Theme.paddingSm) + event.position.y + root.list-viewport-y;
+                    let is_autoplay = AppCallbacks.is-autoplay-transfer(AppCallbacks.transfer-to-string(event.data));
+                    if (root.drag-prefix == "autoplay:" && !is_autoplay) {
+                        return DragAction.none;
+                    }
+                    if (!is_autoplay) {
+                        root.drag-source-idx = AppCallbacks.transfer-to-string(event.data).to-float();
+                        root.drag-target-idx = root.item-idx;
+                        // Computes y coordinate of mouse relative to visible list viewport
+                        root.drag-mouse-y = root.item-idx * (Theme.songListItemHeight + Theme.paddingSm) + event.position.y + root.list-viewport-y;
+                    }
                     return DragAction.move;
                 }
                 return DragAction.none;
             }
 
             dropped(event) => {
-                AppCallbacks.move-queue-item(AppCallbacks.transfer-to-string(event.data), root.item-idx);
+                if (root.drag-prefix == "autoplay:") {
+                    AppCallbacks.move-autoplay-item(AppCallbacks.transfer-to-string(event.data), root.item-idx);
+                } else {
+                    AppCallbacks.move-queue-item(AppCallbacks.transfer-to-string(event.data), root.item-idx);
+                }
                 root.drag-source-idx = -1;
                 root.drag-target-idx = -1;
                 root.drag-mouse-y = -Theme.borderWidth;
@@ -82,7 +98,10 @@ component QueueListItem inherits Rectangle {
                     opacity: root.is-ghost ? 0.4 : 1.0;
 
                     context_menu := ContextMenu {
-                        items: ContextMenuCallbacks.get_queue_menu_items([song], root.model-idx);
+                        lazy: true;
+                        get_items => {
+                            ContextMenuCallbacks.get_queue_menu_items([song], root.model-idx)
+                        }
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
                                 root.drag-source-idx = -1;
@@ -274,32 +293,91 @@ export component QueuePage inherits Rectangle {
                 border-radius: Theme.borderRadiusLg;
                 clip: true;
 
-                list-view := ListView {
+                list-view := ScrollView {
                     width: 100%;
                     height: 100%;
 
-                    for song[idx] in QueuePageProps.queue: VerticalLayout {
-                        padding-right: Theme.paddingSm;
+                    VerticalLayout {
+                        alignment: start;
 
-                        property <int> mapped-idx: root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx);
-                        property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
+                        for song[idx] in QueuePageProps.queue: VerticalLayout {
+                            padding-right: Theme.paddingSm;
 
-                        QueueListItem {
-                            song: mapped-song;
-                            item-idx: idx;
-                            model-idx: mapped-idx;
-                            is-active: mapped-idx == QueuePageProps.active-idx;
-                            is-ghost: mapped-idx == root.drag-source-idx && idx == root.drag-target-idx;
-                            drag-source-idx <=> root.drag-source-idx;
-                            drag-target-idx <=> root.drag-target-idx;
-                            drag-mouse-y <=> root.drag-mouse-y;
-                            list-viewport-y: list-view.content-y;
+                            property <int> mapped-idx: root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx);
+                            property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
 
-                            clicked => {
-                                AppCallbacks.play-queue-index(mapped-idx);
+                            QueueListItem {
+                                song: mapped-song;
+                                item-idx: idx;
+                                model-idx: mapped-idx;
+                                is-active: mapped-idx == QueuePageProps.active-idx;
+                                is-ghost: mapped-idx == root.drag-source-idx && idx == root.drag-target-idx;
+                                drag-source-idx <=> root.drag-source-idx;
+                                drag-target-idx <=> root.drag-target-idx;
+                                drag-mouse-y <=> root.drag-mouse-y;
+                                list-viewport-y: list-view.content-y;
+
+                                clicked => {
+                                    AppCallbacks.play-queue-index(mapped-idx);
+                                }
+                                remove-clicked => {
+                                    AppCallbacks.remove-from-queue(mapped-idx);
+                                }
                             }
-                            remove-clicked => {
-                                AppCallbacks.remove-from-queue(mapped-idx);
+                        }
+
+                        if (QueuePageProps.autoplay_queue.length > 0): HorizontalLayout {
+                            height: Theme.sizeXl;
+                            padding-right: Theme.paddingSm;
+                            spacing: Theme.spacingMd;
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+
+                                Rectangle {
+                                    height: Theme.borderWidth;
+                                    background: Theme.textSecondary.transparentize(0.6);
+                                }
+                            }
+
+                            Text {
+                                text: @tr("Auto-play Queue");
+                                font-size: Theme.caption;
+                                font-weight: 600;
+                                color: Theme.textSecondary;
+                                vertical-alignment: center;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+
+                                Rectangle {
+                                    height: Theme.borderWidth;
+                                    background: Theme.textSecondary.transparentize(0.6);
+                                }
+                            }
+                        }
+
+                        for song[idx] in QueuePageProps.autoplay_queue: VerticalLayout {
+                            padding-right: Theme.paddingSm;
+
+                            QueueListItem {
+                                song: song;
+                                item-idx: idx;
+                                model-idx: idx;
+                                is-active: false;
+                                draggable: true;
+                                accept-drop: true;
+                                drag-prefix: "autoplay:";
+
+                                clicked => {
+                                    AppCallbacks.play-autoplay-index(idx);
+                                }
+                                remove-clicked => {
+                                    AppCallbacks.remove-from-autoplay-queue(idx);
+                                }
                             }
                         }
                     }

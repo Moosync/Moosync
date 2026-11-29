@@ -3,6 +3,7 @@ import { PlayerProps } from "playback_props.slint";
 import { QueuePageProps } from "../main_content/queue_props.slint";
 import { AppCallbacks, BottomBarCallbacks } from "../callbacks.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
+import { Spinner } from "../common/spinner.slint";
 import { TrackInfoMobile } from "track_info_mobile.slint";
 
 export component BottomBarMobile inherits Rectangle {
@@ -41,7 +42,19 @@ export component BottomBarMobile inherits Rectangle {
         VerticalLayout {
             alignment: center;
 
-            IconButton {
+            if PlayerProps.loading: Rectangle {
+                width: Theme.mobilePlayPauseButtonSize;
+                height: Theme.mobilePlayPauseButtonSize;
+
+                Spinner {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.mobilePlayPauseIconSize;
+                    height: Theme.mobilePlayPauseIconSize;
+                }
+            }
+
+            if !PlayerProps.loading: IconButton {
                 accessible-label: PlayerProps.playing ? @tr("Pause") : @tr("Play");
                 icon_source: PlayerProps.playing ? @image-url("../icons/playback_pause.svg") : @image-url("../icons/playback_play.svg");
                 icon_size: Theme.mobilePlayPauseIconSize;

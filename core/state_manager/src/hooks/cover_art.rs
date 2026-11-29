@@ -319,19 +319,22 @@ impl Hook for CoverArtHook {
 
         let hook_for_song = self.clone();
         let sm_for_song = state_manager.clone();
-        let _cancel_song = player_handler.on_song_changed.listen(move |song_opt| {
-            if let Some(song) = song_opt {
-                let hook = hook_for_song.clone();
-                let sm = sm_for_song.clone();
-                tokio::spawn(
-                    async move {
-                        hook.resolve_cover(&sm, CoverEntity::Song(Box::new(song)))
-                            .await;
-                    }
-                    .in_current_span(),
-                );
-            }
-        });
+        let _cancel_song = player_handler
+            .player_data
+            .on_song_changed
+            .listen(move |song_opt| {
+                if let Some(song) = song_opt {
+                    let hook = hook_for_song.clone();
+                    let sm = sm_for_song.clone();
+                    tokio::spawn(
+                        async move {
+                            hook.resolve_cover(&sm, CoverEntity::Song(Box::new(song)))
+                                .await;
+                        }
+                        .in_current_span(),
+                    );
+                }
+            });
 
         let hook_for_ext = self.clone();
         let sm_for_ext = state_manager.clone();

@@ -204,6 +204,7 @@ impl Extension {
         package_manifest: &ExtensionManifest,
         new_key_fingerprint: Option<&str>,
         all_keys: &[Vec<u8>],
+        is_remote: bool,
     ) -> Result<bool, ExtensionError> {
         let manifest_path = ext_extract_path.join(MANIFEST_FILE);
         if !manifest_path.exists() {
@@ -213,7 +214,7 @@ impl Extension {
         let existing_manifest = ExtensionManifest::decode(&fs::read(&manifest_path)?[..])?;
         let old_version = Version::parse(&existing_manifest.version)?;
         let new_version = Version::parse(&package_manifest.version)?;
-        if new_version <= old_version {
+        if is_remote && new_version <= old_version {
             return Err(ExtensionError::DuplicateExtension(
                 package_manifest.package_name.clone(),
             ));
@@ -286,6 +287,7 @@ impl Extension {
             &package_manifest,
             verification.key_fingerprint.as_deref(),
             all_keys,
+            is_remote,
         )?;
 
         Ok(StagedExtension {
@@ -433,11 +435,15 @@ impl Extension {
         Self::normalize_manifest_paths(&mut manifest, &extension_dir);
 
         let ext_cache_dir = cache_path.join("extensions").join(&manifest.package_name);
-        let ext_cache_dir_str = ext_cache_dir.to_string_lossy();
-        let allowed_paths = manifest
-            .permissions
-            .as_ref()
-            .map(|p| ExtismContext::get_allowed_paths(p, &ext_cache_dir, Some(&extension_dir)));
+        let ext_data_dir = crate::extension_data_dir(&extension_dir, &manifest.package_name);
+        let allowed_paths = manifest.permissions.as_ref().map(|p| {
+            ExtismContext::get_allowed_paths(
+                p,
+                &ext_cache_dir,
+                Some(&extension_dir),
+                ext_data_dir.as_deref(),
+            )
+        });
         let allowed_binaries = manifest
             .permissions
             .as_ref()
@@ -446,7 +452,12 @@ impl Extension {
                     .iter()
                     .map(|b| {
                         let mut b = b.clone();
-                        b.name = b.name.replace("{CACHE_DIR}", &ext_cache_dir_str);
+                        b.name = crate::resolve_path_vars(
+                            &b.name,
+                            &ext_cache_dir,
+                            Some(&extension_dir),
+                            ext_data_dir.as_deref(),
+                        );
                         b
                     })
                     .collect()

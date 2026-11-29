@@ -22,7 +22,7 @@ impl MprisHook {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn bind_mpris(player_handler: &Arc<PlayerHandler>, mpris_holder: &Arc<MprisHolder>) {
-        if let Some(song) = player_handler.current_song() {
+        if let Some(song) = player_handler.player_data.current_song() {
             if let Err(e) = mpris_holder.set_metadata(&song) {
                 tracing::error!(
                     "Failed to update MPRIS metadata for current song on startup: {:?}",
@@ -47,13 +47,16 @@ impl MprisHook {
         mpris_holder: &Arc<MprisHolder>,
     ) {
         let mpris = mpris_holder.clone();
-        player_handler.on_song_changed.listen(move |song| {
-            if let Some(song) = song.as_ref()
-                && let Err(e) = mpris.set_metadata(song)
-            {
-                tracing::error!("Failed to update MPRIS metadata: {:?}", e);
-            }
-        });
+        player_handler
+            .player_data
+            .on_song_changed
+            .listen(move |song| {
+                if let Some(song) = song.as_ref()
+                    && let Err(e) = mpris.set_metadata(song)
+                {
+                    tracing::error!("Failed to update MPRIS metadata: {:?}", e);
+                }
+            });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -62,20 +65,24 @@ impl MprisHook {
         mpris_holder: &Arc<MprisHolder>,
     ) {
         let mpris = mpris_holder.clone();
-        player_handler.on_player_event.listen(move |event| {
-            if let Some(ref ev) = event.event {
-                let res = match ev {
-                    PlayerEvent::Play(_) => mpris.set_playback_state(PlayerState::Playing),
-                    PlayerEvent::Pause(_) => mpris.set_playback_state(PlayerState::Paused),
-                    PlayerEvent::TimeUpdate(dur) => mpris
-                        .set_position(dur.seconds as f64 + (dur.nanos as f64 / 1_000_000_000.0)),
-                    _ => Ok(()),
-                };
-                if let Err(e) = res {
-                    tracing::error!("Failed to update MPRIS playback state: {:?}", e);
+        player_handler
+            .player_data
+            .on_player_event
+            .listen(move |event| {
+                if let Some(ref ev) = event.event {
+                    let res = match ev {
+                        PlayerEvent::Play(_) => mpris.set_playback_state(PlayerState::Playing),
+                        PlayerEvent::Pause(_) => mpris.set_playback_state(PlayerState::Paused),
+                        PlayerEvent::TimeUpdate(dur) => mpris.set_position(
+                            dur.seconds as f64 + (dur.nanos as f64 / 1_000_000_000.0),
+                        ),
+                        _ => Ok(()),
+                    };
+                    if let Err(e) = res {
+                        tracing::error!("Failed to update MPRIS playback state: {:?}", e);
+                    }
                 }
-            }
-        });
+            });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -60,10 +60,28 @@ pub const EXTENSION_LOCK_FILE: &str = "extension.lock";
 static ENV_VAR_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{([A-Z_][A-Z0-9_]*)\}").unwrap());
 
-/// Resolves `{CACHE_DIR}`, `{EXT_DIR}`, and `{ENV_VAR}` placeholders in
-/// extension paths or binary names.
+/// Computes the persistent user-data directory for an extension next to
+/// `extensions/<package_name>`.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn resolve_path_vars(input: &str, ext_cache_dir: &Path, ext_dir: Option<&Path>) -> String {
+pub fn extension_data_dir(ext_dir: &Path, package_name: &str) -> Option<PathBuf> {
+    Some(
+        ext_dir
+            .parent()?
+            .parent()?
+            .join("extension_data")
+            .join(package_name),
+    )
+}
+
+/// Resolves `{CACHE_DIR}`, `{EXT_DIR}`, `{DATA_DIR}`, and `{ENV_VAR}`
+/// placeholders in extension paths or binary names.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn resolve_path_vars(
+    input: &str,
+    ext_cache_dir: &Path,
+    ext_dir: Option<&Path>,
+    ext_data_dir: Option<&Path>,
+) -> String {
     ENV_VAR_REGEX
         .replace_all(input, |caps: &Captures| {
             let var_name = &caps[1];
@@ -72,6 +90,11 @@ pub fn resolve_path_vars(input: &str, ext_cache_dir: &Path, ext_dir: Option<&Pat
             }
             if var_name == "EXT_DIR"
                 && let Some(dir) = ext_dir
+            {
+                return dir.to_string_lossy().to_string();
+            }
+            if var_name == "DATA_DIR"
+                && let Some(dir) = ext_data_dir
             {
                 return dir.to_string_lossy().to_string();
             }
@@ -84,7 +107,7 @@ pub fn resolve_path_vars(input: &str, ext_cache_dir: &Path, ext_dir: Option<&Pat
 /// binary names.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn resolve_env_vars(input: &str, ext_cache_dir: &Path) -> String {
-    resolve_path_vars(input, ext_cache_dir, None)
+    resolve_path_vars(input, ext_cache_dir, None, None)
 }
 pub use sanitize::Sanitize;
 

@@ -278,7 +278,7 @@ async fn do_playback_seek_debounced(main_window: MainWindow, state_manager: Stat
     let player_handler = state_manager.get_player_handler();
     let seeks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let seeks_clone = seeks.clone();
-    player_handler.on_seeked.listen(move |pos| {
+    player_handler.player_data.on_seeked.listen(move |pos| {
         seeks_clone.lock().unwrap().push(pos);
     });
 

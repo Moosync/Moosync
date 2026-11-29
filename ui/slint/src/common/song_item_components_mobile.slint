@@ -36,15 +36,6 @@ export component SongItemThumbnailMobile inherits Rectangle {
             root.play_clicked();
         }
     }
-
-    Rectangle {
-        visible: root.show_play_overlay && touch.has-hover;
-        background: rgba(0, 0, 0, 0.6);
-
-        Image {
-            source: @image-url("../icons/play.svg");
-        }
-    }
 }
 
 export component SongItemTitleMobile inherits Text {
@@ -73,21 +64,18 @@ export component SongItemExtensionIconMobile inherits Image {
 
 export component SongArtistsListMobile inherits HorizontalLayout {
     in property <SongModel> song;
-    in property <[ArtistModel]> artists: root.song.artists;
     in property <color> text_color: Theme.textSecondary;
     in property <length> font_size: Theme.caption;
 
     alignment: start;
 
-    for artist[i] in root.artists: HorizontalLayout {
-        Text {
-            accessible-role: none;
-            accessible-label: "";
-            text: (i > 0 ? ", " : "") + artist.title;
-            color: root.text_color;
-            font-size: root.font_size;
-            overflow: elide;
-        }
+    Text {
+        accessible-role: none;
+        accessible-label: "";
+        text: root.song.artists_str;
+        color: root.text_color;
+        font-size: root.font_size;
+        overflow: elide;
     }
 }
 

@@ -3,6 +3,7 @@ import { AppCallbacks } from "../callbacks.slint";
 import { ButtonMobile } from "button_mobile.slint";
 import { IconButtonMobile } from "icon_button_mobile.slint";
 import { SaveThemeState } from "save_theme_modal_props.slint";
+import { ScrollableTextInputMobile } from "scrollable_text_input_mobile.slint";
 
 export component SaveThemeModalMobile inherits Rectangle {
     in-out property <string> theme_name: "";
@@ -76,11 +77,12 @@ export component SaveThemeModalMobile inherits Rectangle {
                             padding-left: Theme.paddingSm;
                             padding-right: Theme.paddingSm;
 
-                            TextInput {
+                            ScrollableTextInputMobile {
+                                width: 100%;
+                                height: 100%;
                                 text <=> root.theme_name;
-                                font-size: Theme.body;
-                                color: Theme.textPrimary;
-                                vertical-alignment: center;
+                                font_size: Theme.body;
+                                text_color: Theme.textPrimary;
                             }
                         }
                     }
@@ -104,11 +106,12 @@ export component SaveThemeModalMobile inherits Rectangle {
                             padding-left: Theme.paddingSm;
                             padding-right: Theme.paddingSm;
 
-                            TextInput {
+                            ScrollableTextInputMobile {
+                                width: 100%;
+                                height: 100%;
                                 text <=> root.theme_author;
-                                font-size: Theme.body;
-                                color: Theme.textPrimary;
-                                vertical-alignment: center;
+                                font_size: Theme.body;
+                                text_color: Theme.textPrimary;
                             }
                         }
                     }
@@ -132,11 +135,12 @@ export component SaveThemeModalMobile inherits Rectangle {
                             padding-left: Theme.paddingSm;
                             padding-right: Theme.paddingSm;
 
-                            TextInput {
+                            ScrollableTextInputMobile {
+                                width: 100%;
+                                height: 100%;
                                 text <=> root.theme_desc;
-                                font-size: Theme.body;
-                                color: Theme.textPrimary;
-                                vertical-alignment: center;
+                                font_size: Theme.body;
+                                text_color: Theme.textPrimary;
                             }
                         }
                     }

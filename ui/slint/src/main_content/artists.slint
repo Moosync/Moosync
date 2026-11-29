@@ -10,6 +10,7 @@ export component ArtistsPage inherits Rectangle {
     GridPageLayout {
         title: @tr("Artists");
         total_items: ArtistsPageProps.artists.length;
+        empty_text: @tr("No artists");
         enable_context_menu: true;
         item_title(idx) => {
             ArtistsPageProps.artists[idx].title

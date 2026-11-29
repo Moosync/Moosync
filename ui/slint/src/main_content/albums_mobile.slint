@@ -8,6 +8,7 @@ import { AlbumsPageProps } from "albums_props.slint";
 export component AlbumsPageMobile inherits Rectangle {
     GridPageLayoutMobile {
         total_items: AlbumsPageProps.albums.length;
+        empty_text: @tr("No albums");
         enable_context_menu: true;
         item_title(idx) => { AlbumsPageProps.albums[idx].title }
         item_cover(idx) => { AlbumsPageProps.albums[idx].coverPath }

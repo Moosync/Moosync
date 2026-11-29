@@ -4,6 +4,7 @@ import { AppCallbacks } from "../callbacks.slint";
 
 export global QueuePageProps {
     in-out property <[SongModel]> queue: Constants.testSongs;
+    in-out property <[SongModel]> autoplay_queue: [];
     in-out property <int> active_idx: -1;
     in-out property <int> active_tab: 0;
     in-out property <image> blurred-cover;

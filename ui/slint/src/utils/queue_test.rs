@@ -113,7 +113,7 @@ async fn test_save_queue_creates_playlist_in_db() {
         ph.add_to_queue(vec![song]).await;
     }
 
-    let queue = sm.get_player_handler().get_queue().to_vec();
+    let queue = sm.get_player_handler().player_data.get_queue().to_vec();
     save_queue(
         &sm,
         "Custom Playlist".to_string(),

@@ -10,7 +10,7 @@ use tracing_test::traced_test;
 
 use crate::{
     error::PlayerError,
-    source::{SourceResolver, SourceResolverHolder, ValidSrc, get_valid_src},
+    source::{SourceResolver, SourceResolverHolder, ValidSrc, get_valid_src, is_valid_local_path},
 };
 
 #[fixture]
@@ -218,4 +218,20 @@ fn test_get_valid_src_playback_url_expiration() {
     let expired = get_valid_src(&expired_song);
     assert_err!(expired.as_ref());
     assert_matches!(expired.unwrap_err(), PlayerError::NoSrcFound(_));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_valid_local_path_content_uri() {
+    let content_path = PathBuf::from("content://org.nextcloud.documents/tree/123/document/456");
+    let missing_path = PathBuf::from("/non_existent_audio_file.mp3");
+
+    let android_valid = is_valid_local_path(&content_path, true);
+    let desktop_valid = is_valid_local_path(&content_path, false);
+    let missing_valid = is_valid_local_path(&missing_path, true);
+
+    assert!(android_valid);
+    assert!(!desktop_valid);
+    assert!(!missing_valid);
 }

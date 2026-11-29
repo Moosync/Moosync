@@ -229,7 +229,7 @@ pub mod integration {
         ph.clear_queue().await;
         ph.clear_queue().await;
         let _ = ph.pause().await;
-        ph.repeat(RepeatMode::RepeatNone);
+        ph.player_data.set_repeat_mode(RepeatMode::RepeatNone);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

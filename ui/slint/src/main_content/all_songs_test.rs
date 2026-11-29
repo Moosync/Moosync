@@ -150,7 +150,7 @@ async fn test_all_songs_on_song_action(
         .invoke_song_action(models, "add_to_queue".into());
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
-    let queue = state_manager.get_player_handler().get_queue();
+    let queue = state_manager.get_player_handler().player_data.get_queue();
     assert_eq!(queue.len(), 1);
 }
 

@@ -60,11 +60,15 @@ export global AppCallbacks {
     // Queue & Drag-and-Drop Callbacks
     callback play-queue-index(int);
     callback remove-from-queue(int);
+    callback play-autoplay-index(int);
+    callback remove-from-autoplay-queue(int);
     callback clear-queue();
     callback move-queue-item(string, int);
+    callback move-autoplay-item(string, int);
     callback save_queue_as_playlist(string, string, string, [SongModel]);
     pure callback string-to-transfer(string) -> data-transfer;
     pure callback transfer-to-string(data-transfer) -> string;
+    pure callback is-autoplay-transfer(string) -> bool;
 
     // Page Lifecycle Decoupling Callbacks
     callback settings-active-page-changed(SettingsPages);

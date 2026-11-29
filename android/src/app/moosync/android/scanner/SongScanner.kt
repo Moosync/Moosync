@@ -2,8 +2,11 @@ package app.moosync.android.scanner
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.util.Log
 import com.google.protobuf.Duration
 import java.io.File
 import java.util.UUID
@@ -15,6 +18,9 @@ import moosync.types.Songs.Song
 import moosync.types.Songs.SongType
 
 object SongScanner {
+    private const val TAG = "MoosyncScanner"
+    private const val MIN_SONG_DURATION_MS = 30_000L
+
     private val AUDIO_EXTENSIONS = setOf(
         "flac", "mp3", "ogg", "m4a", "webm", "wav", "wv", "aac", "opus"
     )
@@ -34,7 +40,7 @@ object SongScanner {
             }
         }
 
-        for (song in scanDirectories(filter, thumbnailDir, artistSplit, songsByPath.keys)) {
+        for (song in scanDirectories(filter, thumbnailDir, artistSplit, songsByPath.keys, context)) {
             val path = song.song.path
             if (path.isNotEmpty() && !songsByPath.containsKey(path)) {
                 songsByPath[path] = song
@@ -48,20 +54,35 @@ object SongScanner {
         filter: PathFilter,
         thumbnailDir: String,
         artistSplit: String,
-        alreadyScannedPaths: Set<String> = emptySet()
+        alreadyScannedPaths: Set<String> = emptySet(),
+        context: Context? = null
     ): List<Song> {
+        val songs = mutableListOf<Song>()
         val audioFiles = mutableSetOf<File>()
         for (dirPath in filter.normalizedScanDirs) {
-            collectAudioFiles(File(dirPath), filter, audioFiles)
-        }
-        return audioFiles.mapNotNull { file ->
-            val canonical = canonicalOrAbsolute(file)
-            if (canonical in alreadyScannedPaths) {
-                null
+            if (dirPath.startsWith("content://")) {
+                if (context != null) {
+                    scanContentTree(
+                        context = context,
+                        treeUri = Uri.parse(dirPath),
+                        filter = filter,
+                        thumbnailDir = thumbnailDir,
+                        artistSplit = artistSplit,
+                        alreadyScannedPaths = alreadyScannedPaths,
+                        out = songs
+                    )
+                }
             } else {
-                buildSongFromFile(file, canonical, thumbnailDir, artistSplit)
+                collectAudioFiles(File(dirPath), filter, audioFiles)
             }
         }
+        for (file in audioFiles) {
+            val canonical = canonicalOrAbsolute(file)
+            if (canonical !in alreadyScannedPaths) {
+                buildSongFromFile(file, canonical, thumbnailDir, artistSplit)?.let { songs.add(it) }
+            }
+        }
+        return songs
     }
 
     private fun queryMediaStore(
@@ -130,6 +151,7 @@ object SongScanner {
                     val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else null
                     val albumArtist = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null
                     val durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0L
+                    if (durationMs < MIN_SONG_DURATION_MS) continue
                     val year = if (yearCol >= 0) cursor.getInt(yearCol).takeIf { it > 0 }?.toString() else null
                     val trackRaw = if (trackCol >= 0) cursor.getInt(trackCol) else 0
                     val trackNo = (trackRaw % 1000).takeIf { it > 0 }?.toDouble()
@@ -177,7 +199,7 @@ object SongScanner {
         canonicalPath: String,
         thumbnailDir: String,
         artistSplit: String
-    ): Song {
+    ): Song? {
         var title: String? = null
         var artist: String? = null
         var albumName: String? = null
@@ -185,7 +207,7 @@ object SongScanner {
         var genreName: String? = null
         var year: String? = null
         var trackNo: Double? = null
-        var durationMs = 0L
+        var durationMs: Long? = null
         var bitrate: Double? = null
         var sampleRate: Double? = null
         var embeddedCover: ByteArray? = null
@@ -205,7 +227,7 @@ object SongScanner {
                     ?.trim()
                     ?.toDoubleOrNull()
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull() ?: 0L
+                    ?.toLongOrNull()
                 bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
                     ?.toDoubleOrNull()
                 if (Build.VERSION.SDK_INT >= 31) {
@@ -216,7 +238,13 @@ object SongScanner {
             } finally {
                 retriever.release()
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "MediaMetadataRetriever failed for file $canonicalPath", t)
+        }
+
+        if (durationMs != null && durationMs < MIN_SONG_DURATION_MS) {
+            Log.d(TAG, "Skipping short file song (${durationMs}ms): $canonicalPath")
+            return null
         }
 
         val covers = CoverScanner.extractAndCache(
@@ -237,7 +265,7 @@ object SongScanner {
             albumName = albumName,
             albumArtist = albumArtist,
             genreName = genreName,
-            durationMs = durationMs,
+            durationMs = durationMs ?: 0L,
             year = year,
             trackNo = trackNo,
             bitrate = bitrate,
@@ -246,6 +274,196 @@ object SongScanner {
             covers = covers,
             lyrics = lyrics
         )
+    }
+
+    private fun scanContentTree(
+        context: Context,
+        treeUri: Uri,
+        filter: PathFilter,
+        thumbnailDir: String,
+        artistSplit: String,
+        alreadyScannedPaths: Set<String>,
+        out: MutableList<Song>
+    ) {
+        val rootDocId = try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (t: Throwable) {
+            Log.e(TAG, "getTreeDocumentId failed for $treeUri", t)
+            return
+        }
+        Log.i(TAG, "scanContentTree: treeUri=$treeUri, rootDocId=$rootDocId")
+        collectContentDocuments(
+            context = context,
+            treeUri = treeUri,
+            parentDocId = rootDocId,
+            filter = filter,
+            thumbnailDir = thumbnailDir,
+            artistSplit = artistSplit,
+            alreadyScannedPaths = alreadyScannedPaths,
+            out = out
+        )
+    }
+
+    private fun collectContentDocuments(
+        context: Context,
+        treeUri: Uri,
+        parentDocId: String,
+        filter: PathFilter,
+        thumbnailDir: String,
+        artistSplit: String,
+        alreadyScannedPaths: Set<String>,
+        out: MutableList<Song>
+    ) {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+        try {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modifiedCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+                while (cursor.moveToNext()) {
+                    val docId = if (idCol >= 0) cursor.getString(idCol) else null
+                    if (docId.isNullOrBlank()) continue
+                    val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
+                    val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    val uriStr = docUri.toString()
+
+                    if (!filter.isAllowed(uriStr)) continue
+
+                    if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        collectContentDocuments(
+                            context,
+                            treeUri,
+                            docId,
+                            filter,
+                            thumbnailDir,
+                            artistSplit,
+                            alreadyScannedPaths,
+                            out
+                        )
+                    } else if (
+                        uriStr !in alreadyScannedPaths &&
+                        (mimeType.startsWith("audio/") || isAudioFileName(displayName))
+                    ) {
+                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol).toDouble() else 0.0
+                        val modified = if (modifiedCol >= 0) cursor.getLong(modifiedCol) / 1000L else 0L
+                        buildSongFromContentUri(
+                            context = context,
+                            docUri = docUri,
+                            uriStr = uriStr,
+                            displayName = displayName,
+                            size = size,
+                            dateAdded = modified,
+                            thumbnailDir = thumbnailDir,
+                            artistSplit = artistSplit
+                        )?.let { out.add(it) }
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "collectContentDocuments query failed for $childrenUri", t)
+        }
+    }
+
+    private fun buildSongFromContentUri(
+        context: Context,
+        docUri: Uri,
+        uriStr: String,
+        displayName: String,
+        size: Double,
+        dateAdded: Long,
+        thumbnailDir: String,
+        artistSplit: String
+    ): Song? {
+        var title: String? = null
+        var artist: String? = null
+        var albumName: String? = null
+        var albumArtist: String? = null
+        var genreName: String? = null
+        var year: String? = null
+        var trackNo: Double? = null
+        var durationMs: Long? = null
+        var bitrate: Double? = null
+        var sampleRate: Double? = null
+        var embeddedCover: ByteArray? = null
+
+        try {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, docUri)
+                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                albumName = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                genreName = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                trackNo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+                    ?.substringBefore('/')
+                    ?.trim()
+                    ?.toDoubleOrNull()
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()
+                bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                    ?.toDoubleOrNull()
+                if (Build.VERSION.SDK_INT >= 31) {
+                    sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                        ?.toDoubleOrNull()
+                }
+                embeddedCover = retriever.embeddedPicture
+            } finally {
+                retriever.release()
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "MediaMetadataRetriever failed for content URI $docUri", t)
+        }
+
+        if (durationMs != null && durationMs < MIN_SONG_DURATION_MS) {
+            Log.d(TAG, "Skipping short content song (${durationMs}ms): $uriStr")
+            return null
+        }
+
+        val covers = CoverScanner.extractAndCache(
+            context = context,
+            songPath = uriStr,
+            albumId = null,
+            thumbnailDir = thumbnailDir,
+            embeddedBytes = embeddedCover
+        )
+        val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { displayName }
+
+        return assembleSong(
+            path = uriStr,
+            size = size,
+            title = title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+            artistStr = artist,
+            artistSplit = artistSplit,
+            albumName = albumName,
+            albumArtist = albumArtist,
+            genreName = genreName,
+            durationMs = durationMs ?: 0L,
+            year = year,
+            trackNo = trackNo,
+            bitrate = bitrate,
+            sampleRate = sampleRate,
+            dateAdded = dateAdded,
+            covers = covers,
+            lyrics = null
+        )
+    }
+
+    private fun isAudioFileName(name: String): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return ext in AUDIO_EXTENSIONS
     }
 
     private fun assembleSong(

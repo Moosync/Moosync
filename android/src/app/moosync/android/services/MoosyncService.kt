@@ -1,11 +1,16 @@
 package app.moosync.android.services
 
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.session.MediaSession
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import app.moosync.android.MainActivity
@@ -16,10 +21,46 @@ open class MoosyncService : Service() {
 
     private lateinit var mediaSessionHandler: MediaSessionHandler
     private lateinit var notificationHandler: NotificationHandler
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    @Volatile private var hasAudioFocus: Boolean = false
+    @Volatile private var pausedByAudioFocus: Boolean = false
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                Log.d("MoosyncAndroid", "AudioFocus: AUDIOFOCUS_LOSS")
+                pausedByAudioFocus = false
+                abandonAudioFocus()
+                NativeBridge.nativeOnPause()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                Log.d("MoosyncAndroid", "AudioFocus: AUDIOFOCUS_LOSS_TRANSIENT")
+                if (notificationHandler.isPlaying) {
+                    pausedByAudioFocus = true
+                    NativeBridge.nativeOnPause()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                Log.d("MoosyncAndroid", "AudioFocus: AUDIOFOCUS_GAIN")
+                if (pausedByAudioFocus) {
+                    pausedByAudioFocus = false
+                    NativeBridge.nativeOnPlay()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         Log.d("MoosyncAndroid", "MoosyncService onCreate")
+
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Moosync::PlaybackWakeLock").apply {
+            setReferenceCounted(false)
+        }
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         isNotificationActive = true
         isTaskRemoved = false
@@ -75,7 +116,7 @@ open class MoosyncService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notificationHandler.notification!!,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         } else {
             startForeground(NOTIFICATION_ID, notificationHandler.notification!!)
@@ -146,6 +187,11 @@ open class MoosyncService : Service() {
     }
 
     open fun killApp() {
+        releaseWakeLock()
+        abandonAudioFocus()
+        try {
+            NativeBridge.nativeOnStop()
+        } catch (_: Exception) {}
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -159,9 +205,68 @@ open class MoosyncService : Service() {
         kotlin.system.exitProcess(0)
     }
 
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire()
+            }
+        } catch (e: Exception) {
+            Log.w("MoosyncAndroid", "Failed to acquire WakeLock: ${e.message}")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (e: Exception) {
+            Log.w("MoosyncAndroid", "Failed to release WakeLock: ${e.message}")
+        }
+    }
+
+    private fun requestAudioFocus() {
+        if (hasAudioFocus) return
+        val manager = audioManager ?: return
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                .build()
+            audioFocusRequest = req
+            manager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            manager.requestAudioFocus(
+                audioFocusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonAudioFocus() {
+        if (!hasAudioFocus) return
+        val manager = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            manager.abandonAudioFocus(audioFocusChangeListener)
+        }
+        hasAudioFocus = false
+    }
+
     override fun onDestroy() {
         Log.d("MoosyncAndroid", "MoosyncService onDestroy")
         instance = null
+        releaseWakeLock()
+        abandonAudioFocus()
         mediaSessionHandler.release()
         notificationHandler.release()
         super.onDestroy()
@@ -239,10 +344,12 @@ open class MoosyncService : Service() {
             }
             pendingPlayerState = null
             svc.mediaSessionHandler.updatePlayerState(isPlaying, positionMs)
-            svc.notificationHandler.updatePlayerState(isPlaying)
 
             if (isPlaying) {
                 isNotificationActive = true
+                svc.notificationHandler.updatePlayerState(true)
+                svc.acquireWakeLock()
+                svc.requestAudioFocus()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     svc.startForeground(
                         NOTIFICATION_ID,
@@ -253,6 +360,10 @@ open class MoosyncService : Service() {
                     svc.startForeground(NOTIFICATION_ID, svc.notificationHandler.notification!!)
                 }
             } else {
+                if (isNotificationActive) {
+                    svc.notificationHandler.updatePlayerState(false)
+                }
+                svc.releaseWakeLock()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     svc.stopForeground(STOP_FOREGROUND_DETACH)
                 } else {
@@ -269,6 +380,8 @@ open class MoosyncService : Service() {
             pendingPlayerState = null
             val svc = instance
             if (svc != null) {
+                svc.releaseWakeLock()
+                svc.abandonAudioFocus()
                 svc.notificationHandler.clearNotification()
                 svc.checkShouldKillApp()
             }

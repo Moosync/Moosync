@@ -87,6 +87,11 @@ Always activate and follow the **problem-solving** skill (`.agents/skills/proble
 - **Slint Modal Lifecycle**: Reusable modals inherit from `Modal` and live in `ui/slint/src/common/`. The parent controls visibility conditionally (`if show_modal: MyModal { close => { show_modal = false; } }`). Rely on `Modal`'s built-in `callback close();` — backdrop clicks and dialog action buttons trigger `root.close()`. Do not create custom `is_open` properties on modals.
 - **Explicit `tokio::spawn`**: Do not import `spawn` from tokio (e.g. `use tokio::spawn;`). Always use `tokio::spawn(...)` explicitly to avoid confusion with `slint::spawn`.
 - **No Dead Code**: Never use `#[allow(dead_code)]`. If a function or item is not used in production code, remove it completely. Do NOT keep dead or unused code just to satisfy tests.
+- **Avoid Unnecessary Forwarding Wrappers**: Prefer exposing cohesive sub-handlers or state structs directly (e.g., `pub autoplay`, `pub player_data`) rather than duplicating every inner method as a trivial one-line forwarding wrapper on a parent handler unless a facade boundary is needed.
+- **Encapsulate State & Persistence**: Keep raw `RwLock` state (`read()`, `write()`) and `persist()` private inside dedicated state structs (e.g., `PlayerDataState`). Expose domain mutation methods that persist and emit events internally.
+- **Cohesive Sub-Handlers in Dedicated Files**: Group related state, listeners, and methods into their own struct in a separate module file rather than adding fields and listeners directly onto an existing top-level handler.
+- **Unit Tests for Every New Function**: Every new function or method added must have unit test coverage in its corresponding `*_test.rs` file (see `.agents/skills/tests/SKILL.md`).
+- **No Leftover Temporary Binaries**: Never leave ad-hoc debug or screenshot binaries/targets in `BUILD` or `src/bin/` after verification.
 
 ### Git & Version Control
 

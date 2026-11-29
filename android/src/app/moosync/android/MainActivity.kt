@@ -23,6 +23,12 @@ class MainActivity : NativeActivity() {
         super.onCreate(savedInstanceState)
         Log.d("MoosyncAndroid", "MainActivity onCreate - Slint app starting via NativeActivity")
         setupWindowInsetsListener()
+        val serviceIntent = Intent(this, app.moosync.android.services.MoosyncService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
         deepLinkHandler.handleIntent(intent)
     }
 

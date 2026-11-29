@@ -121,6 +121,10 @@ impl LogController {
         });
 
         let (filter_layer, filter_handle) = reload::Layer::new(env_filter);
+        let profiling_env_filter =
+            EnvFilter::try_new(&initial_level).unwrap_or_else(|_| EnvFilter::new("error"));
+        let (profiling_filter_layer, profiling_filter_handle) =
+            reload::Layer::new(profiling_env_filter);
         let (profiling_layer, profiling_handle) = reload::Layer::new(None::<BoxedProfilingLayer>);
 
         let console_layer = fmt::layer().pretty().with_target(true).with_ansi(true);
@@ -139,13 +143,13 @@ impl LogController {
                 .with_writer(file_appender);
 
             tracing_subscriber::registry()
-                .with(profiling_layer.with_filter(EnvFilter::new("debug")))
+                .with(profiling_layer.with_filter(profiling_filter_layer))
                 .with(console_layer.and_then(file_layer).with_filter(filter_layer))
         };
 
         #[cfg(target_os = "android")]
         let subscriber = tracing_subscriber::registry()
-            .with(profiling_layer.with_filter(EnvFilter::new("debug")))
+            .with(profiling_layer.with_filter(profiling_filter_layer))
             .with(console_layer.with_filter(filter_layer));
 
         let _ = tracing::subscriber::set_global_default(subscriber);
@@ -154,9 +158,14 @@ impl LogController {
             reload_level: Box::new(move |level: &str| {
                 let new_filter = EnvFilter::try_new(level)
                     .map_err(|err| format!("Invalid log filter '{level}': {err}"))?;
+                let new_profiling_filter = EnvFilter::try_new(level)
+                    .map_err(|err| format!("Invalid log filter '{level}': {err}"))?;
                 filter_handle
                     .reload(new_filter)
-                    .map_err(|err| format!("Failed to reload log level: {err}"))
+                    .map_err(|err| format!("Failed to reload log level: {err}"))?;
+                profiling_filter_handle
+                    .reload(new_profiling_filter)
+                    .map_err(|err| format!("Failed to reload profiling log level: {err}"))
             }),
             reload_profiling: Box::new(move |mode: ProfilingMode| {
                 let layer = build_profiling_layer(mode);

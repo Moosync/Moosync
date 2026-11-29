@@ -58,7 +58,7 @@ async fn test_queue_page_handler_initialize(
     tokio::time::sleep(Duration::from_millis(50)).await;
     {
         let ph = sm.get_player_handler();
-        assert_eq!(ph.get_current_idx(), 1);
+        assert_eq!(ph.player_data.get_current_idx(), 1);
     }
 
     main_window
@@ -67,14 +67,14 @@ async fn test_queue_page_handler_initialize(
     tokio::time::sleep(Duration::from_millis(50)).await;
     {
         let ph = sm.get_player_handler();
-        assert_eq!(ph.get_queue().len(), 1);
+        assert_eq!(ph.player_data.get_queue().len(), 1);
     }
 
     main_window.global::<AppCallbacks>().invoke_clear_queue();
     tokio::time::sleep(Duration::from_millis(50)).await;
     {
         let ph = sm.get_player_handler();
-        assert_eq!(ph.get_queue().len(), 0);
+        assert_eq!(ph.player_data.get_queue().len(), 0);
     }
 }
 
@@ -98,7 +98,7 @@ async fn test_queue_save_queue_as_playlist(state_manager_fixture: TestSlintSmCon
         ph.add_to_queue(vec![song]).await;
     }
 
-    let queue = sm.get_player_handler().get_queue().to_vec();
+    let queue = sm.get_player_handler().player_data.get_queue().to_vec();
     save_queue(
         &sm,
         "My Saved Queue".into(),
@@ -160,6 +160,7 @@ async fn test_queue_remove_currently_playing_song(
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(
         player_handler
+            .player_data
             .current_song()
             .and_then(|s| s.song)
             .and_then(|s| s.id),
@@ -171,9 +172,10 @@ async fn test_queue_remove_currently_playing_song(
         .invoke_remove_from_queue(0);
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    assert_eq!(player_handler.get_queue().len(), 1);
+    assert_eq!(player_handler.player_data.get_queue().len(), 1);
     assert_eq!(
         player_handler
+            .player_data
             .current_song()
             .and_then(|s| s.song)
             .and_then(|s| s.id),
@@ -221,7 +223,7 @@ async fn test_queue_page_handler_move_item_and_save_queue(
         .invoke_move_queue_item("0".into(), 1);
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let queue = player_handler.get_queue();
+    let queue = player_handler.player_data.get_queue();
     assert_eq!(queue.len(), 2);
     assert_eq!(
         queue[0].song.as_ref().and_then(|s| s.id.as_deref()),
@@ -315,11 +317,11 @@ async fn test_queue_page_handler_context_menu(
 
     menu_callbacks.invoke_queue_action(song_models.clone(), 0, "play_now".into());
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
 
     menu_callbacks.invoke_queue_action(song_models.clone(), 0, "remove_from_queue".into());
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(player_handler.get_queue().len(), 0);
+    assert_eq!(player_handler.player_data.get_queue().len(), 0);
 }
 
 #[rstest]
@@ -440,7 +442,7 @@ async fn test_queue_duplicate_song_active_index(
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let ph = sm.get_player_handler();
-    assert_eq!(ph.get_current_idx(), 2);
+    assert_eq!(ph.player_data.get_current_idx(), 2);
     assert_eq!(main_window.global::<QueuePageProps>().get_active_idx(), 2);
 }
 
@@ -576,4 +578,58 @@ fn test_lyrics_view_width_does_not_overlap_queue(main_window: MainWindow) {
         offset_right < queue_left,
         "lyrics offset buttons (right={offset_right}) should not overlap queue (left={queue_left})"
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_page_autoplay_ui_update_and_clear(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext {
+        sm: state_manager, ..
+    } = state_manager_fixture;
+    let handler = QueuePageHandler::new(&main_window, &state_manager);
+    handler.initialize();
+
+    let rec1 = Song {
+        song: Some(InnerSong {
+            id: Some("auto_1".to_string()),
+            title: Some("Auto Song 1".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    QueuePageHandler::update_ui_autoplay_queue(&main_window, &state_manager, vec![rec1]);
+
+    let props = main_window.global::<QueuePageProps>();
+    assert_eq!(props.get_autoplay_queue().row_count(), 1);
+    assert_eq!(
+        props.get_autoplay_queue().row_data(0).unwrap().title,
+        "Auto Song 1"
+    );
+
+    handler.clear_queue_ui();
+    assert_eq!(props.get_autoplay_queue().row_count(), 0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_page_is_autoplay_transfer_and_drag(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext {
+        sm: state_manager, ..
+    } = state_manager_fixture;
+    let handler = QueuePageHandler::new(&main_window, &state_manager);
+    handler.initialize();
+
+    let callbacks = main_window.global::<AppCallbacks>();
+    assert!(callbacks.invoke_is_autoplay_transfer("autoplay:0".into()));
+    assert!(!callbacks.invoke_is_autoplay_transfer("0".into()));
 }

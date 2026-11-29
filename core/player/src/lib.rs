@@ -1,11 +1,15 @@
+pub mod autoplay;
 pub mod cache;
 pub mod context;
 pub mod error;
 pub mod mux_player;
 pub mod player_data_ext;
+pub mod player_data_state;
 mod rodio;
 mod source;
 
+#[cfg(test)]
+mod autoplay_test;
 #[cfg(test)]
 mod lib_test;
 #[cfg(test)]
@@ -15,24 +19,22 @@ mod mux_player_test;
 #[cfg(test)]
 mod player_data_ext_test;
 #[cfg(test)]
+mod player_data_state_test;
+#[cfg(test)]
 mod source_test;
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, RwLock},
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
+pub use autoplay::{AutoplayHandler, AutoplayResolver};
 pub use cache::{DiskAudioCacheContext, NoopAudioCacheContext};
 pub use context::{AudioPlayerContext, RodioPlayerContext};
 #[cfg(any(test, feature = "test"))]
 pub use context::{DummyAudioPlayerContext, DummyPersistContext};
-use extensions_proto::moosync::types::{
-    LoadingEvent, PlayerEvent, PlayerState, player_event::Event,
-};
+use extensions_proto::moosync::types::{LoadingEvent, PlayerState, player_event::Event};
 pub use mux_player::MuxPlayer;
 pub use player_data_ext::PlayerDataExt;
-use player_proto::moosync::types::{PlayerData, RepeatMode};
+pub use player_data_state::PlayerDataState;
+use player_proto::moosync::types::RepeatMode;
 use songs_proto::moosync::types::{PlaybackUrl, Song};
 pub use source::SourceResolver;
 use source::get_valid_src;
@@ -53,15 +55,9 @@ use crate::{
 };
 
 pub struct PlayerHandler {
-    pub(crate) player_data: Arc<RwLock<PlayerData>>,
+    pub player_data: PlayerDataState,
     pub(crate) player: MuxPlayer,
-    pub(crate) persist_context: Arc<Box<dyn PersistContext>>,
-    pub on_song_changed: SubscriberList<Option<Song>>,
-    pub on_queue_updated: SubscriberList<Vec<Song>>,
-    pub on_repeat_changed: SubscriberList<RepeatMode>,
-    pub on_player_event: SubscriberList<PlayerEvent>,
-    pub on_volume_changed: SubscriberList<u8>,
-    pub on_seeked: SubscriberList<Duration>,
+    pub autoplay: AutoplayHandler,
 }
 
 #[plugin_macro::generate]
@@ -85,19 +81,9 @@ impl PlayerHandler {
         contexts: Vec<Arc<dyn AudioPlayerContext>>,
         persist_context: Box<dyn PersistContext>,
     ) -> Self {
-        let mut player_data = match persist_context.load() {
-            Ok(data) => data,
-            Err(e) => {
-                tracing::error!("Failed to load player data: {:?}", e);
-                PlayerData::default()
-            }
-        };
-        if player_data.current_idx as usize >= player_data.song_queue.len() {
-            player_data.current_idx = 0;
-        }
+        let player_data = PlayerDataState::new(persist_context);
         let player = MuxPlayer::new_with_contexts(SubscriberList::new(), contexts);
-        let on_player_event = SubscriberList::new();
-        let on_player_event_clone = on_player_event.clone();
+        let on_player_event_clone = player_data.on_player_event.clone();
         player.on_player_event.listen(move |event| {
             if let Some(Event::Ended(_)) = event.event {
                 let _ = ended_tx.send(());
@@ -106,15 +92,9 @@ impl PlayerHandler {
             on_player_event_clone.emit(event);
         });
         PlayerHandler {
-            player_data: Arc::new(RwLock::new(player_data)),
+            player_data,
             player,
-            persist_context: Arc::new(persist_context),
-            on_song_changed: SubscriberList::new(),
-            on_queue_updated: SubscriberList::new(),
-            on_repeat_changed: SubscriberList::new(),
-            on_player_event,
-            on_volume_changed: SubscriberList::new(),
-            on_seeked: SubscriberList::new(),
+            autoplay: AutoplayHandler::new(),
         }
     }
 
@@ -146,26 +126,7 @@ impl PlayerHandler {
     pub fn get_volume(&self) -> u8 { self.player.get_volume() }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_queue(&self) -> Vec<Song> { self.player_data.read().unwrap().song_queue.clone() }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_current_idx(&self) -> usize { self.player_data.read().unwrap().current_idx as usize }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_current_pos(&self) -> Result<Duration, PlayerError> { self.player.get_current_pos() }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn current_song(&self) -> Option<Song> {
-        self.player_data.read().unwrap().current_song().cloned()
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_current_song(&self) -> Option<Song> { self.current_song() }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_repeat_mode(&self) -> RepeatMode {
-        RepeatMode::try_from(self.player_data.read().unwrap().repeat_mode).unwrap_or_default()
-    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn add_to_queue(&self, songs: Vec<Song>) {
@@ -173,13 +134,12 @@ impl PlayerHandler {
             return;
         }
 
-        if self.current_song().is_none() {
+        if self.player_data.current_song().is_none() {
             self.play_now(songs).await;
             return;
         }
 
-        self.player_data.write().unwrap().append_songs(songs);
-        self.trigger_queue_changed();
+        self.player_data.append_songs(songs);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -188,18 +148,17 @@ impl PlayerHandler {
             return;
         }
 
-        if self.current_song().is_none() {
+        if self.player_data.current_song().is_none() {
             self.play_now(songs).await;
             return;
         }
 
-        self.player_data.write().unwrap().insert_songs_next(songs);
-        self.trigger_queue_changed();
+        self.player_data.insert_songs_next(songs);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn clear_and_play(&self, songs: Vec<Song>) {
-        self.player_data.write().unwrap().clear_and_set(Vec::new());
+        self.player_data.clear_and_set(Vec::new());
         self.play_now(songs).await;
     }
 
@@ -210,9 +169,8 @@ impl PlayerHandler {
         }
 
         debug!("Playing songs now: {:?}", songs);
-        if self.current_song().is_none() {
-            self.player_data.write().unwrap().clear_and_set(songs);
-            self.trigger_queue_changed();
+        if self.player_data.current_song().is_none() {
+            self.player_data.clear_and_set(songs);
             self.trigger_song_changed().await;
             if let Err(e) = self.play().await {
                 tracing::error!("Failed to play song: {:?}", e);
@@ -220,13 +178,7 @@ impl PlayerHandler {
             return;
         }
 
-        let insert_pos = self.get_current_idx();
-        {
-            let mut pd = self.player_data.write().unwrap();
-            pd.insert_songs_at(insert_pos, songs);
-            pd.set_index(insert_pos);
-        }
-        self.trigger_queue_changed();
+        self.player_data.play_now_at_current(songs);
         self.trigger_song_changed().await;
 
         if let Err(e) = self.play().await {
@@ -235,43 +187,18 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn shuffle(&self) {
-        self.player_data.write().unwrap().shuffle_queue();
-        self.trigger_queue_changed();
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn repeat(&self, mode: RepeatMode) {
-        self.player_data.write().unwrap().set_repeat_mode(mode);
-        self.trigger_repeat_changed();
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn persist_state(&self, is_playing: bool) {
-        let pd = {
-            let mut data = self.player_data.write().unwrap();
-            data.is_playing = is_playing;
-            data.clone()
-        };
-        if let Err(e) = self.persist_context.persist(&pd) {
-            tracing::error!("Failed to persist player data: {}", e);
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_initial_song(&self, persist_playback_state: bool) {
-        let (song, was_playing) = {
-            let data = self.player_data.read().unwrap();
-            (self.current_song(), data.is_playing)
-        };
+        let song = self.player_data.current_song();
+        let was_playing = self.player_data.is_playing();
         let Some(song) = song else {
             return;
         };
 
-        self.trigger_player_event(Event::Loading(LoadingEvent {}));
+        self.player_data
+            .emit_player_event(Event::Loading(LoadingEvent {}));
         if let Err(e) = self.player.set_src(&song).await {
             tracing::error!("Failed to preload initial song on startup: {:?}", e);
-            self.trigger_player_event(Event::Pause(true));
+            self.player_data.emit_player_event(Event::Pause(true));
             return;
         }
 
@@ -283,19 +210,20 @@ impl PlayerHandler {
             if let Err(e) = self.player.pause().await {
                 tracing::error!("Failed to keep initial song paused on startup: {:?}", e);
             }
-            self.trigger_player_event(Event::Pause(true));
+            self.player_data.emit_player_event(Event::Pause(true));
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play(&self) -> Result<(), PlayerError> {
         if self.player.get_player_state() == PlayerState::Stopped
-            && let Some(song) = self.current_song()
+            && let Some(song) = self.player_data.current_song()
         {
-            self.trigger_player_event(Event::Loading(LoadingEvent {}));
+            self.player_data
+                .emit_player_event(Event::Loading(LoadingEvent {}));
             if let Err(e) = self.player.set_src(&song).await {
-                self.trigger_player_event(Event::Pause(true));
-                self.persist_state(false);
+                self.player_data.emit_player_event(Event::Pause(true));
+                self.player_data.set_is_playing(false);
                 return Err(PlayerError::PlaybackUrlResolutionFailed(format!(
                     "Failed to load song on play: {:?}",
                     e
@@ -303,39 +231,74 @@ impl PlayerHandler {
             }
         }
         if let Err(e) = self.player.play().await {
-            self.trigger_player_event(Event::Pause(true));
-            self.persist_state(false);
+            self.player_data.emit_player_event(Event::Pause(true));
+            self.player_data.set_is_playing(false);
             return Err(e);
         }
-        self.persist_state(true);
-        self.trigger_player_event(Event::Play(true));
+        self.player_data.set_is_playing(true);
+        self.player_data.emit_player_event(Event::Play(true));
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn pause(&self) -> Result<(), PlayerError> {
         self.player.pause().await?;
-        self.persist_state(false);
-        self.trigger_player_event(Event::Pause(true));
+        self.player_data.set_is_playing(false);
+        self.player_data.emit_player_event(Event::Pause(true));
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) -> Result<(), PlayerError> {
         self.player.stop().await?;
-        self.persist_state(false);
-        self.trigger_player_event(Event::Pause(true));
+        self.player_data.set_is_playing(false);
+        self.player_data.emit_player_event(Event::Pause(true));
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn play_autoplay_index(&self, idx: usize) {
+        let Some(song) = self
+            .autoplay
+            .take_at(idx, self.player_data.queue_song_ids())
+        else {
+            return;
+        };
+        self.play_now(vec![song]).await;
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn move_autoplay_to_queue(&self, autoplay_idx: usize, to_queue_idx: usize) {
+        let Some(song) = self
+            .autoplay
+            .take_at(autoplay_idx, self.player_data.queue_song_ids())
+        else {
+            return;
+        };
+        self.player_data.insert_song_at(to_queue_idx, song);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
-        if self.player_data.read().unwrap().song_queue.is_empty() {
-            let _ = self.player.stop().await;
-            self.trigger_player_event(Event::Pause(true));
+        let at_queue_end = self.player_data.is_queue_empty()
+            || self.player_data.get_current_idx() + 1 >= self.player_data.queue_len();
+        if let Some(song) = self
+            .autoplay
+            .take_next(at_queue_end, self.player_data.queue_song_ids())
+        {
+            self.player_data.promote_next_song(song);
+            self.trigger_song_changed().await;
+            if let Err(e) = self.play().await {
+                tracing::error!("Failed to play song: {:?}", e);
+            }
             return;
         }
-        self.player_data.write().unwrap().advance_index();
+        if self.player_data.is_queue_empty() {
+            let _ = self.player.stop().await;
+            self.player_data.emit_player_event(Event::Pause(true));
+            return;
+        }
+        self.player_data.advance_index();
         self.trigger_song_changed().await;
         if let Err(e) = self.play().await {
             tracing::error!("Failed to play song: {:?}", e);
@@ -344,11 +307,11 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn prev(&self) {
-        if self.player_data.read().unwrap().song_queue.is_empty() {
+        if self.player_data.is_queue_empty() {
             return;
         }
-        if self.get_current_idx() > 0 {
-            self.player_data.write().unwrap().rewind_index();
+        if self.player_data.get_current_idx() > 0 {
+            self.player_data.rewind_index();
             self.trigger_song_changed().await;
             if let Err(e) = self.play().await {
                 tracing::error!("Failed to play song: {:?}", e);
@@ -362,7 +325,7 @@ impl PlayerHandler {
             tracing::error!("Failed to set volume: {:?}", e);
             return;
         }
-        self.on_volume_changed.emit(volume);
+        self.player_data.on_volume_changed.emit(volume);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -371,15 +334,15 @@ impl PlayerHandler {
             tracing::error!("Failed to seek: {:?}", e);
         }
         if let Ok(pos) = self.player.get_current_pos() {
-            self.trigger_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
-            self.on_seeked.emit(pos);
+            self.player_data
+                .emit_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
+            self.player_data.on_seeked.emit(pos);
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play_index(&self, idx: usize) {
-        if idx < self.player_data.read().unwrap().song_queue.len() {
-            self.player_data.write().unwrap().set_index(idx);
+        if self.player_data.set_index(idx) {
             self.trigger_song_changed().await;
             if let Err(e) = self.play().await {
                 tracing::error!("Failed to play song at index {}: {:?}", idx, e);
@@ -389,18 +352,14 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn remove_from_queue(&self, idx: usize) {
-        if idx >= self.get_queue().len() {
+        if idx >= self.player_data.queue_len() {
             return;
         }
 
-        let is_current = idx == self.get_current_idx();
+        let is_current = idx == self.player_data.get_current_idx();
         let was_playing = self.player.get_player_state() == PlayerState::Playing;
 
-        {
-            let mut data = self.player_data.write().unwrap();
-            data.remove_at_index(idx);
-        }
-        self.trigger_queue_changed();
+        self.player_data.remove_at_index(idx);
 
         if is_current {
             self.handle_current_removed(was_playing).await;
@@ -410,7 +369,7 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn handle_current_removed(&self, was_playing: bool) {
         self.trigger_song_changed().await;
-        if self.current_song().is_none() {
+        if self.player_data.current_song().is_none() {
             return;
         }
 
@@ -426,28 +385,20 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn clear_queue(&self) {
-        let is_single = self.player_data.read().unwrap().song_queue.len() == 1;
-        self.player_data.write().unwrap().clear_except_current();
-        self.trigger_queue_changed();
+        let is_single = self.player_data.clear_except_current();
         if is_single {
             self.trigger_song_changed().await;
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn move_queue_item(&self, from_idx: usize, to_idx: usize) {
-        self.player_data.write().unwrap().reorder(from_idx, to_idx);
-        self.trigger_queue_changed();
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn on_song_ended(&self) {
-        self.trigger_player_event(Event::Ended(true));
+        self.player_data.emit_player_event(Event::Ended(true));
 
-        match self.get_repeat_mode() {
+        match self.player_data.get_repeat_mode() {
             RepeatMode::RepeatOnce => {
-                self.repeat(RepeatMode::RepeatNone);
-                if self.get_current_idx() < self.player_data.read().unwrap().song_queue.len() {
+                self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
+                if self.player_data.get_current_idx() < self.player_data.queue_len() {
                     self.trigger_song_changed().await;
                     if let Err(e) = self.play().await {
                         tracing::error!("Failed to play song: {:?}", e);
@@ -455,7 +406,7 @@ impl PlayerHandler {
                 }
             }
             RepeatMode::RepeatInfinite => {
-                if self.get_current_idx() < self.player_data.read().unwrap().song_queue.len() {
+                if self.player_data.get_current_idx() < self.player_data.queue_len() {
                     self.trigger_song_changed().await;
                     if let Err(e) = self.play().await {
                         tracing::error!("Failed to play song: {:?}", e);
@@ -479,83 +430,27 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn trigger_queue_changed(&self) {
-        let queue = self.player_data.read().unwrap().song_queue.clone();
-        self.on_queue_updated.emit(queue);
-        let pd = self.player_data.read().unwrap().clone();
-        if let Err(e) = self.persist_context.persist(&pd) {
-            tracing::error!("Failed to persist player data: {}", e);
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn trigger_repeat_changed(&self) {
-        let mode = self.get_repeat_mode();
-        self.on_repeat_changed.emit(mode);
-        let pd = self.player_data.read().unwrap().clone();
-        if let Err(e) = self.persist_context.persist(&pd) {
-            tracing::error!("Failed to persist player data: {}", e);
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn trigger_player_event(&self, event: Event) {
-        let player_event = PlayerEvent { event: Some(event) };
-        self.on_player_event.emit(player_event);
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     async fn trigger_song_changed(&self) {
-        let current = self.current_song();
-        self.on_song_changed.emit(current.clone());
-        self.trigger_player_event(Event::TimeUpdate(Default::default()));
+        let current = self.player_data.current_song();
+        if let Some(ref song) = current {
+            self.autoplay
+                .record_and_maybe_fetch(song.clone(), self.player_data.queue_song_ids());
+        }
+        self.player_data.on_song_changed.emit(current.clone());
+        self.player_data
+            .emit_player_event(Event::TimeUpdate(Default::default()));
 
         if let Some(song) = current.as_ref() {
-            self.trigger_player_event(Event::Loading(LoadingEvent {}));
+            self.player_data
+                .emit_player_event(Event::Loading(LoadingEvent {}));
             if let Err(e) = self.player.set_src(song).await {
                 tracing::error!("Failed to load song: {:?}", e);
                 let _ = self.player.stop().await;
-                self.trigger_player_event(Event::Pause(true));
+                self.player_data.emit_player_event(Event::Pause(true));
             }
         } else {
             let _ = self.player.stop().await;
-            self.trigger_player_event(Event::Pause(true));
-        }
-
-        let pd = self.player_data.read().unwrap().clone();
-        if let Err(e) = self.persist_context.persist(&pd) {
-            tracing::error!("Failed to persist player data: {}", e);
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn update_song_in_queue(&self, updated_song: &Song) {
-        let Some(target_id) = updated_song.song.as_ref().and_then(|s| s.id.as_deref()) else {
-            return;
-        };
-        let mut merged_current: Option<Song> = None;
-        let mut changed = false;
-        {
-            let mut data = self.player_data.write().unwrap();
-            let current_idx = data.current_idx as usize;
-            for (idx, queued) in data.song_queue.iter_mut().enumerate() {
-                if queued.song.as_ref().and_then(|s| s.id.as_deref()) == Some(target_id) {
-                    queued.merge(updated_song);
-                    changed = true;
-                    if idx == current_idx {
-                        merged_current = Some(queued.clone());
-                    }
-                }
-            }
-        }
-        if changed {
-            let pd = self.player_data.read().unwrap().clone();
-            if let Err(e) = self.persist_context.persist(&pd) {
-                tracing::error!("Failed to persist player data: {}", e);
-            }
-        }
-        if let Some(current) = merged_current {
-            self.on_song_changed.emit(Some(current));
+            self.player_data.emit_player_event(Event::Pause(true));
         }
     }
 }
@@ -564,7 +459,20 @@ impl Plugin for PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn init(context: &PluginContext) -> Arc<Self> {
         let (ended_tx, ended_rx) = unbounded_channel();
-        let ph = Arc::new(PlayerHandler::new(ended_tx, context.data_dir.clone()));
+        #[cfg(target_os = "android")]
+        let rodio_ctx = RodioPlayerContext::new_with_android(context.android_context.clone());
+        #[cfg(not(target_os = "android"))]
+        let rodio_ctx = RodioPlayerContext::new();
+
+        let ph = Arc::new(PlayerHandler::new_with_contexts(
+            ended_tx,
+            vec![
+                Arc::new(rodio_ctx),
+                #[cfg(any(test, feature = "test"))]
+                Arc::new(DummyAudioPlayerContext::new()),
+            ],
+            Box::new(FilePersist::new(context.data_dir.clone())),
+        ));
 
         let ph_worker = ph.clone();
         tokio::spawn(
@@ -609,19 +517,14 @@ impl PlayerHandler {
             return;
         }
         if let Ok(pos) = self.player.get_current_pos() {
-            self.trigger_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
+            self.player_data
+                .emit_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn upcoming_songs_to_prefetch(&self) -> Vec<Song> {
-        let data = self.player_data.read().unwrap();
-        let start = (data.current_idx as usize).saturating_add(1);
-        let end = (start + 15).min(data.song_queue.len());
-        if start >= end {
-            return Vec::new();
-        }
-        data.song_queue[start..end].to_vec()
+        self.player_data.upcoming_songs_to_prefetch()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -645,23 +548,7 @@ impl PlayerHandler {
             decryption_key: resp.decryption_key,
             cache_key: resp.cache_key,
         };
-        let updated_pd = {
-            let mut data = self.player_data.write().unwrap();
-            let mut updated = false;
-            for queued in &mut data.song_queue {
-                if queued.get_id().as_deref() == Some(song_id.as_ref())
-                    && let Some(ref mut inner) = queued.song
-                {
-                    inner.playback_url = Some(new_pb.clone());
-                    updated = true;
-                }
-            }
-            if updated { Some(data.clone()) } else { None }
-        };
-        if let Some(pd) = updated_pd
-            && let Err(e) = self.persist_context.persist(&pd)
-        {
-            tracing::error!("Failed to persist prefetched playback URL: {}", e);
-        }
+        self.player_data
+            .update_prefetched_playback_url(song_id.as_ref(), new_pb);
     }
 }

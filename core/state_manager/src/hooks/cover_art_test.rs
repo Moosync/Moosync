@@ -228,7 +228,10 @@ async fn test_cover_art_hook_on_startup(sm_context: TestSmContext) {
     assert_ok!(startup_res);
 
     let player_handler = sm.plugins.get::<PlayerHandler>();
-    player_handler.on_song_changed.emit(Some(Song::default()));
+    player_handler
+        .player_data
+        .on_song_changed
+        .emit(Some(Song::default()));
 
     let ext_handler = sm.get_extension_handler();
     ext_handler.trigger_extensions_updated();

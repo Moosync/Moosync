@@ -1,8 +1,8 @@
 use std::sync::LazyLock;
 
 use preferences::keys::{
-    AUTO_STARTUP, CLEAR_QUEUE, I18N_LANGUAGE, JUKEBOX_MODE, MINIMIZE_TO_TRAY,
-    PERSIST_PLAYBACK_STATE, VOLUME_PERSIST_MODE,
+    AUTO_STARTUP, AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY, I18N_LANGUAGE, JUKEBOX_MODE,
+    MINIMIZE_TO_TRAY, PERSIST_PLAYBACK_STATE, VOLUME_PERSIST_MODE,
 };
 use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
 use slint::ComponentHandle;
@@ -18,6 +18,8 @@ pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[
     &JUKEBOX_MODE,
     &CLEAR_QUEUE,
     &PERSIST_PLAYBACK_STATE,
+    &DISABLE_AUTOPLAY,
+    &AUTOPLAY_WEIGHT,
     &VOLUME_PERSIST_MODE,
     &I18N_LANGUAGE,
 ];

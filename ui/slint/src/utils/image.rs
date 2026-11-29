@@ -1,5 +1,4 @@
 use std::{
-    fs::create_dir_all,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -294,7 +293,34 @@ pub fn resolve_extension_icon(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn generate_blurred_cover_disk_cache(
+async fn load_dynamic_image_for_blur(cover_url: &str, cache_dir: &Path) -> Option<DynamicImage> {
+    if let Some(local_path) = find_cached_or_local_path(cover_url, cache_dir) {
+        return spawn_blocking(move || open(&local_path).ok())
+            .await
+            .ok()
+            .flatten();
+    }
+
+    if !cover_url.starts_with("http://") && !cover_url.starts_with("https://") {
+        return None;
+    }
+
+    let bytes = download_image_bytes(cover_url).await?;
+    let url = cover_url.to_string();
+    spawn_blocking(move || match load_from_memory(&bytes) {
+        Ok(img) => Some(img),
+        Err(error) => {
+            tracing::error!("Failed to decode blurred cover from memory for {url}: {error:?}");
+            None
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn generate_blurred_cover_disk_cache(
     song_id: &str,
     cover_path_high: &str,
     cache_dir: &Path,
@@ -305,7 +331,7 @@ pub fn generate_blurred_cover_disk_cache(
 
     let img_cache_dir = cache_dir.join("image_cache");
     if !img_cache_dir.exists() {
-        let _ = create_dir_all(&img_cache_dir);
+        let _ = fs::create_dir_all(&img_cache_dir).await;
     }
     let blurred_path = img_cache_dir.join(format!("blurred_{song_id}.webp"));
 
@@ -313,26 +339,25 @@ pub fn generate_blurred_cover_disk_cache(
         return Some(blurred_path);
     }
 
-    let path = Path::new(cover_path_high);
-    if path.exists() {
-        if let Ok(img) = open(path) {
-            let cache_manager = CacheManager::new(cache_dir.to_path_buf());
-            if cache_manager
-                .write_with(
-                    CacheCategory::BlurredCover,
-                    "app",
-                    &blurred_path,
-                    |target| {
-                        img.fast_blur(5.0)
-                            .save_with_format(target, ImageFormat::WebP)
-                    },
-                )
-                .is_ok()
-            {
-                return Some(blurred_path);
-            }
-        }
-    }
+    let img = load_dynamic_image_for_blur(cover_path_high, cache_dir).await?;
+    let cache_dir_buf = cache_dir.to_path_buf();
+    let blurred_path_save = blurred_path.clone();
+    let saved = spawn_blocking(move || {
+        let cache_manager = CacheManager::new(cache_dir_buf);
+        cache_manager
+            .write_with(
+                CacheCategory::BlurredCover,
+                "app",
+                &blurred_path_save,
+                |target| {
+                    img.fast_blur(5.0)
+                        .save_with_format(target, ImageFormat::WebP)
+                },
+            )
+            .is_ok()
+    })
+    .await
+    .unwrap_or(false);
 
-    None
+    if saved { Some(blurred_path) } else { None }
 }

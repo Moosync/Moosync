@@ -214,6 +214,19 @@ impl<T: LazyModel + 'static> LazySongVecModel<T> {
 
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn max_len(&self) -> usize { self.max_items.get() + self.prefetch_count.get() * 2 }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn filter_cloned<F>(&self, mut predicate: F) -> Vec<T>
+    where
+        F: FnMut(&T) -> bool,
+    {
+        self.array
+            .borrow()
+            .iter()
+            .filter(|item| predicate(item))
+            .cloned()
+            .collect()
+    }
 }
 
 impl<T: LazyModel + 'static> Model for LazySongVecModel<T> {

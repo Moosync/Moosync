@@ -1,11 +1,11 @@
 use rstest::{fixture, rstest};
-use slint::{Model, ModelRc, VecModel};
+use slint::{Model, ModelRc};
 use songs_proto::moosync::types::{Album, Artist, InnerSong, Song};
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
 use super::filter_and_sort_songs;
-use crate::{SongModel, SongSortCriterion};
+use crate::{SongModel, SongSortCriterion, utils::lazy_model::LazySongVecModel};
 
 struct TestFilterSortContext {
     pub _temp_dir: TempDir,
@@ -74,7 +74,13 @@ fn filter_sort_context() -> TestFilterSortContext {
         ..Default::default()
     });
 
-    let songs = ModelRc::new(VecModel::from(vec![song1, song2, song3]));
+    let songs = ModelRc::new(LazySongVecModel::new(
+        vec![song1, song2, song3],
+        64,
+        0,
+        temp_dir.path().to_path_buf(),
+        false,
+    ));
 
     TestFilterSortContext {
         _temp_dir: temp_dir,

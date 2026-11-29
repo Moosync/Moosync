@@ -53,28 +53,49 @@ impl ExtensionsPageHandler {
     pub fn get_preferences() -> Vec<ProtoPreferenceItem> { clone_lazy_preferences(PREFERENCES) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn set_extension_loading(
-        main_window_weak: &slint::Weak<MainWindow>,
+    fn apply_extension_loading(
+        main_window: &MainWindow,
         package_name: &str,
+        approved_item: Option<ExtensionItem>,
+        cache_dir: Option<PathBuf>,
         loading: bool,
     ) {
-        let weak = main_window_weak.clone();
-        let pkg = package_name.to_string();
-        let _ = invoke_from_event_loop(move || {
-            let Some(main_window) = weak.upgrade() else {
-                return;
-            };
-            let model = main_window.global::<ExtensionsPageProps>().get_extensions();
-            for idx in 0..model.row_count() {
-                if let Some(mut item) = model.row_data(idx) {
-                    if item.package_name == pkg {
-                        item.loading = loading;
-                        model.set_row_data(idx, item);
-                        break;
-                    }
+        let model = main_window.global::<ExtensionsPageProps>().get_extensions();
+        for idx in 0..model.row_count() {
+            if let Some(mut item) = model.row_data(idx) {
+                if item.package_name == package_name {
+                    item.loading = loading;
+                    model.set_row_data(idx, item);
+                    main_window.window().request_redraw();
+                    return;
                 }
             }
-        });
+        }
+
+        if loading {
+            if let Some(mut item) = approved_item {
+                item.loading = true;
+                item.is_installed = true;
+                let mut items = Vec::with_capacity(model.row_count() + 1);
+                items.push(item);
+                for idx in 0..model.row_count() {
+                    if let Some(existing) = model.row_data(idx) {
+                        items.push(existing);
+                    }
+                }
+                let theme = main_window.global::<Theme>();
+                main_window
+                    .global::<ExtensionsPageProps>()
+                    .set_extensions(ModelRc::new(LazySongVecModel::new(
+                        items,
+                        theme.get_extensionListItemHeight() as usize,
+                        theme.get_extensionListItemWidth() as usize,
+                        cache_dir.unwrap_or_default(),
+                        false,
+                    )));
+                main_window.window().request_redraw();
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -117,6 +138,7 @@ impl ExtensionsPageHandler {
                 cache_dir,
                 false,
             )));
+        main_window.window().request_redraw();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -201,11 +223,22 @@ impl ExtensionsPageHandler {
                 move || {
                     if let Some(main_window) = main_window_weak.upgrade() {
                         let details_state = main_window.global::<ExtensionDetailsState>();
-                        let package_name = details_state.get_item().package_name.to_string();
+                        let approved_item = details_state.get_item();
+                        let package_name = approved_item.package_name.to_string();
                         let local_path = details_state.get_local_package_path().to_string();
                         let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
                         Self::clear_modal_state(&details_state);
                         Self::show_next_queued_prompt(&main_window, &prompt_queue);
+
+                        if !is_unsigned_start {
+                            Self::apply_extension_loading(
+                                &main_window,
+                                &package_name,
+                                Some(approved_item),
+                                Some(state_manager.get_cache_dir()),
+                                true,
+                            );
+                        }
 
                         let state_manager = state_manager.clone();
                         let main_window_weak = main_window_weak.clone();
@@ -229,22 +262,20 @@ impl ExtensionsPageHandler {
                                         .find(|ext| ext.package_name() == package_name)
                                 };
                                 if let Some(info) = info {
-                                    Self::set_extension_loading(
-                                        &main_window_weak,
-                                        &package_name,
-                                        true,
-                                    );
                                     if let Err(e) = handler.install_extension(info).await {
                                         tracing::error!(
                                             "approve_extension_install: Failed: {:?}",
                                             e
                                         );
-                                        Self::set_extension_loading(
-                                            &main_window_weak,
-                                            &package_name,
-                                            false,
-                                        );
+                                        Self::refresh_extensions_view(
+                                            main_window_weak,
+                                            state_manager,
+                                        )
+                                        .await;
                                     }
+                                } else {
+                                    Self::refresh_extensions_view(main_window_weak, state_manager)
+                                        .await;
                                 }
                             }
                             .instrument(tracing::debug_span!("approve_extension_install")),

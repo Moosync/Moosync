@@ -26,6 +26,7 @@ use crate::{
     context::{DispatchCommand, ExtensionContext, HostCommandContext, ReplyHandler},
     errors::ExtensionError,
     extension::Extension,
+    extension_data_dir,
     models::SanitizeCommand,
     resolve_path_vars,
     sanitize::Sanitize,
@@ -128,8 +129,13 @@ impl TryFrom<&Extension> for Arc<ExtismContext> {
 
         if let Some(permissions) = &manifest.permissions {
             let ext_dir = Path::new(&manifest.extension_entry).parent();
-            let allowed_paths =
-                ExtismContext::get_allowed_paths(permissions, &ext_cache_dir, ext_dir);
+            let ext_data_dir = ext_dir.and_then(|dir| extension_data_dir(dir, &package_name));
+            let allowed_paths = ExtismContext::get_allowed_paths(
+                permissions,
+                &ext_cache_dir,
+                ext_dir,
+                ext_data_dir.as_deref(),
+            );
             plugin_manifest = plugin_manifest
                 .with_allowed_hosts(permissions.hosts.iter().map(|h| h.host.clone()))
                 .with_allowed_paths(allowed_paths.into_iter())
@@ -202,20 +208,23 @@ impl ExtismContext {
         permissions: &ManifestPermissions,
         ext_cache_dir: &Path,
         ext_dir: Option<&Path>,
+        ext_data_dir: Option<&Path>,
     ) -> HashMap<String, PathBuf> {
         let mut allowed_paths = HashMap::new();
 
         for p in &permissions.paths {
             let key = &p.source;
             let value = &p.target;
-            let parsed = resolve_path_vars(key.as_str(), ext_cache_dir, ext_dir);
+            let parsed = resolve_path_vars(key.as_str(), ext_cache_dir, ext_dir, ext_data_dir);
 
             let Ok(parsed_path) = PathBuf::from_str(&parsed);
+            let is_managed_dir = parsed_path.starts_with(ext_cache_dir)
+                || ext_data_dir.is_some_and(|dir| parsed_path.starts_with(dir));
             if !parsed_path.exists()
-                && parsed_path.starts_with(ext_cache_dir)
+                && is_managed_dir
                 && let Err(e) = std::fs::create_dir_all(&parsed_path)
             {
-                tracing::warn!("Failed to create cache path {:?}: {}", parsed_path, e);
+                tracing::warn!("Failed to create extension path {:?}: {}", parsed_path, e);
             }
             if parsed_path.exists() {
                 let Ok(value_path) = PathBuf::from_str(value);

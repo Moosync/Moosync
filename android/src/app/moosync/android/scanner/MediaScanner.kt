@@ -1,14 +1,29 @@
 package app.moosync.android.scanner
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
+import android.util.Log
 import moosync.types.AndroidScanner.ScanRequest
 import moosync.types.AndroidScanner.ScanResult
 
 object MediaScanner {
+    private const val TAG = "MoosyncScanner"
+
+    @JvmStatic
+    fun openContentFd(context: Context, uriStr: String): Int {
+        return try {
+            context.contentResolver.openFileDescriptor(Uri.parse(uriStr), "r")?.detachFd() ?: -1
+        } catch (t: Throwable) {
+            Log.e(TAG, "openContentFd failed for $uriStr", t)
+            -1
+        }
+    }
+
     @JvmStatic
     fun scanMedia(context: Context, requestBytes: ByteArray): ByteArray {
         val request = ScanRequest.parseFrom(requestBytes)
+        Log.i(TAG, "scanMedia: scanDirs=${request.scanDirsList}, excludeDirs=${request.excludeDirsList}")
         val mediaStoreFilter = PathFilter(request.scanDirsList, request.excludeDirsList)
         val dirScanDirs = request.scanDirsList.ifEmpty { defaultAndroidMusicDirs() }
         val dirFilter = PathFilter(dirScanDirs, request.excludeDirsList)
@@ -18,11 +33,12 @@ object MediaScanner {
         for (song in SongScanner.scan(context, mediaStoreFilter, request.thumbnailDir, artistSplit)) {
             songsByPath[song.song.path] = song
         }
-        for (song in SongScanner.scanDirectories(dirFilter, request.thumbnailDir, artistSplit, songsByPath.keys)) {
+        for (song in SongScanner.scanDirectories(dirFilter, request.thumbnailDir, artistSplit, songsByPath.keys, context)) {
             songsByPath.putIfAbsent(song.song.path, song)
         }
 
         val playlists = PlaylistScanner.scan(dirFilter)
+        Log.i(TAG, "scanMedia: found ${songsByPath.size} songs, ${playlists.size} playlists")
 
         return ScanResult.newBuilder()
             .addAllSongs(songsByPath.values)

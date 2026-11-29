@@ -25,6 +25,8 @@ use crate::{
     error::ScannerError,
 };
 
+const MIN_SONG_DURATION_SECS: i64 = 30;
+
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn check_directory(dir: PathBuf) -> Result<(), ScannerError> {
     if !dir.is_dir() {
@@ -359,8 +361,21 @@ impl<'a> SongScanner<'a> {
         let mut songs = Vec::new();
         for res in results {
             if let Ok(song) = res {
-                tracing::info!("Scanned song {:?}", song);
-                songs.push(song);
+                let too_short = song
+                    .song
+                    .as_ref()
+                    .and_then(|s| s.duration.as_ref())
+                    .is_some_and(|d| d.seconds < MIN_SONG_DURATION_SECS);
+                if too_short {
+                    tracing::debug!(
+                        "Skipping short song (< {}s): {:?}",
+                        MIN_SONG_DURATION_SECS,
+                        song.song.as_ref().and_then(|s| s.path.as_ref())
+                    );
+                } else {
+                    tracing::info!("Scanned song {:?}", song);
+                    songs.push(song);
+                }
             } else if let Err(e) = res {
                 tracing::error!("Scan error: {:?}", e);
             }

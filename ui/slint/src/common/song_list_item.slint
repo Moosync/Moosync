@@ -49,7 +49,10 @@ export component SongListItem inherits Rectangle {
     height: Theme.songListItemHeight;
 
     context_menu := ContextMenu {
-        items: ContextMenuCallbacks.get_song_menu_items(root.get_selected_songs().length > 0 ? root.get_selected_songs() : [song]);
+        lazy: true;
+        get_items => {
+            ContextMenuCallbacks.get_song_menu_items(root.get_selected_songs().length > 0 ? root.get_selected_songs() : [song])
+        }
         selected(id) => {
             ContextMenuCallbacks.song_action(root.get_selected_songs().length > 0 ? root.get_selected_songs() : [song], id);
         }
@@ -71,6 +74,7 @@ export component SongListItem inherits Rectangle {
             horizontal-stretch: 1;
             alignment: start;
             padding-left: Theme.paddingLg;
+            padding-right: Theme.paddingXs;
 
             SongItemInfo {
                 song: root.song;

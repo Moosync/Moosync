@@ -99,6 +99,9 @@ fn convert_scanned_playlists(
 ) -> Vec<(Playlist, Vec<PlaylistSongId>)> {
     let mut converted = Vec::with_capacity(playlists.len());
     for item in playlists {
+        if item.song_paths.is_empty() {
+            continue;
+        }
         if let Some(playlist) = item.playlist {
             let song_ids = item
                 .song_paths

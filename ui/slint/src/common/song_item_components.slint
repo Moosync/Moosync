@@ -66,21 +66,18 @@ export component SongItemExtensionIcon inherits Image {
 
 export component SongArtistsList inherits HorizontalLayout {
     in property <SongModel> song;
-    in property <[ArtistModel]> artists: root.song.artists;
     in property <color> text_color: Theme.textSecondary;
     in property <length> font_size: Theme.caption;
 
     alignment: start;
 
-    for artist[i] in root.artists: HorizontalLayout {
-        Text {
-            accessible-role: none;
-            accessible-label: "";
-            text: (i > 0 ? ", " : "") + artist.title;
-            color: root.text_color;
-            font-size: root.font_size;
-            overflow: elide;
-        }
+    Text {
+        accessible-role: none;
+        accessible-label: "";
+        text: root.song.artists_str;
+        color: root.text_color;
+        font-size: root.font_size;
+        overflow: elide;
     }
 }
 

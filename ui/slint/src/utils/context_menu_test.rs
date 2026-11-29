@@ -118,7 +118,7 @@ async fn test_dispatch_song_context_action_playback(
     super::dispatch_song_context_action(&weak, &state_manager, &song_models, ACTION_ADD_TO_QUEUE);
 
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    let queue = state_manager.get_player_handler().get_queue();
+    let queue = state_manager.get_player_handler().player_data.get_queue();
     assert!(!queue.is_empty());
 }
 

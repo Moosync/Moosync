@@ -1,10 +1,29 @@
 use std::sync::LazyLock;
 
 use preferences_proto::moosync::types::{
-    PreferenceItem, PreferenceOption, PreferenceType, PreferenceValue, StatusDot, preference_value,
+    PreferenceItem, PreferenceOption, PreferenceType, PreferenceValue, StatusDot, StringList,
+    preference_value,
 };
 
 pub const DEFAULT_ARTIST_SPLITTER: &str = r",|;|&|\s+/\s+|(?i)\b(?:feat|ft)\.?";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreferencePlatform {
+    All,
+    Desktop,
+    Mobile,
+}
+
+impl PreferencePlatform {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_supported(self) -> bool {
+        match self {
+            Self::All => true,
+            Self::Desktop => !cfg!(target_os = "android"),
+            Self::Mobile => cfg!(target_os = "android"),
+        }
+    }
+}
 
 pub trait FromPreferenceValue: Sized {
     fn extract(item: &PreferenceItem) -> Option<Self>;
@@ -12,6 +31,8 @@ pub trait FromPreferenceValue: Sized {
 
 pub trait PreferenceItemExt {
     fn value<T: FromPreferenceValue>(&self) -> Option<T>;
+    fn platform(&self) -> PreferencePlatform;
+    fn is_supported_on_current_platform(&self) -> bool { self.platform().is_supported() }
 }
 
 impl PreferenceItemExt for PreferenceItem {
@@ -25,6 +46,9 @@ impl PreferenceItemExt for PreferenceItem {
         }
         T::extract(self)
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn platform(&self) -> PreferencePlatform { preference_platform(&self.id) }
 }
 
 impl FromPreferenceValue for bool {
@@ -152,9 +176,25 @@ macro_rules! define_preferences {
             $(, default_number: $default_number:literal)?
             $(, default_list: [$($default_item:literal),* $(,)?])?
             $(, options: [$(($opt_id:literal, $opt_label:literal)),* $(,)?])?
+            $(, platform: $platform:ident)?
             $(,)?
         };
     )*) => {
+        #[tracing::instrument(level = "debug", skip_all)]
+        pub fn preference_platform(id: &str) -> PreferencePlatform {
+            match id {
+                $(
+                    $key => {
+                        #[allow(unused_mut, unused_assignments)]
+                        let mut platform = PreferencePlatform::All;
+                        $(platform = PreferencePlatform::$platform;)?
+                        platform
+                    }
+                )*
+                _ => PreferencePlatform::All,
+            }
+        }
+
         $(
             pub static $NAME: LazyLock<PreferenceItem> = LazyLock::new(|| {
                 #[allow(unused_mut, unused_assignments)]
@@ -266,16 +306,19 @@ define_preferences! {
         type: ToggleGroup,
         title: "Auto Startup",
         subtitle: "Launch Moosync automatically when logging into the system",
+        platform: Desktop,
     };
     MINIMIZE_TO_TRAY = "minimize_to_tray" => {
         type: ToggleGroup,
         title: "Minimize to Tray",
         subtitle: "Keep Moosync running in the system tray when closing the window",
+        platform: Desktop,
     };
     JUKEBOX_MODE = "jukebox_mode" => {
         type: ToggleGroup,
         title: "Jukebox Mode",
         subtitle: "Prevent users from modifying the playback queue or stopping playback",
+        platform: Desktop,
     };
     CLEAR_QUEUE = "clear_queue" => {
         type: ToggleGroup,
@@ -287,6 +330,18 @@ define_preferences! {
         title: "Persist Playback State",
         subtitle: "Resume playing on startup if music was playing when the app closed",
     };
+    DISABLE_AUTOPLAY = "disable_autoplay" => {
+        type: ToggleGroup,
+        title: "Disable Auto-play Queue",
+        subtitle: "Do not automatically fetch or play recommended songs from extensions",
+    };
+    AUTOPLAY_WEIGHT = "autoplay_weight" => {
+        type: NumberInputGroup,
+        title: "Auto-play Queue Weight (%)",
+        subtitle: "Probability (0-100%) of picking a song from the auto-play queue instead of the normal queue",
+        validation: ">= 0 && <= 100",
+        default_number: 50.0,
+    };
     VOLUME_PERSIST_MODE = "volume_persist_mode" => {
         type: RadioGroup,
         title: "Volume Persistence",
@@ -296,6 +351,7 @@ define_preferences! {
             ("persist_separate", "Persist separate volume per output device"),
             ("persist_clamp", "Persist volume and clamp on restart"),
         ],
+        platform: Desktop,
     };
     I18N_LANGUAGE = "i18n_language" => {
         type: DropdownGroup,
@@ -348,6 +404,7 @@ define_preferences! {
         subtitle: "Add or remove extension registry URLs (manifest.json)",
         placeholder: "https://example.com/manifest.json",
         validation: "^https?://.+",
+        default_list: ["https://github.com/Moosync/moosync-exts/releases/latest/download/manifest.pb"],
     };
     THEME_REGISTRIES = "theme_registries" => {
         type: TextArrayInput,

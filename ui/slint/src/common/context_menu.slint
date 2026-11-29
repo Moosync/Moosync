@@ -7,11 +7,13 @@ import {
 
 export component ContextMenu inherits TouchArea {
     in-out property <[ContextMenuItem]> items: [];
+    in property <bool> lazy: false;
     in-out property <length> requested_x: 0px;
     in-out property <length> requested_y: 0px;
 
     callback selected(string);
     callback handle_pointer_event(PointerEvent);
+    pure callback get_items() -> [ContextMenuItem];
 
     property <length> menu_width: Theme.cardWidth;
     property <length> item_height: Theme.dropdownOptionHeight + Theme.paddingXs;
@@ -53,17 +55,20 @@ export component ContextMenu inherits TouchArea {
     pointer-event(event) => {
         root.handle_pointer_event(event);
         if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
-            if (root.items.length > 0) {
-                root.show_at(self.mouse-x, self.mouse-y);
-            }
+            root.show_at(self.mouse-x, self.mouse-y);
         }
     }
 
     public function show_at(x: length, y: length) {
-        requested_x = x;
-        requested_y = y;
-        active_submenu_index = -1;
-        popup.show();
+        if (root.lazy) {
+            root.items = root.get_items();
+        }
+        if (root.items.length > 0) {
+            requested_x = x;
+            requested_y = y;
+            active_submenu_index = -1;
+            popup.show();
+        }
     }
 
     public function hide() {

@@ -105,7 +105,9 @@ export component SongListViewMobile inherits Rectangle {
         root.sort-criterion,
         root.sort-ascending);
 
-    out property <[SongModel]> selected-songs: UtilCallbacks.get_selected_songs(root.display-songs, root.selected-indices);
+    // Guard with selected-indices.length so LazySongVecModel::row_changed notifications
+    // during scroll image loading/eviction don't re-scan the model when nothing is selected.
+    out property <[SongModel]> selected-songs: root.selected-indices.length > 0 ? UtilCallbacks.get_selected_songs(root.display-songs, root.selected-indices) : [];
 
     in-out property <SongSortCriterion> sort-criterion <=> SongSortState.sort_criterion;
     in-out property <bool> sort-ascending <=> SongSortState.sort_ascending;
@@ -190,8 +192,11 @@ export component SongListViewMobile inherits Rectangle {
                 padding-right: Theme.paddingSm;
 
                 if (idx < root.display-songs.length): SongListItemMobile {
-                    song: root.display-songs[idx];
-                    is_selected: UtilCallbacks.is_index_selected(root.selected-indices, idx);
+                    // Bind once per row to avoid repeated LazySongVecModel::row_data lookups.
+                    property <SongModel> row_song: root.display-songs[idx];
+
+                    song: row_song;
+                    is_selected: root.selected-indices.length > 0 && UtilCallbacks.is_index_selected(root.selected-indices, idx);
                     selection_mode: root.selection_mode;
                     long_pressed => {
                         root.toggle_selection_mode(idx);
@@ -209,7 +214,7 @@ export component SongListViewMobile inherits Rectangle {
                             SongSelectionState.selected_count = root.selected-indices.length;
                             SongSelectionState.selected_songs = root.selected-songs;
                         } else {
-                            AppCallbacks.play-song(root.display-songs[idx]);
+                            AppCallbacks.play-song(row_song);
                         }
                     }
                     item_pressed(event) => {

@@ -77,7 +77,7 @@ async fn test_mpris_hook_song_changed(state_manager_context: TestStateManagerCon
         ..Default::default()
     };
 
-    player_handler.on_song_changed.emit(Some(song));
+    player_handler.player_data.on_song_changed.emit(Some(song));
 }
 
 #[rstest]
@@ -92,15 +92,24 @@ async fn test_mpris_hook_player_events(state_manager_context: TestStateManagerCo
         .expect("on_startup failed");
     let player_handler = state_manager.plugins.get::<PlayerHandler>();
 
-    player_handler.on_player_event.emit(PlayerEvent {
-        event: Some(Event::Play(true)),
-    });
-    player_handler.on_player_event.emit(PlayerEvent {
-        event: Some(Event::Pause(true)),
-    });
-    player_handler.on_player_event.emit(PlayerEvent {
-        event: Some(Event::TimeUpdate(Default::default())),
-    });
+    player_handler
+        .player_data
+        .on_player_event
+        .emit(PlayerEvent {
+            event: Some(Event::Play(true)),
+        });
+    player_handler
+        .player_data
+        .on_player_event
+        .emit(PlayerEvent {
+            event: Some(Event::Pause(true)),
+        });
+    player_handler
+        .player_data
+        .on_player_event
+        .emit(PlayerEvent {
+            event: Some(Event::TimeUpdate(Default::default())),
+        });
 }
 
 #[rstest]

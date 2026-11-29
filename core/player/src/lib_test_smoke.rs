@@ -36,5 +36,5 @@ async fn test_player_plugin_init(smoke_context: PluginSmokeContext) {
     let PluginSmokeContext { context, .. } = smoke_context;
 
     let plugin = PlayerHandler::init(&context);
-    let _ = plugin.get_queue();
+    let _ = plugin.player_data.get_queue();
 }

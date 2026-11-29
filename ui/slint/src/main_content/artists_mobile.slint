@@ -8,6 +8,7 @@ import { ArtistsPageProps } from "artists_props.slint";
 export component ArtistsPageMobile inherits Rectangle {
     GridPageLayoutMobile {
         total_items: ArtistsPageProps.artists.length;
+        empty_text: @tr("No artists");
         enable_context_menu: true;
         item_title(idx) => { ArtistsPageProps.artists[idx].title }
         item_cover(idx) => { ArtistsPageProps.artists[idx].coverPath }

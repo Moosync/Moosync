@@ -10,6 +10,7 @@ export component AlbumsPage inherits Rectangle {
     GridPageLayout {
         title: @tr("Albums");
         total_items: AlbumsPageProps.albums.length;
+        empty_text: @tr("No albums");
         enable_context_menu: true;
         item_title(idx) => {
             AlbumsPageProps.albums[idx].title

@@ -218,3 +218,35 @@ fn test_preference_item_value_multiple_warning() {
     };
     assert_eq!(item_both.value::<String>().as_deref(), Some("active"));
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_extension_registries_default() {
+    let defaults = EXTENSION_REGISTRIES
+        .value::<Vec<String>>()
+        .unwrap_or_default();
+    assert_eq!(
+        defaults,
+        vec!["https://github.com/Moosync/moosync-exts/releases/latest/download/manifest.pb"]
+    );
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_preference_platform_filtering() {
+    use crate::keys::PreferencePlatform;
+
+    assert_eq!(AUTO_STARTUP.platform(), PreferencePlatform::Desktop);
+    assert_eq!(MINIMIZE_TO_TRAY.platform(), PreferencePlatform::Desktop);
+    assert_eq!(JUKEBOX_MODE.platform(), PreferencePlatform::Desktop);
+    assert_eq!(VOLUME_PERSIST_MODE.platform(), PreferencePlatform::Desktop);
+    assert_eq!(CLEAR_QUEUE.platform(), PreferencePlatform::All);
+
+    assert_eq!(
+        AUTO_STARTUP.is_supported_on_current_platform(),
+        !cfg!(target_os = "android")
+    );
+    assert!(CLEAR_QUEUE.is_supported_on_current_platform());
+}

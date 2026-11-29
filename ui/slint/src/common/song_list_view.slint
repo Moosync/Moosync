@@ -41,7 +41,9 @@ export component SongListView inherits Rectangle {
         root.sort-criterion,
         root.sort-ascending);
 
-    out property <[SongModel]> selected-songs: UtilCallbacks.get_selected_songs(root.display-songs, root.selected-indices);
+    // Guard with selected-indices.length so LazySongVecModel::row_changed notifications
+    // during scroll image loading/eviction don't re-scan the model when nothing is selected.
+    out property <[SongModel]> selected-songs: root.selected-indices.length > 0 ? UtilCallbacks.get_selected_songs(root.display-songs, root.selected-indices) : [];
 
     property <bool> search-open: false;
     property <string> search-text: "";
@@ -159,13 +161,17 @@ export component SongListView inherits Rectangle {
                         padding-right: Theme.spacingXl;
 
                         Rectangle {
+                            property <bool> is_selected: root.selected-indices.length > 0 && UtilCallbacks.is_index_selected(root.selected-indices, index);
+                            // Bind once per row to avoid repeated LazySongVecModel::row_data lookups.
+                            property <SongModel> row_song: root.display-songs[index];
+
                             SongListItem {
-                                song: root.display-songs[index];
-                                border-width: (UtilCallbacks.is_index_selected(root.selected-indices, index) || root.active-idx == index || self.has-hover) ? Theme.borderWidth * 2 : 0px;
-                                border-color: (UtilCallbacks.is_index_selected(root.selected-indices, index) || root.active-idx == index) ? Theme.accent : Theme.accent.darker(0.2);
+                                song: row_song;
+                                border-width: (is_selected || root.active-idx == index || self.has-hover) ? Theme.borderWidth * 2 : 0px;
+                                border-color: (is_selected || root.active-idx == index) ? Theme.accent : Theme.accent.darker(0.2);
 
                                 get_selected_songs => {
-                                    return root.selected-songs.length > 0 ? root.selected-songs : [root.display-songs[index]];
+                                    return root.selected-songs.length > 0 ? root.selected-songs : [row_song];
                                 }
 
                                 item_pressed(event) => {

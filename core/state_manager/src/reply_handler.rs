@@ -139,7 +139,7 @@ impl ReplyHandler for StateReplyHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_song(&self, _package_name: &str) -> Result<Option<Song>, ExtensionError> {
         let player = self.state_manager.get_player_handler();
-        let song = player.get_current_song();
+        let song = player.player_data.current_song();
         Ok(song)
     }
 
@@ -169,7 +169,10 @@ impl ReplyHandler for StateReplyHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_queue(&self, _package_name: &str) -> Result<(Vec<Song>, usize), ExtensionError> {
         let player = self.state_manager.get_player_handler();
-        Ok((player.get_queue().to_vec(), player.get_current_idx()))
+        Ok((
+            player.player_data.get_queue().to_vec(),
+            player.player_data.get_current_idx(),
+        ))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

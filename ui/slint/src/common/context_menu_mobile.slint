@@ -11,6 +11,7 @@ import { ScrollActivity } from "scroll_activity_mobile.slint";
 export component ContextMenuMobile inherits Rectangle {
     in-out property <[ContextMenuItem]> actions: [];
     in-out property <[ContextMenuItem]> items: [];
+    in property <bool> lazy: false;
     in-out property <length> requested_x: 0px;
     in-out property <length> requested_y: 0px;
     in property <string> selected_id: "";
@@ -21,6 +22,7 @@ export component ContextMenuMobile inherits Rectangle {
     callback selected(string);
     callback clicked();
     callback on_hide();
+    pure callback get_items() -> [ContextMenuItem];
 
     property <int> active_submenu_index: -1;
     property <bool> active_submenu_is_action: false;
@@ -61,6 +63,9 @@ export component ContextMenuMobile inherits Rectangle {
     }
 
     public function show() {
+        if (root.lazy) {
+            root.items = root.get_items();
+        }
         close_timer.running = false;
         root.active_submenu_index = -1;
         root.active_submenu_is_action = false;

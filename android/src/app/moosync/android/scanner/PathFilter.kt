@@ -34,10 +34,14 @@ class PathFilter(
     }
 
     private fun normalizePath(raw: String): String {
+        val trimmed = raw.trimEnd('/')
+        if (trimmed.startsWith("content://")) {
+            return trimmed
+        }
         return try {
-            File(raw).canonicalPath.trimEnd('/')
+            File(trimmed).canonicalPath.trimEnd('/')
         } catch (_: Exception) {
-            File(raw).absolutePath.trimEnd('/')
+            File(trimmed).absolutePath.trimEnd('/')
         }
     }
 }

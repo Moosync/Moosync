@@ -382,6 +382,7 @@ export component MainWindow inherits Window {
             visible: QueuePageProps.show_queue || player_sheet.is_dragging || player_sheet.y < player_sheet.collapsed_y;
             is_dragging <=> player_sheet.is_dragging;
             sheet_drag <=> player_sheet.sheet_drag;
+            max_sheet_drag: player_sheet.collapsed_y;
         }
 
         BottomBarMobile {

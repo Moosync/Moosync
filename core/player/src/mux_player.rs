@@ -1,8 +1,6 @@
 use std::{
-    sync::{
-        Arc, RwLock,
-        atomic::{AtomicUsize, Ordering},
-    },
+    mem,
+    sync::{Arc, Mutex, RwLock},
     time::Duration,
 };
 
@@ -11,7 +9,10 @@ use extensions_proto::moosync::types::{
     player_event::Event::{self as PlayerEvent, Ended},
 };
 use songs_proto::moosync::types::Song;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::{
+    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    task::AbortHandle,
+};
 use tracing::Instrument;
 use types::subscription::SubscriberList;
 
@@ -21,9 +22,14 @@ use crate::{
     source::{SourceResolver, SourceResolverHolder, ValidSrc, get_valid_src},
 };
 
+struct ActivePlayer {
+    idx: usize,
+    listener_handle: AbortHandle,
+}
+
 pub struct MuxPlayer {
     players: RwLock<Vec<Arc<dyn AudioPlayerContext>>>,
-    active_idx: AtomicUsize,
+    active: Mutex<ActivePlayer>,
     events_tx: RwLock<UnboundedSender<PlayerEvent>>,
     pub on_ended_callback: SubscriberList<()>,
     pub on_player_event: SubscriberList<ProtoPlayerEvent>,
@@ -36,7 +42,7 @@ impl MuxPlayer {
         mut events_rx: UnboundedReceiver<PlayerEvent>,
         on_ended_callback: SubscriberList<()>,
         on_player_event: SubscriberList<ProtoPlayerEvent>,
-    ) {
+    ) -> AbortHandle {
         tokio::spawn(
             async move {
                 while let Some(event) = events_rx.recv().await {
@@ -47,7 +53,8 @@ impl MuxPlayer {
                 }
             }
             .in_current_span(),
-        );
+        )
+        .abort_handle()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -61,7 +68,7 @@ impl MuxPlayer {
         );
         let (events_tx, events_rx) = unbounded_channel();
         let on_player_event = SubscriberList::new();
-        Self::spawn_events_listener(
+        let listener_handle = Self::spawn_events_listener(
             events_rx,
             on_ended_callback.clone(),
             on_player_event.clone(),
@@ -69,7 +76,10 @@ impl MuxPlayer {
 
         Self {
             players: RwLock::new(players),
-            active_idx: AtomicUsize::new(0),
+            active: Mutex::new(ActivePlayer {
+                idx: 0,
+                listener_handle,
+            }),
             events_tx: RwLock::new(events_tx),
             on_ended_callback,
             on_player_event,
@@ -92,9 +102,9 @@ impl MuxPlayer {
     pub fn remove_player(&self, id: &str) {
         let mut players = self.players.write().unwrap();
         players.retain(|existing| existing.get_id() != id);
-        let current_idx = self.active_idx.load(Ordering::SeqCst);
-        if current_idx >= players.len() && !players.is_empty() {
-            self.active_idx.store(0, Ordering::SeqCst);
+        let mut active = self.active.lock().unwrap();
+        if active.idx >= players.len() && !players.is_empty() {
+            active.idx = 0;
         }
     }
 
@@ -111,7 +121,7 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_active_player(&self) -> Option<Arc<dyn AudioPlayerContext>> {
         let players = self.players.read().unwrap();
-        let idx = self.active_idx.load(Ordering::SeqCst);
+        let idx = self.active.lock().unwrap().idx;
         players.get(idx).cloned()
     }
 
@@ -145,20 +155,46 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn create_new_events_tx(&self) -> UnboundedSender<PlayerEvent> {
-        let (events_tx, events_rx) = unbounded_channel();
-        Self::spawn_events_listener(
-            events_rx,
+    async fn switch_to_player<'a>(
+        &self,
+        idx: usize,
+        player: &Arc<dyn AudioPlayerContext>,
+        src: &ValidSrc<'a>,
+    ) -> Result<(), PlayerError> {
+        let (new_events_tx, new_events_rx) = unbounded_channel();
+        player.set_src(src.clone(), new_events_tx.clone()).await?;
+
+        let new_handle = Self::spawn_events_listener(
+            new_events_rx,
             self.on_ended_callback.clone(),
             self.on_player_event.clone(),
         );
-        *self.events_tx.write().unwrap() = events_tx.clone();
-        events_tx
+        *self.events_tx.write().unwrap() = new_events_tx;
+
+        let prev_idx = {
+            let mut active = self.active.lock().unwrap();
+            active.listener_handle.abort();
+            active.listener_handle = new_handle;
+            mem::replace(&mut active.idx, idx)
+        };
+        if prev_idx != idx {
+            let prev_player = {
+                let players = self.players.read().unwrap();
+                players.get(prev_idx).cloned()
+            };
+            if let Some(prev) = prev_player
+                && let Err(e) = prev.stop().await
+            {
+                tracing::error!("Failed to stop previous player {}: {:?}", prev_idx, e);
+            }
+        }
+
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_src<'a>(&self, src: ValidSrc<'a>) -> Result<(), PlayerError> {
-        let current_idx = self.active_idx.load(Ordering::SeqCst);
+        let current_idx = self.active.lock().unwrap().idx;
         let active_player = {
             let players = self.players.read().unwrap();
             players.get(current_idx).cloned()
@@ -186,12 +222,8 @@ impl MuxPlayer {
                 continue;
             }
             if player.can_play(&src).await {
-                let new_events_tx = self.create_new_events_tx();
-                match player.set_src(src.clone(), new_events_tx).await {
-                    Ok(()) => {
-                        self.active_idx.store(idx, Ordering::SeqCst);
-                        return Ok(());
-                    }
+                match self.switch_to_player(idx, &player, &src).await {
+                    Ok(()) => return Ok(()),
                     Err(e) => {
                         tracing::error!("Failed to set src on player {}: {:?}", idx, e);
                     }
@@ -226,12 +258,11 @@ impl MuxPlayer {
     async fn try_player_by_id(&self, target_id: &str, src: &ValidSrc<'_>) -> bool {
         let players = self.players.read().unwrap().clone();
         for (idx, player) in players.into_iter().enumerate() {
-            if player.get_id() == target_id && player.can_play(src).await {
-                let events_tx = self.create_new_events_tx();
-                if player.set_src(src.clone(), events_tx).await.is_ok() {
-                    self.active_idx.store(idx, Ordering::SeqCst);
-                    return true;
-                }
+            if player.get_id() == target_id
+                && player.can_play(src).await
+                && self.switch_to_player(idx, &player, src).await.is_ok()
+            {
+                return true;
             }
         }
         false
@@ -249,12 +280,9 @@ impl MuxPlayer {
             if pid.starts_with("extension:")
                 && exclude_id != Some(pid)
                 && player.can_play(src).await
+                && self.switch_to_player(idx, &player, src).await.is_ok()
             {
-                let events_tx = self.create_new_events_tx();
-                if player.set_src(src.clone(), events_tx).await.is_ok() {
-                    self.active_idx.store(idx, Ordering::SeqCst);
-                    return true;
-                }
+                return true;
             }
         }
         false

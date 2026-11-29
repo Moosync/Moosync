@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -10,7 +11,10 @@ use player_proto::moosync::types::PlayerData;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
 use tracing_test::traced_test;
-use types::plugin::{Plugin, PluginContext};
+use types::{
+    plugin::{Plugin, PluginContext},
+    prelude::SongsExt,
+};
 
 use crate::{
     PlayerHandler, RepeatMode,
@@ -64,7 +68,7 @@ fn player_handler() -> PlayerHandler {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_current_song_when_empty(player_handler: PlayerHandler) {
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
     assert_none!(current);
 }
@@ -77,7 +81,7 @@ async fn test_add_to_queue_sets_initial_current_song(player_handler: PlayerHandl
     let song1 = create_mock_song("1", "Song One");
 
     player_handler.add_to_queue(vec![song1]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
     assert_some_eq_x!(
         current
@@ -98,7 +102,7 @@ async fn test_add_to_queue_preserves_current_song(player_handler: PlayerHandler)
     player_handler.add_to_queue(vec![song1]).await;
 
     player_handler.add_to_queue(vec![song2]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
     assert_some_eq_x!(
         current
@@ -119,7 +123,7 @@ async fn test_play_now_overwrites_current_song(player_handler: PlayerHandler) {
     player_handler.add_to_queue(vec![song1]).await;
 
     player_handler.play_now(vec![song2]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
     assert_some_eq_x!(
         current
@@ -128,7 +132,7 @@ async fn test_play_now_overwrites_current_song(player_handler: PlayerHandler) {
             .and_then(|s| s.id.as_deref()),
         "2"
     );
-    assert_len_eq_x!(&player_handler.get_queue(), 2);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 2);
 }
 
 #[rstest]
@@ -141,10 +145,10 @@ async fn test_play_now_multiple_songs(player_handler: PlayerHandler) {
     let song3 = create_mock_song("3", "Song Three");
 
     player_handler.play_now(vec![song1, song2, song3]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_len_eq_x!(&player_handler.get_queue(), 3);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 3);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
     assert_some_eq_x!(
         current
             .as_ref()
@@ -160,10 +164,10 @@ async fn test_play_now_multiple_songs(player_handler: PlayerHandler) {
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_play_now_empty(player_handler: PlayerHandler) {
     player_handler.play_now(vec![]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
     assert_none!(current);
-    assert_is_empty!(&player_handler.get_queue());
+    assert_is_empty!(&player_handler.player_data.get_queue());
 }
 
 #[rstest]
@@ -175,9 +179,9 @@ async fn test_play_now_empty_with_existing_queue(player_handler: PlayerHandler) 
     player_handler.add_to_queue(vec![song]).await;
 
     player_handler.play_now(vec![]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
     assert_some_eq_x!(
         current
             .as_ref()
@@ -199,8 +203,8 @@ async fn test_add_to_queue_multiple_songs(player_handler: PlayerHandler) {
 
     player_handler.add_to_queue(vec![song2, song3]).await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 3);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 3);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
 }
 
 #[rstest]
@@ -209,10 +213,10 @@ async fn test_add_to_queue_multiple_songs(player_handler: PlayerHandler) {
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_add_to_queue_empty(player_handler: PlayerHandler) {
     player_handler.add_to_queue(vec![]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
     assert_none!(current);
-    assert_is_empty!(&player_handler.get_queue());
+    assert_is_empty!(&player_handler.player_data.get_queue());
 }
 
 #[rstest]
@@ -224,9 +228,9 @@ async fn test_add_to_queue_empty_with_existing_queue(player_handler: PlayerHandl
     player_handler.add_to_queue(vec![song]).await;
 
     player_handler.add_to_queue(vec![]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
     assert_some_eq_x!(
         current
             .as_ref()
@@ -248,7 +252,7 @@ async fn test_player_next_advances_index(player_handler: PlayerHandler) {
 
     player_handler.next().await;
 
-    assert_eq!(player_handler.get_current_idx(), 1);
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
 }
 
 #[rstest]
@@ -259,11 +263,11 @@ async fn test_player_next_wraps_around(player_handler: PlayerHandler) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
-    player_handler.player_data.write().unwrap().current_idx = 1;
+    player_handler.player_data.set_index(1);
 
     player_handler.next().await;
 
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
 }
 
 #[rstest]
@@ -274,11 +278,11 @@ async fn test_player_prev_decrements_index(player_handler: PlayerHandler) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
-    player_handler.player_data.write().unwrap().current_idx = 1;
+    player_handler.player_data.set_index(1);
 
     player_handler.prev().await;
 
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
 }
 
 #[rstest]
@@ -291,7 +295,7 @@ async fn test_player_prev_at_start_stays_zero(player_handler: PlayerHandler) {
 
     player_handler.prev().await;
 
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
 }
 
 #[rstest]
@@ -302,12 +306,17 @@ async fn test_player_repeat_once_resets_on_ended(player_handler: PlayerHandler) 
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
-    player_handler.repeat(RepeatMode::RepeatOnce);
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatOnce);
 
     player_handler.on_song_ended().await;
 
-    assert_eq!(player_handler.get_current_idx(), 0);
-    assert_eq!(player_handler.get_repeat_mode(), RepeatMode::RepeatNone);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
+    assert_eq!(
+        player_handler.player_data.get_repeat_mode(),
+        RepeatMode::RepeatNone
+    );
 }
 
 #[rstest]
@@ -318,12 +327,17 @@ async fn test_player_repeat_infinite_stays_on_ended(player_handler: PlayerHandle
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
-    player_handler.repeat(RepeatMode::RepeatInfinite);
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatInfinite);
 
     player_handler.on_song_ended().await;
 
-    assert_eq!(player_handler.get_current_idx(), 0);
-    assert_eq!(player_handler.get_repeat_mode(), RepeatMode::RepeatInfinite);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
+    assert_eq!(
+        player_handler.player_data.get_repeat_mode(),
+        RepeatMode::RepeatInfinite
+    );
 }
 
 #[rstest]
@@ -333,12 +347,17 @@ async fn test_player_repeat_infinite_stays_on_ended(player_handler: PlayerHandle
 async fn test_player_repeat_event_fires(player_handler: PlayerHandler) {
     let repeat_changed_fired = Arc::new(Mutex::new(Option::<RepeatMode>::None));
     let rc_clone = repeat_changed_fired.clone();
-    player_handler.on_repeat_changed.listen(move |mode| {
-        let mut fired = rc_clone.lock().unwrap();
-        *fired = Some(mode);
-    });
+    player_handler
+        .player_data
+        .on_repeat_changed
+        .listen(move |mode| {
+            let mut fired = rc_clone.lock().unwrap();
+            *fired = Some(mode);
+        });
 
-    player_handler.repeat(RepeatMode::RepeatOnce);
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatOnce);
 
     assert_some_eq_x!(
         &*repeat_changed_fired.lock().unwrap(),
@@ -359,8 +378,9 @@ async fn test_player_shuffle_preserves_current_song(player_handler: PlayerHandle
             )])
             .await;
     }
-    player_handler.player_data.write().unwrap().current_idx = 3;
+    player_handler.player_data.set_index(3);
     let current_id = player_handler
+        .player_data
         .current_song()
         .unwrap()
         .song
@@ -369,11 +389,12 @@ async fn test_player_shuffle_preserves_current_song(player_handler: PlayerHandle
         .id
         .clone();
 
-    player_handler.shuffle();
+    player_handler.player_data.shuffle();
 
-    assert_eq!(player_handler.get_current_idx(), 3);
+    assert_eq!(player_handler.player_data.get_current_idx(), 3);
     assert_eq!(
         player_handler
+            .player_data
             .current_song()
             .unwrap()
             .song
@@ -398,11 +419,11 @@ async fn test_player_move_queue_item(player_handler: PlayerHandler) {
             .await;
     }
 
-    player_handler.move_queue_item(0, 3);
+    player_handler.player_data.reorder(0, 3);
 
-    assert_len_eq_x!(&player_handler.get_queue(), 4);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 4);
     assert_some_eq_x!(
-        player_handler.get_queue()[3]
+        player_handler.player_data.get_queue()[3]
             .song
             .as_ref()
             .and_then(|s| s.id.as_deref()),
@@ -421,9 +442,9 @@ async fn test_player_remove_from_queue(player_handler: PlayerHandler) {
 
     player_handler.remove_from_queue(0).await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
     assert_some_eq_x!(
-        player_handler.get_queue()[0]
+        player_handler.player_data.get_queue()[0]
             .song
             .as_ref()
             .and_then(|s| s.id.as_deref()),
@@ -431,6 +452,7 @@ async fn test_player_remove_from_queue(player_handler: PlayerHandler) {
     );
     assert_some_eq_x!(
         player_handler
+            .player_data
             .current_song()
             .as_ref()
             .and_then(|s| s.song.as_ref())
@@ -452,10 +474,11 @@ async fn test_player_remove_currently_playing_song_updates_playback(player_handl
 
     player_handler.remove_from_queue(1).await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 2);
-    assert_eq!(player_handler.get_current_idx(), 1);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 2);
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
     assert_some_eq_x!(
         player_handler
+            .player_data
             .current_song()
             .as_ref()
             .and_then(|s| s.song.as_ref())
@@ -480,10 +503,11 @@ async fn test_player_remove_currently_playing_last_song(player_handler: PlayerHa
 
     player_handler.remove_from_queue(1).await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
     assert_some_eq_x!(
         player_handler
+            .player_data
             .current_song()
             .as_ref()
             .and_then(|s| s.song.as_ref())
@@ -507,8 +531,8 @@ async fn test_player_remove_only_song(player_handler: PlayerHandler) {
 
     player_handler.remove_from_queue(0).await;
 
-    assert_is_empty!(&player_handler.get_queue());
-    assert_none!(player_handler.current_song());
+    assert_is_empty!(&player_handler.player_data.get_queue());
+    assert_none!(player_handler.player_data.current_song());
     assert_eq!(
         player_handler.get_player_state(),
         PlayerState::Stopped as i32
@@ -528,10 +552,11 @@ async fn test_player_remove_non_current_song(player_handler: PlayerHandler) {
 
     player_handler.remove_from_queue(0).await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 2);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 2);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
     assert_some_eq_x!(
         player_handler
+            .player_data
             .current_song()
             .as_ref()
             .and_then(|s| s.song.as_ref())
@@ -556,15 +581,19 @@ async fn test_player_song_failure_updates_current_song(player_handler: PlayerHan
 
     let received_song = Arc::new(Mutex::new(None));
     let received_song_clone = received_song.clone();
-    player_handler.on_song_changed.listen(move |song| {
-        *received_song_clone.lock().unwrap() = song.clone();
-    });
+    player_handler
+        .player_data
+        .on_song_changed
+        .listen(move |song| {
+            *received_song_clone.lock().unwrap() = song.clone();
+        });
 
     player_handler.play_index(1).await;
 
-    assert_eq!(player_handler.get_current_idx(), 1);
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
     assert_some_eq_x!(
         player_handler
+            .player_data
             .current_song()
             .as_ref()
             .and_then(|s| s.song.as_ref())
@@ -597,7 +626,7 @@ async fn test_player_clear_queue(player_handler: PlayerHandler) {
 
     player_handler.clear_queue().await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
 }
 
 #[rstest]
@@ -607,10 +636,10 @@ async fn test_player_clear_queue(player_handler: PlayerHandler) {
 async fn test_player_empty_queue_navigation(player_handler: PlayerHandler) {
     player_handler.next().await;
     player_handler.prev().await;
-    player_handler.shuffle();
+    player_handler.player_data.shuffle();
 
-    assert_none!(player_handler.current_song());
-    assert_is_empty!(&player_handler.get_queue());
+    assert_none!(player_handler.player_data.current_song());
+    assert_is_empty!(&player_handler.player_data.get_queue());
 }
 
 #[rstest]
@@ -623,10 +652,10 @@ async fn test_player_single_song_queue_navigation(player_handler: PlayerHandler)
 
     player_handler.next().await;
     player_handler.prev().await;
-    player_handler.shuffle();
+    player_handler.player_data.shuffle();
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
 }
 
 #[rstest]
@@ -637,10 +666,10 @@ async fn test_play_next_empty_queue(player_handler: PlayerHandler) {
     let song = create_mock_song("1", "Song One");
 
     player_handler.play_next(vec![song]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
     assert_some_eq_x!(
         current
             .as_ref()
@@ -662,16 +691,16 @@ async fn test_play_next_with_existing_queue(player_handler: PlayerHandler) {
 
     player_handler.play_next(vec![song_next]).await;
 
-    assert_len_eq_x!(&player_handler.get_queue(), 3);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 3);
     assert_some_eq_x!(
-        player_handler.get_queue()[1]
+        player_handler.player_data.get_queue()[1]
             .song
             .as_ref()
             .and_then(|s| s.id.as_deref()),
         "next"
     );
     assert_some_eq_x!(
-        player_handler.get_queue()[2]
+        player_handler.player_data.get_queue()[2]
             .song
             .as_ref()
             .and_then(|s| s.id.as_deref()),
@@ -691,10 +720,10 @@ async fn test_clear_and_play(player_handler: PlayerHandler) {
     let new_song = create_mock_song("new1", "New 1");
 
     player_handler.clear_and_play(vec![new_song]).await;
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_len_eq_x!(&player_handler.get_queue(), 1);
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 1);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
     assert_some_eq_x!(
         current
             .as_ref()
@@ -750,11 +779,14 @@ async fn test_restore_player_data_sets_current_song() {
         Box::new(MockPersistContext { data: player_data }),
     );
 
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_eq!(player_handler.get_current_idx(), 1);
-    assert_len_eq_x!(&player_handler.get_queue(), 2);
-    assert_eq!(player_handler.get_repeat_mode(), RepeatMode::RepeatInfinite);
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
+    assert_len_eq_x!(&player_handler.player_data.get_queue(), 2);
+    assert_eq!(
+        player_handler.player_data.get_repeat_mode(),
+        RepeatMode::RepeatInfinite
+    );
     assert_some_eq_x!(
         current
             .as_ref()
@@ -809,9 +841,9 @@ async fn test_restore_player_data_out_of_bounds_idx_resets_to_zero() {
         Box::new(MockPersistContext { data: player_data }),
     );
 
-    let current = player_handler.current_song();
+    let current = player_handler.player_data.current_song();
 
-    assert_eq!(player_handler.get_current_idx(), 0);
+    assert_eq!(player_handler.player_data.get_current_idx(), 0);
     assert_some_eq_x!(
         current
             .as_ref()
@@ -835,7 +867,9 @@ async fn test_repeat_persists_player_data() {
         }),
     );
 
-    player_handler.repeat(RepeatMode::RepeatOnce);
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatOnce);
 
     let guard = persisted.lock().unwrap();
     assert!(guard.is_some());
@@ -873,7 +907,7 @@ async fn test_player_handler_new_dummy_and_methods() {
     let pos = handler.get_current_pos();
     assert!(pos.is_ok());
 
-    let curr = handler.get_current_song();
+    let curr = handler.player_data.current_song();
     assert_none!(curr);
 
     let pause_res = handler.pause().await;
@@ -939,13 +973,15 @@ async fn test_player_handler_failing_persist() {
         Box::new(FailingPersistContext),
     );
 
-    assert_eq!(handler.get_current_idx(), 0);
-    assert_is_empty!(&handler.get_queue());
+    assert_eq!(handler.player_data.get_current_idx(), 0);
+    assert_is_empty!(&handler.player_data.get_queue());
 
-    handler.repeat(RepeatMode::RepeatInfinite);
+    handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatInfinite);
     let songs = vec![create_mock_song("s1", "Song 1")];
     handler.add_to_queue(songs).await;
-    assert_len_eq_x!(&handler.get_queue(), 1);
+    assert_len_eq_x!(&handler.player_data.get_queue(), 1);
 }
 
 struct FailingSeekAndVolumePlayer;
@@ -1024,7 +1060,7 @@ async fn test_player_handler_plugin_init() {
     };
     let ph = <PlayerHandler as Plugin>::init(&ctx);
     assert_eq!(ph.get_volume(), 100);
-    assert_eq!(ph.get_current_idx(), 0);
+    assert_eq!(ph.player_data.get_current_idx(), 0);
     tokio::time::sleep(Duration::from_millis(50)).await;
 }
 
@@ -1040,7 +1076,7 @@ async fn test_player_handler_timer_lifecycle() {
     };
     let ph = <PlayerHandler as Plugin>::init(&ctx);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    ph.on_player_event.listen(move |event| {
+    ph.player_data.on_player_event.listen(move |event| {
         let _ = tx.send(event);
     });
 
@@ -1082,9 +1118,11 @@ async fn test_update_song_in_queue(player_handler: PlayerHandler) {
         inner.song_cover_path_high = Some("/cover/high.webp".to_string());
     }
 
-    player_handler.update_song_in_queue(&updated_song1);
+    player_handler
+        .player_data
+        .update_song_in_queue(&updated_song1);
 
-    let current = player_handler.current_song().unwrap();
+    let current = player_handler.player_data.current_song().unwrap();
     assert_eq!(
         current.song.as_ref().and_then(|s| s.title.as_deref()),
         Some("Song One Updated")
@@ -1105,12 +1143,15 @@ async fn test_update_song_in_queue(player_handler: PlayerHandler) {
 async fn test_on_volume_changed_and_on_seeked_emitted(player_handler: PlayerHandler) {
     let volumes = Arc::new(Mutex::new(Vec::new()));
     let volumes_clone = volumes.clone();
-    player_handler.on_volume_changed.listen(move |vol| {
-        volumes_clone.lock().unwrap().push(vol);
-    });
+    player_handler
+        .player_data
+        .on_volume_changed
+        .listen(move |vol| {
+            volumes_clone.lock().unwrap().push(vol);
+        });
     let seeks = Arc::new(Mutex::new(Vec::new()));
     let seeks_clone = seeks.clone();
-    player_handler.on_seeked.listen(move |pos| {
+    player_handler.player_data.on_seeked.listen(move |pos| {
         seeks_clone.lock().unwrap().push(pos);
     });
     let song = create_mock_song("1", "Song One");
@@ -1153,9 +1194,11 @@ async fn test_update_song_in_queue_preserves_metadata(player_handler: PlayerHand
         ..Default::default()
     };
 
-    player_handler.update_song_in_queue(&partial_update);
+    player_handler
+        .player_data
+        .update_song_in_queue(&partial_update);
 
-    let current = player_handler.current_song().unwrap();
+    let current = player_handler.player_data.current_song().unwrap();
     let inner = current.song.as_ref().unwrap();
     assert_eq!(inner.title.as_deref(), Some("Original Title"));
     assert_eq!(inner.url.as_deref(), Some("https://example.com/song"));
@@ -1176,10 +1219,10 @@ async fn test_update_song_in_queue_preserves_metadata(player_handler: PlayerHand
 async fn test_persist_is_playing(player_handler: PlayerHandler) {
     let song = create_mock_song("play_state_1", "Play State Song");
     player_handler.play_now(vec![song]).await;
-    assert!(player_handler.player_data.read().unwrap().is_playing);
+    assert!(player_handler.player_data.is_playing());
 
     let _ = player_handler.pause().await;
-    assert!(!player_handler.player_data.read().unwrap().is_playing);
+    assert!(!player_handler.player_data.is_playing());
 }
 
 #[rstest]
@@ -1215,4 +1258,120 @@ async fn test_load_initial_song_remains_paused_when_not_resuming(
         player_handler.get_player_state(),
         PlayerState::Paused as i32
     );
+}
+
+struct MockAutoplayResolver {
+    songs: Vec<Song>,
+}
+
+#[async_trait::async_trait]
+impl crate::AutoplayResolver for MockAutoplayResolver {
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fetch_recommendations(&self, _related_songs: Vec<Song>) -> Vec<Song> {
+        self.songs.clone()
+    }
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_fetch_on_play(player_handler: PlayerHandler) {
+    let rec1 = create_mock_song("rec1", "Recommended 1");
+    let rec2 = create_mock_song("rec2", "Recommended 2");
+    player_handler
+        .autoplay
+        .set_resolver(Arc::new(MockAutoplayResolver {
+            songs: vec![rec1, rec2],
+        }));
+
+    let song1 = create_mock_song("s1", "Song 1");
+    player_handler.play_now(vec![song1]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    assert_eq!(player_handler.autoplay.get_queue().len(), 2);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_next_weight_100_promotes_to_queue(player_handler: PlayerHandler) {
+    let rec1 = create_mock_song("rec1", "Recommended 1");
+    player_handler
+        .autoplay
+        .set_resolver(Arc::new(MockAutoplayResolver { songs: vec![rec1] }));
+    player_handler.autoplay.set_weight(100);
+
+    let s1 = create_mock_song("s1", "Song 1");
+    let s2 = create_mock_song("s2", "Song 2");
+    player_handler.play_now(vec![s1, s2]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    player_handler.next().await;
+
+    assert_eq!(
+        player_handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("rec1")
+    );
+    assert_eq!(player_handler.player_data.get_queue().len(), 3);
+    assert!(player_handler.autoplay.get_queue().is_empty());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_play_index_remove_disable_and_clear_preserves(
+    player_handler: PlayerHandler,
+) {
+    let rec1 = create_mock_song("rec1", "Rec 1");
+    let rec2 = create_mock_song("rec2", "Rec 2");
+    let rec3 = create_mock_song("rec3", "Rec 3");
+    player_handler
+        .autoplay
+        .set_resolver(Arc::new(MockAutoplayResolver {
+            songs: vec![rec1, rec2, rec3],
+        }));
+
+    let s1 = create_mock_song("s1", "Song 1");
+    let s2 = create_mock_song("s2", "Song 2");
+    player_handler.play_now(vec![s1, s2]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    player_handler.autoplay.take_at(1, HashSet::new());
+    assert_eq!(player_handler.autoplay.get_queue().len(), 2);
+
+    player_handler.clear_queue().await;
+    assert_eq!(player_handler.player_data.get_queue().len(), 1);
+    assert_eq!(player_handler.autoplay.get_queue().len(), 2);
+
+    let expected_id = player_handler.autoplay.get_queue()[1]
+        .get_id()
+        .unwrap()
+        .into_owned();
+    player_handler.play_autoplay_index(1).await;
+    assert_eq!(
+        player_handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some(expected_id.as_str())
+    );
+    assert_eq!(player_handler.autoplay.get_queue().len(), 1);
+
+    player_handler.move_autoplay_to_queue(0, 0);
+    assert_eq!(player_handler.player_data.get_queue().len(), 3);
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
+    assert!(player_handler.autoplay.get_queue().is_empty());
+
+    player_handler.autoplay.set_enabled(false);
+    assert!(player_handler.autoplay.get_queue().is_empty());
 }

@@ -17,6 +17,8 @@ config_setting(
 rust_library(
     name = "player",
     srcs = [
+        "src/autoplay.rs",
+        "src/autoplay_test.rs",
         "src/cache/cache_test.rs",
         "src/cache/downloader.rs",
         "src/cache/mod.rs",
@@ -35,6 +37,8 @@ rust_library(
         "src/mux_player_test.rs",
         "src/player_data_ext.rs",
         "src/player_data_ext_test.rs",
+        "src/player_data_state.rs",
+        "src/player_data_state_test.rs",
         "src/rodio/decoder.rs",
         "src/rodio/decoder_test.rs",
         "src/rodio/mod.rs",

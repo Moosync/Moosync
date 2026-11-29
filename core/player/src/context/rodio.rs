@@ -82,6 +82,8 @@ impl<S: Source> Source for OnEnded<S> {
 pub struct RodioPlayerContext {
     sink: Mutex<Option<MixerDeviceSink>>,
     player: Arc<Mutex<Option<Player>>>,
+    #[cfg(target_os = "android")]
+    android_context: Option<types::android::AndroidJNIContext>,
     audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
 }
 
@@ -96,6 +98,19 @@ impl RodioPlayerContext {
         Self {
             sink: Mutex::new(None),
             player: Arc::new(Mutex::new(None)),
+            #[cfg(target_os = "android")]
+            android_context: None,
+            audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_with_android(android_context: types::android::AndroidJNIContext) -> Self {
+        Self {
+            sink: Mutex::new(None),
+            player: Arc::new(Mutex::new(None)),
+            android_context: Some(android_context),
             audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
         }
     }
@@ -189,6 +204,8 @@ impl AudioPlayerContext for RodioPlayerContext {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn can_play(&self, src: &ValidSrc<'_>) -> bool {
         match src {
+            #[cfg(target_os = "android")]
+            ValidSrc::Path(path) if path.to_string_lossy().starts_with("content://") => true,
             ValidSrc::Path(path) => path.exists(),
             ValidSrc::Url { url, .. } => url.starts_with("http://") || url.starts_with("https://"),
         }
@@ -229,16 +246,63 @@ impl AudioPlayerContext for RodioPlayerContext {
 
         let src_url = src.inner().into_owned();
         let decryption_key = src.decryption_key().map(|k| k.into_owned());
-        let decoder = tokio::task::spawn_blocking(move || {
-            FFMPEGDecoder::open(
-                &src_url,
-                decryption_key.as_deref(),
-                output_sample_rate,
-                Some(audio_cache.as_ref()),
-            )
-        })
-        .await
-        .map_err(|err| PlayerError::DecoderError(err.to_string()))??;
+        let decoder = {
+            #[cfg(target_os = "android")]
+            {
+                if src_url.starts_with("content://") {
+                    let Some(ref android_context) = self.android_context else {
+                        return Err(PlayerError::Custom(
+                            "Android JNI context unavailable for content URI".to_string(),
+                        ));
+                    };
+                    let activity = android_context.activity.clone();
+                    let uri = src_url.clone();
+                    let android_ctx = android_context.clone();
+                    let fd: i32 = android_ctx
+                        .call_static(
+                            "app.moosync.android.scanner.MediaScanner",
+                            "openContentFd",
+                            (&activity, uri.as_str()),
+                        )
+                        .map_err(|e| {
+                            PlayerError::Custom(format!("Failed to open content URI {uri}: {e:?}"))
+                        })?;
+                    if fd < 0 {
+                        return Err(PlayerError::Custom(format!(
+                            "Failed to open content URI {uri}"
+                        )));
+                    }
+                    // SAFETY: MediaScanner.openContentFd detaches and transfers
+                    // ownership of a valid FD.
+                    let owned_fd = unsafe { std::os::fd::FromRawFd::from_raw_fd(fd) };
+                    FFMPEGDecoder::open_fd(owned_fd, output_sample_rate)?
+                } else {
+                    tokio::task::spawn_blocking(move || {
+                        FFMPEGDecoder::open(
+                            &src_url,
+                            decryption_key.as_deref(),
+                            output_sample_rate,
+                            Some(audio_cache.as_ref()),
+                        )
+                    })
+                    .await
+                    .map_err(|err| PlayerError::DecoderError(err.to_string()))??
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                tokio::task::spawn_blocking(move || {
+                    FFMPEGDecoder::open(
+                        &src_url,
+                        decryption_key.as_deref(),
+                        output_sample_rate,
+                        Some(audio_cache.as_ref()),
+                    )
+                })
+                .await
+                .map_err(|err| PlayerError::DecoderError(err.to_string()))??
+            }
+        };
         let player = rodio::Player::connect_new(sink.mixer());
         let source = OnEnded::new(
             decoder,

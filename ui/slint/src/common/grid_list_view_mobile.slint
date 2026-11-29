@@ -77,7 +77,10 @@ export component GridListViewMobile inherits Rectangle {
                         }
 
                         if root.enable-context-menu: context_menu := ContextMenuMobile {
-                            items: root.get-context-menu-items(col.item-idx);
+                            lazy: true;
+                            get_items => {
+                                root.get-context-menu-items(col.item-idx)
+                            }
                             clicked => {
                                 root.item-clicked(col.item-idx);
                             }

@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use preferences::keys::PreferenceItemExt;
 use preferences_proto::moosync::types::{
     PreferenceItem as ProtoPreferenceItem, PreferenceOption as ProtoPreferenceOption,
     PreferenceType as ProtoPreferenceType, PreferenceValue, StatusDot as ProtoStatusDot,
@@ -16,7 +17,11 @@ use crate::{
 pub fn clone_lazy_preferences(
     preferences: &[&LazyLock<ProtoPreferenceItem>],
 ) -> Vec<ProtoPreferenceItem> {
-    preferences.iter().map(|p| (**p).clone()).collect()
+    preferences
+        .iter()
+        .filter(|p| p.is_supported_on_current_platform())
+        .map(|p| (**p).clone())
+        .collect()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -36,8 +41,11 @@ pub async fn update_preferences_in_ui<F>(
     F: FnOnce(&MainWindow, Vec<ProtoPreferenceItem>) + Send + 'static,
 {
     let config = state_manager.get_preference_config();
-    let items: Vec<ProtoPreferenceItem> =
-        preferences.iter().map(|pref| config.load(pref)).collect();
+    let items: Vec<ProtoPreferenceItem> = preferences
+        .iter()
+        .filter(|pref| pref.is_supported_on_current_platform())
+        .map(|pref| config.load(pref))
+        .collect();
 
     #[cfg(test)]
     if let Some(main_window) = main_window_weak.upgrade() {

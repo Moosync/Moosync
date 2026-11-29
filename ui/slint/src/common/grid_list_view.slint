@@ -70,7 +70,10 @@ export component GridListView inherits Rectangle {
 
                         context_menu := ContextMenu {
                             mouse-cursor: pointer;
-                            items: root.enable-context-menu ? root.get-context-menu-items(col.item-idx) : [];
+                            lazy: root.enable-context-menu;
+                            get_items => {
+                                root.enable-context-menu ? root.get-context-menu-items(col.item-idx) : []
+                            }
                             clicked => {
                                 root.item-clicked(col.item-idx);
                             }

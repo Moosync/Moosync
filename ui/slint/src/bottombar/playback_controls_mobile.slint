@@ -2,6 +2,7 @@ import { Theme } from "../constants_mobile.slint";
 import { BottomBarCallbacks } from "../callbacks.slint";
 import { PlayerProps } from "playback_props.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
+import { Spinner } from "../common/spinner.slint";
 
 export component PlaybackControlsMobile inherits HorizontalLayout {
     alignment: space-around;
@@ -31,8 +32,20 @@ export component PlaybackControlsMobile inherits HorizontalLayout {
         }
     }
 
-    // Play/Pause FAB Button
-    Rectangle {
+    // Play/Pause FAB Button or Loading Spinner
+    if PlayerProps.loading: Rectangle {
+        width: Theme.mobileFabSize;
+        height: Theme.mobileFabSize;
+
+        Spinner {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.spacingXxl;
+            height: Theme.spacingXxl;
+        }
+    }
+
+    if !PlayerProps.loading: Rectangle {
         width: Theme.mobileFabSize;
         height: Theme.mobileFabSize;
         border-radius: Theme.mobileFabRadius;

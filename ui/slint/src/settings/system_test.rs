@@ -32,7 +32,7 @@ async fn test_system_page_handler_initialize(
 
     handler.initialize();
 
-    assert_eq!(SystemPageHandler::get_preferences().len(), 7);
+    assert_eq!(SystemPageHandler::get_preferences().len(), 9);
 }
 
 #[rstest]
@@ -50,7 +50,7 @@ async fn test_system_page_handler_on_show(
 
     handler.on_show();
 
-    assert_eq!(SystemPageHandler::get_preferences().len(), 7);
+    assert_eq!(SystemPageHandler::get_preferences().len(), 9);
 }
 
 #[rstest]
@@ -93,7 +93,7 @@ async fn test_system_page_handler_refresh_preferences(
     SystemPageHandler::refresh_preferences(main_window.as_weak(), state_manager.clone()).await;
 
     let items = main_window.global::<AppPreferences>().get_system_items();
-    assert_eq!(items.row_count(), 7);
+    assert_eq!(items.row_count(), 9);
 }
 
 #[rstest]

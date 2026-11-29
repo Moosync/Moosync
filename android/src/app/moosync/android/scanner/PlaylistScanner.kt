@@ -72,6 +72,10 @@ object PlaylistScanner {
             }
         }
 
+        if (songPaths.isEmpty()) {
+            return null
+        }
+
         val canonicalPlaylistPath = try {
             file.canonicalPath
         } catch (_: Exception) {

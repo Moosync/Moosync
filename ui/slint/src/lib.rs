@@ -554,12 +554,12 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
             tokio::spawn(
                 async move {
                     let player_handler = sm.get_player_handler();
-                    let next_mode = match player_handler.get_repeat_mode() {
+                    let next_mode = match player_handler.player_data.get_repeat_mode() {
                         RepeatMode::RepeatNone => RepeatMode::RepeatOnce,
                         RepeatMode::RepeatOnce => RepeatMode::RepeatInfinite,
                         RepeatMode::RepeatInfinite => RepeatMode::RepeatNone,
                     };
-                    player_handler.repeat(next_mode);
+                    player_handler.player_data.set_repeat_mode(next_mode);
                 }
                 .instrument(tracing::debug_span!("slint_cb_on_toggle_repeat")),
             );
@@ -660,7 +660,10 @@ fn apply_current_song(
     song: Option<Song>,
 ) {
     let active_idx = if song.is_some() {
-        state_manager.get_player_handler().get_current_idx() as i32
+        state_manager
+            .get_player_handler()
+            .player_data
+            .get_current_idx() as i32
     } else {
         -1
     };
@@ -702,13 +705,13 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
         async move {
             let player_handler = state_manager.get_player_handler();
 
-            let repeat_mode = player_handler.get_repeat_mode();
-            let current_song = player_handler.get_current_song();
+            let repeat_mode = player_handler.player_data.get_repeat_mode();
+            let current_song = player_handler.player_data.current_song();
             let player_state = player_handler.get_player_state();
             let is_playing =
                 player_state == extensions_proto::moosync::types::PlayerState::Playing as i32;
             let current_pos = player_handler.get_current_pos().unwrap_or_default();
-            let queue = player_handler.get_queue();
+            let queue = player_handler.player_data.get_queue();
 
             let mw_weak_init = main_window_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
@@ -734,26 +737,35 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
 
             let mw_weak_song = main_window_weak.clone();
             let sm_song = state_manager.clone();
-            player_handler.on_song_changed.listen(move |song| {
-                apply_current_song(mw_weak_song.clone(), sm_song.clone(), song);
-            });
+            player_handler
+                .player_data
+                .on_song_changed
+                .listen(move |song| {
+                    apply_current_song(mw_weak_song.clone(), sm_song.clone(), song);
+                });
 
             let mw_weak_repeat = main_window_weak.clone();
-            player_handler.on_repeat_changed.listen(move |mode| {
-                let mw_weak = mw_weak_repeat.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(main_window) = mw_weak.upgrade() {
-                        main_window
-                            .global::<PlayerProps>()
-                            .set_repeat_mode(mode as i32);
-                    }
+            player_handler
+                .player_data
+                .on_repeat_changed
+                .listen(move |mode| {
+                    let mw_weak = mw_weak_repeat.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(main_window) = mw_weak.upgrade() {
+                            main_window
+                                .global::<PlayerProps>()
+                                .set_repeat_mode(mode as i32);
+                        }
+                    });
                 });
-            });
 
             let mw_weak_event = main_window_weak.clone();
-            player_handler.on_player_event.listen(move |event| {
-                apply_player_event(mw_weak_event.clone(), event);
-            });
+            player_handler
+                .player_data
+                .on_player_event
+                .listen(move |event| {
+                    apply_player_event(mw_weak_event.clone(), event);
+                });
         }
         .in_current_span(),
     );
@@ -811,7 +823,7 @@ fn setup_player_bottom_bar_callbacks(main_window: &MainWindow, state_manager: &S
             tokio::spawn(
                 async move {
                     let player_handler = sm.get_player_handler();
-                    player_handler.shuffle();
+                    player_handler.player_data.shuffle();
                 }
                 .instrument(tracing::debug_span!("slint_cb_on_shuffle")),
             );
@@ -892,6 +904,7 @@ fn setup_entity_update_listeners(main_window: &MainWindow, state_manager: &State
     database.on_song_updated.listen(move |updated_song| {
         sm_song
             .get_player_handler()
+            .player_data
             .update_song_in_queue(&updated_song);
         let mw_weak = mw_song.clone();
         let sm_ui = sm_song.clone();

@@ -7,6 +7,7 @@ export component GridPageLayout inherits Rectangle {
     in property <int> total_items: 0;
     in property <bool> enable_context_menu: false;
     in property <bool> is_loading: false;
+    in property <string> empty_text: "";
 
     pure callback item_title(int) -> string;
     pure callback item_cover(int) -> image;
@@ -33,7 +34,19 @@ export component GridPageLayout inherits Rectangle {
             }
         }
 
-        GridListView {
+        if (!root.is_loading && root.total_items == 0 && root.empty_text != ""): Rectangle {
+            height: root.height - header_row.height - (Theme.spacingXxl + Theme.paddingLg);
+
+            Text {
+                text: root.empty_text;
+                color: Theme.textSecondary;
+                font-size: Theme.body;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if (root.is_loading || root.total_items > 0 || root.empty_text == ""): GridListView {
             height: root.height - header_row.height - (Theme.spacingXxl + Theme.paddingLg);
             item-width: Theme.cardWidth;
             total-items: root.total_items;

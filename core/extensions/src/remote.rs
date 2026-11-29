@@ -18,7 +18,7 @@ use crate::{
 };
 
 pub const DEFAULT_EXTENSION_REGISTRY: &str =
-    "https://raw.githubusercontent.com/Moosync/moosync-exts/refs/heads/v2/manifest.pb";
+    "https://github.com/Moosync/moosync-exts/releases/latest/download/manifest.pb";
 
 pub struct RemoteExtensions {
     tmp_dir: PathBuf,

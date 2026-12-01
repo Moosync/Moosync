@@ -149,9 +149,6 @@ impl CoverArtHook {
         let cover_extensions = ext_handler
             .get_extensions_with_scope(ExtensionProviderScope::CoverArt)
             .await;
-        if cover_extensions.is_empty() {
-            return None;
-        }
 
         let cache_dir = state_manager.get_cache_dir().join("image_cache");
         let mut stream = cover_extensions.with(|ext| {
@@ -251,9 +248,11 @@ impl CoverArtHook {
         let cover_extensions = ext_handler
             .get_extensions_with_scope(ExtensionProviderScope::CoverArt)
             .await;
-        if cover_extensions.is_empty() {
+        let mut check_stream = cover_extensions.with(|_| async {}.in_current_span());
+        if check_stream.next().await.is_none() {
             return;
         }
+        drop(check_stream);
 
         let db = state_manager.get_database();
 

@@ -3,7 +3,7 @@
     "protoc-gen-prost 0.5.0",
     "slint-lsp 1.19.0"
   ],
-  "checksum": "4d7d772dc37f8222d284fdecdb302853324dcf2a50c431649a6d255f65149d99",
+  "checksum": "516c34f77bb17a39b69bdbcac5acf13eb1eb9ea915f473eb8bf553f1baef504d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -10892,6 +10892,44 @@
       ],
       "version": "0.24.1"
     },
+    "dasp_frame 0.11.0": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
+        "deps": [
+          {
+            "id": "dasp_sample 0.11.0",
+            "target": "dasp_sample"
+          }
+        ],
+        "edition": "2018"
+      },
+      "library_target_name": "dasp_frame",
+      "license": "MIT OR Apache-2.0",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "dasp_frame",
+      "package_url": "https://github.com/rustaudio/dasp.git",
+      "repository": {
+        "Http": {
+          "sha256": "b2a3937f5fe2135702897535c8d4a5553f8b116f76c1529088797f2eee7c5cd6",
+          "url": "https://static.crates.io/crates/dasp_frame/0.11.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "dasp_frame",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.11.0"
+    },
     "dasp_sample 0.11.0": {
       "common_attrs": {
         "crate_features": [
@@ -12941,6 +12979,62 @@
         }
       ],
       "version": "0.5.0"
+    },
+    "ebur128 0.1.11": {
+      "build_script_attrs": {},
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "bitflags 1.3.2",
+            "target": "bitflags"
+          },
+          {
+            "id": "dasp_frame 0.11.0",
+            "target": "dasp_frame"
+          },
+          {
+            "id": "dasp_sample 0.11.0",
+            "target": "dasp_sample"
+          },
+          {
+            "id": "smallvec 1.16.4",
+            "target": "smallvec"
+          }
+        ],
+        "edition": "2018",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "ebur128",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "ebur128",
+      "package_url": "https://github.com/sdroege/ebur128",
+      "repository": {
+        "Http": {
+          "sha256": "a4cc730f4c2c61221890fbec2ccc3dd645e93a5e83d67c4ccd3552d90f513149",
+          "url": "https://static.crates.io/crates/ebur128/0.1.11/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "ebur128",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "0.1.11"
     },
     "ecdsa 0.16.9": {
       "common_attrs": {
@@ -27542,6 +27636,10 @@
           {
             "id": "dunce 1.0.5",
             "target": "dunce"
+          },
+          {
+            "id": "ebur128 0.1.11",
+            "target": "ebur128"
           },
           {
             "id": "env_logger 0.11.11",
@@ -61128,6 +61226,7 @@
     "crossbeam-channel 0.5.17",
     "csscolorparser 0.9.0",
     "dunce 1.0.5",
+    "ebur128 0.1.11",
     "env_logger 0.11.11",
     "extism 1.41.0",
     "extism-convert 1.41.0",

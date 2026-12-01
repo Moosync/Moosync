@@ -7,9 +7,10 @@ use std::{
 };
 
 use ext_runner::ExtensionHandlerInner;
+pub use extension_group::ExtensionGroup;
 pub use extensions_proto::moosync::types::ExtensionLockData;
 use extensions_proto::moosync::types::{
-    AppExitRequest, ExtensionDetail, ExtensionManifest, PackageName,
+    AppExitRequest, ExtensionDetail, ExtensionManifest, ExtensionProviderScope, PackageName,
 };
 use regex::{Captures, Regex};
 use types::{prelude::ScopeListExt, subscription::SubscriberList};
@@ -30,6 +31,7 @@ pub mod event_sink;
 mod event_sink_test;
 mod ext_runner;
 pub mod extension;
+mod extension_group;
 pub mod http;
 #[cfg(test)]
 mod http_test;
@@ -175,9 +177,10 @@ pub struct ExtensionHandler {
     pub extensions_dir: PathBuf,
     pub tmp_dir: PathBuf,
     pub cache_dir: PathBuf,
-    inner: ExtensionHandlerInner,
+    inner: Arc<ExtensionHandlerInner>,
     reply_handler: OnceLock<Arc<dyn ReplyHandler>>,
     pub on_extensions_updated: SubscriberList<()>,
+    pub on_remote_manifests_updated: SubscriberList<()>,
     pub on_accounts_updated: SubscriberList<Option<String>>,
     pub on_preferences_updated: SubscriberList<String>,
     pub on_unsigned_extension: SubscriberList<UnsignedExtension>,
@@ -190,13 +193,18 @@ impl ExtensionHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(extensions_dir: PathBuf, tmp_dir: PathBuf, cache_dir: PathBuf) -> Self {
         let remote = RemoteExtensions::new(tmp_dir.clone());
+        let inner = Arc::new(ExtensionHandlerInner::new(
+            extensions_dir.clone(),
+            cache_dir.clone(),
+        ));
         Self {
-            inner: ExtensionHandlerInner::new(extensions_dir.clone(), cache_dir.clone()),
+            inner,
             extensions_dir,
             tmp_dir,
             cache_dir,
             reply_handler: OnceLock::new(),
             on_extensions_updated: SubscriberList::new(),
+            on_remote_manifests_updated: SubscriberList::new(),
             on_accounts_updated: SubscriberList::new(),
             on_preferences_updated: SubscriberList::new(),
             on_unsigned_extension: SubscriberList::new(),
@@ -283,7 +291,6 @@ impl ExtensionHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_reply_handler(&self, reply_handler: Arc<dyn ReplyHandler>) {
         let _ = self.reply_handler.set(reply_handler);
-        let _ = self.find_new_extensions();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -412,7 +419,10 @@ impl ExtensionHandler {
                 err
             );
         }
-        self.send_remove_extension(PackageName { package_name })?;
+        self.send_remove_extension(PackageName {
+            package_name: package_name.clone(),
+        })?;
+        self.inner.remove_pending_by_package(&package_name);
         self.find_new_extensions()?;
         self.trigger_extensions_updated();
         Ok(())
@@ -486,6 +496,16 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_pending_unsigned_extensions(&self) -> Vec<UnsignedExtension> {
+        self.inner.pending_unsigned.lock().unwrap().clone()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn reject_unsigned_extension(&self, package_name: &str) {
+        self.inner.remove_pending_by_package(package_name);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn find_new_extensions(&self) -> Result<(), ExtensionError> {
         let reply_handler = self
             .reply_handler
@@ -493,7 +513,9 @@ impl ExtensionHandler {
             .cloned()
             .expect("Reply handler not set");
         let keys = self.remote.list_registry_keys()?;
-        for unsigned in self.inner.spawn_extensions(reply_handler, &keys) {
+        let discovered = self.inner.spawn_extensions(reply_handler, &keys);
+        self.inner.add_pending_unsigned(&discovered);
+        for unsigned in discovered {
             self.on_unsigned_extension.emit(unsigned);
         }
         Ok(())
@@ -513,6 +535,7 @@ impl ExtensionHandler {
         let keys = self.remote.list_registry_keys()?;
         self.inner
             .spawn_single_extension(manifest_path, reply_handler, &keys, allow_unsigned)?;
+        self.inner.remove_pending_by_manifest_path(manifest_path);
         self.trigger_extensions_updated();
         Ok(())
     }
@@ -537,16 +560,20 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn get_extensions_with_scope(
-        &self,
-        scope: extensions_proto::moosync::types::ExtensionProviderScope,
-    ) -> Vec<Arc<Extension>> {
-        let extensions_map = self.inner.extensions_map.read().unwrap();
-        extensions_map
-            .values()
-            .filter(|ext| ext.manifest.contains_scope(scope))
-            .cloned()
-            .collect()
+    pub async fn get_extensions_with_scope(&self, scope: ExtensionProviderScope) -> ExtensionGroup {
+        let extensions = {
+            let extensions_map = self.inner.extensions_map.read().unwrap();
+            extensions_map
+                .values()
+                .filter(|ext| ext.manifest.contains_scope(scope))
+                .cloned()
+                .collect()
+        };
+        ExtensionGroup {
+            extensions,
+            scope,
+            inner: Arc::clone(&self.inner),
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -568,12 +595,10 @@ impl ExtensionHandler {
         &self,
         registries: HashSet<String>,
     ) -> Result<(), ExtensionError> {
-        let mut registries = registries;
-        registries.insert(DEFAULT_EXTENSION_REGISTRY.to_string());
         let manifests = self.remote.get_extension_manifest(&registries).await?;
         self.set_remote_manifests(manifests);
         self.check_for_updates();
-        self.trigger_extensions_updated();
+        self.on_remote_manifests_updated.emit(());
         Ok(())
     }
 }

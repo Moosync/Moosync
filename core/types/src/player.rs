@@ -14,6 +14,8 @@ use songs_proto::moosync::types::Song;
 use thiserror::Error;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::subscription::SubscriberList;
+
 #[derive(Clone, PartialEq)]
 pub enum ValidSrc<'a> {
     Path(PathBuf),
@@ -200,6 +202,26 @@ pub trait AudioCacheContext: Send + Sync {
     ) -> std::io::Result<Box<dyn CachedStream>>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaybackAudioConfig {
+    pub gapless_enabled: bool,
+    pub crossfade_duration: Duration,
+    pub volume_normalization: bool,
+    pub target_lufs: f32,
+}
+
+impl Default for PlaybackAudioConfig {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn default() -> Self {
+        Self {
+            gapless_enabled: true,
+            crossfade_duration: Duration::ZERO,
+            volume_normalization: false,
+            target_lufs: -14.0,
+        }
+    }
+}
+
 #[async_trait]
 pub trait AudioPlayerContext: Send + Sync {
     fn get_id(&self) -> &str;
@@ -219,4 +241,39 @@ pub trait AudioPlayerContext: Send + Sync {
     ) -> Result<(), PlayerError>;
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_audio_cache_context(&self, _context: Arc<dyn AudioCacheContext>) {}
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn supports_gapless(&self) -> bool { false }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn supports_crossfade(&self) -> bool { false }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn supports_normalization(&self) -> bool { false }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_config(&self, _config: PlaybackAudioConfig) {}
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn on_transition_subscriber(&self) -> Option<&SubscriberList<()>> { None }
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn queue_next_src<'a>(
+        &self,
+        _src: ValidSrc<'a>,
+        _events_tx: UnboundedSender<PlayerEvent>,
+    ) -> Result<bool, PlayerError> {
+        Ok(false)
+    }
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn trigger_queued_crossfade(&self, _duration: Duration) -> Result<bool, PlayerError> {
+        Ok(false)
+    }
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn cancel_queued_next(&self) -> Result<(), PlayerError> { Ok(()) }
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fade_out(&self, _duration: Duration) -> Result<(), PlayerError> { Ok(()) }
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fade_in_src<'a>(
+        &self,
+        src: ValidSrc<'a>,
+        _duration: Duration,
+        events_tx: UnboundedSender<PlayerEvent>,
+    ) -> Result<(), PlayerError> {
+        self.set_src(src, events_tx).await
+    }
 }

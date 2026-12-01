@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use extensions::ExtensionError;
+use extensions::{ExtensionError, ExtensionGroupExt};
 use extensions_proto::moosync::types::{ExtensionProviderScope, PerformAccountLoginRequest};
+use futures::StreamExt;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, StyledText,
@@ -59,15 +60,16 @@ impl AccountsHandler {
                     .await;
 
                 let mut raw_accounts = Vec::new();
-                for ext in &extensions {
-                    for acc in ext.get_accounts() {
-                        raw_accounts.push(acc);
-                    }
+                let mut ext_count = 0usize;
+                let mut stream = extensions.with(|ext| async move { ext.get_accounts() });
+                while let Some(accounts) = stream.next().await {
+                    ext_count += 1;
+                    raw_accounts.extend(accounts);
                 }
 
                 tracing::debug!(
                     "fetch_and_render_accounts: found {} extensions with Accounts scope, {} raw_accounts",
-                    extensions.len(),
+                    ext_count,
                     raw_accounts.len()
                 );
 

@@ -1,11 +1,13 @@
 use std::{error::Error, sync::Arc};
 
 use async_trait::async_trait;
+use extensions::ExtensionGroupExt;
 use extensions_proto::moosync::types::{ExtensionProviderScope, SongAddedRequest};
+use futures::StreamExt;
 use songs_proto::moosync::types::Song;
 use tracing::Instrument;
 
-use super::Hook;
+use super::{Hook, registries::PrefsRegistryKeyStorage};
 use crate::{StateManager, reply_handler::StateReplyHandler};
 
 pub struct ExtensionsHook;
@@ -25,20 +27,20 @@ async fn notify_extensions_songs_added(state_manager: StateManager, songs: Vec<S
     let targets = extensions
         .get_extensions_with_scope(ExtensionProviderScope::DatabaseSongEvents)
         .await;
-    for ext in targets {
-        if let Err(e) = ext
-            .song_added(SongAddedRequest {
-                songs: songs.clone(),
-            })
-            .await
-        {
-            tracing::error!(
-                "Failed to send song_added event to extension {}: {:?}",
-                ext.manifest.package_name,
-                e
-            );
+    let mut stream = targets.with(|ext| {
+        let songs = songs.clone();
+        async move {
+            if let Err(e) = ext.song_added(SongAddedRequest { songs }).await {
+                tracing::error!(
+                    "Failed to send song_added event to extension {}: {:?}",
+                    ext.manifest.package_name,
+                    e
+                );
+            }
         }
-    }
+        .in_current_span()
+    });
+    while stream.next().await.is_some() {}
 }
 
 #[async_trait]
@@ -49,6 +51,9 @@ impl Hook for ExtensionsHook {
         state_manager: &StateManager,
     ) -> Result<(), Box<dyn Error + Send + Sync>> {
         let extensions = state_manager.get_extension_handler();
+        let preferences = state_manager.get_preference_config();
+        extensions
+            .set_registry_key_storage(Arc::new(PrefsRegistryKeyStorage(preferences.inner.clone())));
         let reply_handler = Arc::new(StateReplyHandler::new(state_manager.clone()));
         extensions.set_reply_handler(reply_handler);
 

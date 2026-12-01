@@ -248,3 +248,18 @@ async fn test_extensions_page_handler_action_callbacks(
 
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_keeps_unsigned_listener_alive(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ExtensionsPageHandler::new(&main_window, &sm);
+    assert_eq!(handler.cancel_handles_len(), 0);
+    handler.initialize();
+    assert_eq!(handler.cancel_handles_len(), 4);
+}

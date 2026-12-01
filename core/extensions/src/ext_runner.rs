@@ -2,10 +2,13 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock, atomic::AtomicBool},
+    sync::{Arc, Mutex, RwLock, atomic::AtomicBool},
 };
 
-use extensions_proto::moosync::types::{ExtensionDetail, ExtensionManifest};
+use extensions_proto::moosync::types::{
+    ExtensionDetail, ExtensionManifest, ExtensionProviderScope,
+};
+use types::{prelude::ScopeListExt, subscription::SubscriberList};
 
 use crate::{MANIFEST_FILE, context::ReplyHandler, errors::ExtensionError, extension::Extension};
 
@@ -19,6 +22,8 @@ pub struct UnsignedExtension {
 pub(crate) struct ExtensionHandlerInner {
     extensions_path: String,
     pub(crate) extensions_map: RwLock<HashMap<String, Arc<Extension>>>,
+    pub(crate) pending_unsigned: Mutex<Vec<UnsignedExtension>>,
+    pub(crate) on_pending_changed: SubscriberList<()>,
     cache_path: PathBuf,
 }
 
@@ -47,8 +52,66 @@ impl ExtensionHandlerInner {
         Self {
             extensions_path: extensions_path.to_string_lossy().to_string(),
             extensions_map: Default::default(),
+            pending_unsigned: Mutex::new(Vec::new()),
+            on_pending_changed: SubscriberList::new(),
             cache_path,
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn has_pending_unsigned(&self) -> bool {
+        !self.pending_unsigned.lock().unwrap().is_empty()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn matching_unseen(
+        &self,
+        scope: ExtensionProviderScope,
+        seen: &mut HashSet<String>,
+    ) -> Vec<Arc<Extension>> {
+        let map = self.extensions_map.read().unwrap();
+        let mut matched = Vec::new();
+        for ext in map.values() {
+            if ext.manifest.contains_scope(scope) && seen.insert(ext.get_package_name().to_string())
+            {
+                matched.push(Arc::clone(ext));
+            }
+        }
+        matched
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn remove_pending_by_package(&self, package_name: &str) {
+        self.pending_unsigned
+            .lock()
+            .unwrap()
+            .retain(|u| u.manifest.package_name != package_name);
+        self.on_pending_changed.emit(());
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn remove_pending_by_manifest_path(&self, manifest_path: &Path) {
+        self.pending_unsigned
+            .lock()
+            .unwrap()
+            .retain(|u| u.manifest_path != manifest_path);
+        self.on_pending_changed.emit(());
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn add_pending_unsigned(&self, discovered: &[UnsignedExtension]) {
+        {
+            let mut pending = self.pending_unsigned.lock().unwrap();
+            for unsigned in discovered {
+                if !pending
+                    .iter()
+                    .any(|p| p.manifest.package_name == unsigned.manifest.package_name)
+                {
+                    pending.push(unsigned.clone());
+                }
+            }
+        }
+        self.on_pending_changed.emit(());
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -785,3 +785,54 @@ async fn test_mux_player_stops_previous_player_and_ignores_stale_events() {
     assert_eq!(player_a.stop_count.load(Ordering::SeqCst), 1);
     assert!(!ended_flag.load(Ordering::SeqCst));
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mux_player_cross_player_crossfade_and_config() {
+    let player_a = Arc::new(TrackingPlayer::new("player_a", "spotify:"));
+    let player_b = Arc::new(TrackingPlayer::new("player_b", "https://"));
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![player_a.clone(), player_b.clone()],
+    );
+
+    let cfg = types::player::PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::from_secs(3),
+        volume_normalization: true,
+        target_lufs: -14.0,
+    };
+    mux.set_config(cfg);
+
+    let song_a = Song {
+        song: Some(songs_proto::moosync::types::InnerSong {
+            id: Some("a".to_string()),
+            playback_url: Some(songs_proto::moosync::types::PlaybackUrl {
+                url: "spotify:track:1".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let song_b = Song {
+        song: Some(songs_proto::moosync::types::InnerSong {
+            id: Some("b".to_string()),
+            playback_url: Some(songs_proto::moosync::types::PlaybackUrl {
+                url: "https://example.com/b.mp3".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    assert_ok!(mux.load_song(&song_a).await);
+    let crossfaded = assert_ok!(mux.crossfade_to_song(&song_b, Duration::from_secs(3)).await);
+
+    assert!(crossfaded);
+    assert_eq!(mux.get_config(), cfg);
+    assert_ok!(mux.stop().await);
+}

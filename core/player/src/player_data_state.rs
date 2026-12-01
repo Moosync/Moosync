@@ -91,6 +91,24 @@ impl PlayerDataState {
     pub fn current_song(&self) -> Option<Song> { self.data.read().unwrap().current_song().cloned() }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn song_at(&self, idx: usize) -> Option<Song> {
+        self.data.read().unwrap().song_queue.get(idx).cloned()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn peek_next_song(&self) -> Option<Song> {
+        let (mode, next_idx) = {
+            let data = self.data.read().unwrap();
+            let mode = RepeatMode::try_from(data.repeat_mode).unwrap_or_default();
+            (mode, (data.current_idx as usize).saturating_add(1))
+        };
+        match mode {
+            RepeatMode::RepeatOnce | RepeatMode::RepeatInfinite => self.current_song(),
+            RepeatMode::RepeatNone => self.song_at(next_idx),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_repeat_mode(&self) -> RepeatMode {
         RepeatMode::try_from(self.data.read().unwrap().repeat_mode).unwrap_or_default()
     }

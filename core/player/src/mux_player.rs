@@ -14,7 +14,7 @@ use tokio::{
     task::AbortHandle,
 };
 use tracing::Instrument;
-use types::subscription::SubscriberList;
+use types::{player::PlaybackAudioConfig, subscription::SubscriberList};
 
 use crate::{
     context::AudioPlayerContext,
@@ -30,8 +30,13 @@ struct ActivePlayer {
 pub struct MuxPlayer {
     players: RwLock<Vec<Arc<dyn AudioPlayerContext>>>,
     active: Mutex<ActivePlayer>,
+    /// Outgoing player during a cross-player crossfade (e.g. Rodio -> Spotify)
+    /// that is currently fading out while the new active player fades in.
+    fading_out_player: RwLock<Option<Arc<dyn AudioPlayerContext>>>,
+    audio_config: RwLock<PlaybackAudioConfig>,
     events_tx: RwLock<UnboundedSender<PlayerEvent>>,
     pub on_ended_callback: SubscriberList<()>,
+    pub on_transition: SubscriberList<()>,
     pub on_player_event: SubscriberList<ProtoPlayerEvent>,
     source_resolver: Arc<SourceResolverHolder>,
 }
@@ -74,14 +79,25 @@ impl MuxPlayer {
             on_player_event.clone(),
         );
 
+        let on_transition = SubscriberList::new();
+        for player in &players {
+            if let Some(sub) = player.on_transition_subscriber() {
+                let tx = on_transition.clone();
+                sub.listen(move |()| tx.emit(()));
+            }
+        }
+
         Self {
             players: RwLock::new(players),
             active: Mutex::new(ActivePlayer {
                 idx: 0,
                 listener_handle,
             }),
+            fading_out_player: RwLock::new(None),
+            audio_config: RwLock::new(PlaybackAudioConfig::default()),
             events_tx: RwLock::new(events_tx),
             on_ended_callback,
+            on_transition,
             on_player_event,
             source_resolver: Arc::new(SourceResolverHolder::new()),
         }
@@ -92,11 +108,28 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn add_player(&self, player: Arc<dyn AudioPlayerContext>) {
+        player.set_config(self.get_config());
+        if let Some(sub) = player.on_transition_subscriber() {
+            let tx = self.on_transition.clone();
+            sub.listen(move |()| tx.emit(()));
+        }
         let id = player.get_id().to_string();
         let mut players = self.players.write().unwrap();
         players.retain(|existing| existing.get_id() != id);
         players.push(player);
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_config(&self, config: PlaybackAudioConfig) {
+        *self.audio_config.write().unwrap() = config;
+        let players = self.players.read().unwrap().clone();
+        for player in players {
+            player.set_config(config);
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_config(&self) -> PlaybackAudioConfig { *self.audio_config.read().unwrap() }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn remove_player(&self, id: &str) {
@@ -290,22 +323,33 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_song(&self, song: &Song) -> Result<(), PlayerError> {
+        self.load_song_with_duration(song).await.map(|_| ())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn load_song_with_duration(
+        &self,
+        song: &Song,
+    ) -> Result<Option<Duration>, PlayerError> {
         // 1. Check if we already have a playback url/valid src, if yes try to
         //    play it
         if let Ok(src) = get_valid_src(song)
             && self.load_src(src).await.is_ok()
         {
-            return Ok(());
+            return Ok(None);
         }
 
         // 2. If no, check if the same extension which gave us the song can
         //    resolve the URL, if yes then get the URL from that extension and
         //    play it
         if let Ok(resp) = self.source_resolver.resolve(song, false).await {
+            let duration = resp
+                .duration
+                .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
             let src =
                 ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
             if self.load_src(src).await.is_ok() {
-                return Ok(());
+                return Ok(duration);
             }
         }
 
@@ -325,16 +369,19 @@ impl MuxPlayer {
             && let Some(ref src) = candidate_src
             && self.try_player_by_id(target_id, src).await
         {
-            return Ok(());
+            return Ok(None);
         }
 
         // 4. If no, fall back to other extensions to handle the song: 4a. Fall
         //    back to other extensions to resolve the URL
         if let Ok(resp) = self.source_resolver.resolve_fallback(song, false).await {
+            let duration = resp
+                .duration
+                .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
             let src =
                 ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
             if self.load_src(src).await.is_ok() {
-                return Ok(());
+                return Ok(duration);
             }
         }
 
@@ -345,10 +392,209 @@ impl MuxPlayer {
                 .try_other_extension_players(origin_player_id.as_deref(), src)
                 .await
         {
-            return Ok(());
+            return Ok(None);
         }
 
         Err(PlayerError::NoPlayerFound(Box::new(song.clone())))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn supports_gapless(&self) -> bool {
+        self.get_active_player()
+            .map(|p| p.supports_gapless())
+            .unwrap_or(false)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn supports_crossfade(&self) -> bool {
+        self.get_active_player()
+            .map(|p| p.supports_crossfade())
+            .unwrap_or(false)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn find_player_for_src(
+        &self,
+        src: &ValidSrc<'_>,
+    ) -> Option<(usize, Arc<dyn AudioPlayerContext>)> {
+        let current_idx = self.active.lock().unwrap().idx;
+        let players = self.players.read().unwrap().clone();
+        if let Some(player) = players.get(current_idx)
+            && player.can_play(src).await
+        {
+            return Some((current_idx, Arc::clone(player)));
+        }
+        for (idx, player) in players.into_iter().enumerate() {
+            if idx != current_idx && player.can_play(src).await {
+                return Some((idx, player));
+            }
+        }
+        None
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve_song_target(
+        &self,
+        song: &Song,
+    ) -> Result<(usize, Arc<dyn AudioPlayerContext>, ValidSrc<'static>), PlayerError> {
+        // 1. Check if we already have a playback url/valid src, if yes find a
+        //    player for it.
+        if let Ok(src) = get_valid_src(song)
+            && let Some((idx, player)) = self.find_player_for_src(&src).await
+        {
+            return Ok((idx, player, src.into_owned()));
+        }
+
+        // 2. If no, check if the same extension which gave us the song can
+        //    resolve the URL.
+        if let Ok(resp) = self.source_resolver.resolve(song, false).await {
+            let src =
+                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
+            if let Some((idx, player)) = self.find_player_for_src(&src).await {
+                return Ok((idx, player, src.into_owned()));
+            }
+        }
+
+        let origin_ext = song.song.as_ref().and_then(|s| s.extension.as_deref());
+        let origin_player_id = origin_ext.map(|ext| format!("extension:{ext}"));
+        let candidate_src = song
+            .song
+            .as_ref()
+            .and_then(|s| s.url.as_deref())
+            .map(ValidSrc::new_url);
+
+        // 3. If no, check if the origin extension implements Player provider
+        //    scope.
+        if let Some(ref target_id) = origin_player_id
+            && let Some(ref src) = candidate_src
+        {
+            let players = self.players.read().unwrap().clone();
+            for (idx, player) in players.into_iter().enumerate() {
+                if player.get_id() == target_id && player.can_play(src).await {
+                    return Ok((idx, player, src.clone().into_owned()));
+                }
+            }
+        }
+
+        // 4a. Fall back to other extensions to resolve the URL.
+        if let Ok(resp) = self.source_resolver.resolve_fallback(song, false).await {
+            let src =
+                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
+            if let Some((idx, player)) = self.find_player_for_src(&src).await {
+                return Ok((idx, player, src.into_owned()));
+            }
+        }
+
+        // 4b. Fall back to other extensions to play using their player
+        // provider.
+        if let Some(ref src) = candidate_src {
+            let players = self.players.read().unwrap().clone();
+            for (idx, player) in players.into_iter().enumerate() {
+                let pid = player.get_id();
+                if pid.starts_with("extension:")
+                    && origin_player_id.as_deref() != Some(pid)
+                    && player.can_play(src).await
+                {
+                    return Ok((idx, player, src.clone().into_owned()));
+                }
+            }
+        }
+
+        Err(PlayerError::NoPlayerFound(Box::new(song.clone())))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn queue_next_song(&self, song: &Song) -> Result<bool, PlayerError> {
+        let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
+        let current_idx = self.active.lock().unwrap().idx;
+        if target_idx != current_idx {
+            return Ok(false);
+        }
+        if !target_player.supports_gapless() && !target_player.supports_crossfade() {
+            return Ok(false);
+        }
+        let events_tx = self.events_tx.read().unwrap().clone();
+        target_player.queue_next_src(src, events_tx).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn trigger_queued_crossfade(&self, duration: Duration) -> Result<bool, PlayerError> {
+        let Some(player) = self.get_active_player() else {
+            return Ok(false);
+        };
+        player.trigger_queued_crossfade(duration).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn cancel_queued_next(&self) -> Result<(), PlayerError> {
+        if let Some(player) = self.get_active_player() {
+            player.cancel_queued_next().await?;
+        }
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn crossfade_to_song(
+        &self,
+        song: &Song,
+        duration: Duration,
+    ) -> Result<bool, PlayerError> {
+        let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
+        let current_idx = self.active.lock().unwrap().idx;
+        let current_player = self.get_active_player();
+
+        // Scenario 1: Same player (e.g. Rodio -> Rodio, or Spotify -> Spotify).
+        // If the player supports internal crossfading (Rodio), fade out the
+        // outgoing deck and fade in the incoming deck in parallel. If not
+        // (e.g. Spotify Soloist), return false so normal loading is used.
+        if target_idx == current_idx {
+            if !target_player.supports_crossfade() {
+                return Ok(false);
+            }
+            let events_tx = self.events_tx.read().unwrap().clone();
+            let (out_res, in_res) = tokio::join!(
+                target_player.fade_out(duration),
+                target_player.fade_in_src(src, duration, events_tx),
+            );
+            out_res?;
+            in_res?;
+            return Ok(true);
+        }
+
+        // Scenario 2: Cross-player transition (e.g. Rodio -> Spotify Soloist or
+        // Spotify Soloist -> Rodio). Stop any previous fading-out player, then
+        // fade out the outgoing player in parallel with fading in the incoming
+        // player.
+        let prev_fading_out = self.fading_out_player.write().unwrap().take();
+        if let Some(prev) = prev_fading_out {
+            let _ = prev.stop().await;
+        }
+        let (new_events_tx, new_events_rx) = unbounded_channel();
+        if let Some(current) = current_player {
+            let (out_res, in_res) = tokio::join!(
+                current.fade_out(duration),
+                target_player.fade_in_src(src, duration, new_events_tx.clone()),
+            );
+            out_res?;
+            in_res?;
+            *self.fading_out_player.write().unwrap() = Some(current);
+        } else {
+            target_player
+                .fade_in_src(src, duration, new_events_tx.clone())
+                .await?;
+        }
+
+        let new_handle = Self::spawn_events_listener(
+            new_events_rx,
+            self.on_ended_callback.clone(),
+            self.on_player_event.clone(),
+        );
+        *self.events_tx.write().unwrap() = new_events_tx;
+        let mut active = self.active.lock().unwrap();
+        active.listener_handle.abort();
+        active.listener_handle = new_handle;
+        active.idx = target_idx;
+        Ok(true)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -356,6 +602,10 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
+        let fading_out = self.fading_out_player.read().unwrap().clone();
+        if let Some(fading_out) = fading_out {
+            let _ = fading_out.play().await;
+        }
         player.play().await
     }
 
@@ -364,11 +614,19 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
+        let fading_out = self.fading_out_player.read().unwrap().clone();
+        if let Some(fading_out) = fading_out {
+            let _ = fading_out.pause().await;
+        }
         player.pause().await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) -> Result<(), PlayerError> {
+        let fading_out = self.fading_out_player.write().unwrap().take();
+        if let Some(fading_out) = fading_out {
+            let _ = fading_out.stop().await;
+        }
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
@@ -380,11 +638,19 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
+        let fading_out = self.fading_out_player.read().unwrap().clone();
+        if let Some(fading_out) = fading_out {
+            let _ = fading_out.set_volume(volume).await;
+        }
         player.set_volume(volume).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn seek(&self, position: Duration) -> Result<(), PlayerError> {
+        let fading_out = self.fading_out_player.write().unwrap().take();
+        if let Some(fading_out) = fading_out {
+            let _ = fading_out.stop().await;
+        }
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };

@@ -289,3 +289,18 @@ fn test_calculate_seek_timestamp_edge_cases() {
         5000
     );
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_parse_replay_gain_metadata() {
+    let gain = crate::rodio::decoder::parse_replay_gain_db(" -6.25 dB ");
+    let r128 = crate::rodio::decoder::parse_r128_gain_db("-512");
+    let peak = crate::rodio::decoder::parse_replay_gain_peak("0.985");
+    let invalid_peak = crate::rodio::decoder::parse_replay_gain_peak("0.0");
+
+    assert!((gain.unwrap() - (-6.25)).abs() < 1e-4);
+    assert!((r128.unwrap() - 3.0).abs() < 1e-4);
+    assert!((peak.unwrap() - 0.985).abs() < 1e-4);
+    assert!(invalid_peak.is_none());
+}

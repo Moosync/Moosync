@@ -1375,3 +1375,99 @@ async fn test_autoplay_play_index_remove_disable_and_clear_preserves(
     player_handler.autoplay.set_enabled(false);
     assert!(player_handler.autoplay.get_queue().is_empty());
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_on_prequeued_transition_advances_without_resetting_src() {
+    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
+    let player_handler = PlayerHandler::new_dummy(ended_tx);
+    let song1 = create_mock_song("1", "Song 1");
+    let song2 = create_mock_song("2", "Song 2");
+    player_handler.player_data.clear_and_set(vec![song1, song2]);
+    player_handler.set_config(types::player::PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: std::time::Duration::from_secs(2),
+        volume_normalization: true,
+        target_lufs: -14.0,
+    });
+
+    player_handler.on_prequeued_transition().await;
+
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
+    assert_eq!(
+        player_handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("2")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_playback_details_updates_missing_song_duration() {
+    struct DurationResolver;
+
+    #[async_trait::async_trait]
+    impl crate::SourceResolver for DurationResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Ok(
+                extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                    url: "https://dummy/stream.mp3".to_string(),
+                    duration: Some(types::prelude::core_to_proto_duration(Duration::from_secs(
+                        213,
+                    ))),
+                    ..Default::default()
+                },
+            )
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Err("unused".into())
+        }
+    }
+
+    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
+    let player_handler = PlayerHandler::new_dummy(ended_tx);
+    player_handler.set_resolver(Arc::new(DurationResolver));
+
+    let mut song = create_mock_song("yt_dur_1", "YouTube Track");
+    if let Some(inner) = song.song.as_mut() {
+        inner.duration = None;
+        inner.playback_url = None;
+        inner.extension = Some("app.moosync.youtube.js".to_string());
+    }
+
+    player_handler.play_now(vec![song]).await;
+
+    let current = player_handler.player_data.current_song().unwrap();
+    let duration = current.song.and_then(|s| s.duration);
+    assert_eq!(
+        duration,
+        Some(types::prelude::core_to_proto_duration(Duration::from_secs(
+            213
+        )))
+    );
+}

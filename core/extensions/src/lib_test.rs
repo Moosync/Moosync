@@ -452,9 +452,14 @@ async fn test_extension_handler_get_active_and_toggle(handler_context: TestHandl
     let ext = handler.get_extension("app.test.active");
     assert!(ext.is_ok());
 
-    let scoped = handler
+    use futures::StreamExt;
+
+    use crate::extension::ExtensionGroupExt;
+
+    let scoped_group = handler
         .get_extensions_with_scope(extensions_proto::moosync::types::ExtensionProviderScope::Search)
         .await;
+    let scoped: Vec<_> = scoped_group.with(|ext| async move { ext }).collect().await;
     assert_eq!(scoped.len(), 1);
 
     let all = handler.get_all_extensions().await;
@@ -740,4 +745,109 @@ async fn test_update_signing_key_mismatch_and_match(handler_context: TestHandler
             .await
             .is_ok()
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_fetch_remote_manifests_empty_registries_and_no_extensions_updated(
+    handler_context: TestHandlerContext,
+) {
+    let handler = &handler_context.handler;
+    let updated_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let updated_count_clone = Arc::clone(&updated_count);
+    let _cancel = handler.on_extensions_updated.listen(move |_| {
+        updated_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+
+    handler
+        .fetch_remote_manifests(std::collections::HashSet::new())
+        .await
+        .unwrap();
+
+    assert_eq!(updated_count.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(handler.get_all_extensions().await.is_empty());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_get_extensions_with_scope_waits_for_pending_unsigned_approval_and_rejection(
+    handler_context: TestHandlerContext,
+) {
+    use futures::StreamExt;
+
+    use crate::extension::ExtensionGroupExt;
+
+    let handler = &handler_context.handler;
+    let ext_dir = handler.extensions_dir.join("app.test.pending");
+    fs::create_dir_all(&ext_dir).unwrap();
+    let manifest_path = ext_dir.join("manifest.pb");
+    let manifest = extensions_proto::moosync::types::ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.pending".to_string(),
+        display_name: "Pending Ext".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        scopes: vec![extensions_proto::moosync::types::ScopePermission {
+            scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
+            justification: "Search".to_string(),
+        }],
+        ..Default::default()
+    };
+    fs::write(&manifest_path, prost::Message::encode_to_vec(&manifest)).unwrap();
+    fs::write(ext_dir.join("main.wasm"), b"wasm bytes").unwrap();
+
+    handler.find_new_extensions().unwrap();
+    assert_eq!(handler.get_pending_unsigned_extensions().len(), 1);
+
+    let group = handler
+        .get_extensions_with_scope(extensions_proto::moosync::types::ExtensionProviderScope::Search)
+        .await;
+    let mut stream = group.with(|ext| async move { ext.get_package_name().to_string() });
+
+    let timed_out = tokio::time::timeout(std::time::Duration::from_millis(50), stream.next()).await;
+    assert!(timed_out.is_err());
+
+    handler.load_extension(&manifest_path, true).unwrap();
+    assert_eq!(stream.next().await.as_deref(), Some("app.test.pending"));
+    assert_eq!(stream.next().await, None);
+
+    let rej_dir = handler.extensions_dir.join("app.test.rejected");
+    fs::create_dir_all(&rej_dir).unwrap();
+    let rej_manifest_path = rej_dir.join("manifest.pb");
+    let rej_manifest = extensions_proto::moosync::types::ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.rejected".to_string(),
+        display_name: "Rejected Ext".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        scopes: vec![extensions_proto::moosync::types::ScopePermission {
+            scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
+            justification: "Search".to_string(),
+        }],
+        ..Default::default()
+    };
+    fs::write(
+        &rej_manifest_path,
+        prost::Message::encode_to_vec(&rej_manifest),
+    )
+    .unwrap();
+    fs::write(rej_dir.join("main.wasm"), b"wasm bytes").unwrap();
+
+    handler.find_new_extensions().unwrap();
+    let group2 = handler
+        .get_extensions_with_scope(extensions_proto::moosync::types::ExtensionProviderScope::Search)
+        .await;
+    let mut stream2 = group2.with(|ext| async move { ext.get_package_name().to_string() });
+
+    assert_eq!(stream2.next().await.as_deref(), Some("app.test.pending"));
+    let timed_out2 =
+        tokio::time::timeout(std::time::Duration::from_millis(50), stream2.next()).await;
+    assert!(timed_out2.is_err());
+
+    handler.reject_unsigned_extension("app.test.rejected");
+    assert_eq!(stream2.next().await, None);
 }

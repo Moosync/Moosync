@@ -249,29 +249,10 @@ impl SearchPageHandler {
                     .get_extensions_with_scope(ExtensionProviderScope::Search)
                     .await;
 
-                let active_packages: HashSet<String> = active_extensions
-                    .iter()
-                    .map(|ext| ext.get_package_name().to_string())
-                    .collect();
-
-                for detail in extension_handler.get_installed_extensions() {
-                    let is_search = detail.contains_scope(ExtensionProviderScope::Search);
-                    if is_search && !active_packages.contains(&detail.package_name) {
-                        let has_account = Self::has_account(&state_manager, &detail);
-                        Self::update_provider_result_if_current(
-                            &main_window_weak,
-                            &cache_dir,
-                            search_id,
-                            ProtoSearchResult::default(),
-                            Some(detail),
-                            has_account,
-                        );
-                    }
-                }
-
                 let req = RequestedSearchResultRequest {
                     query: term.clone(),
                 };
+                let mut active_packages = HashSet::new();
                 let mut stream = active_extensions.with(|ext| {
                     let req = req.clone();
                     let detail = ext.get_extension_detail();
@@ -282,6 +263,7 @@ impl SearchPageHandler {
                 });
 
                 while let Some((detail, has_account, res)) = stream.next().await {
+                    active_packages.insert(detail.package_name.clone());
                     let proto = match res {
                         Ok(resp) => {
                             let proto = resp.to_songs_proto();
@@ -310,6 +292,21 @@ impl SearchPageHandler {
                         Some(detail),
                         has_account,
                     );
+                }
+
+                for detail in extension_handler.get_installed_extensions() {
+                    let is_search = detail.contains_scope(ExtensionProviderScope::Search);
+                    if is_search && !active_packages.contains(&detail.package_name) {
+                        let has_account = Self::has_account(&state_manager, &detail);
+                        Self::update_provider_result_if_current(
+                            &main_window_weak,
+                            &cache_dir,
+                            search_id,
+                            ProtoSearchResult::default(),
+                            Some(detail),
+                            has_account,
+                        );
+                    }
                 }
             }
             .instrument(tracing::debug_span!("slint_cb_perform_search")),

@@ -50,6 +50,10 @@ message ExtensionCommand {
     WsEventRequest ws_event = 40;
     ProcessEventRequest process_event = 41;
     AppExitRequest app_exit = 42;
+    PlayerSetAudioConfigRequest player_set_audio_config = 43;
+    PlayerQueueNextTrackRequest player_queue_next_track = 44;
+    PlayerFadeOutRequest player_fade_out = 45;
+    PlayerFadeInRequest player_fade_in = 46;
   }
 }
 
@@ -94,6 +98,10 @@ message ExtensionCommandResponse {
     WsEventResponse ws_event = 39;
     ProcessEventResponse process_event = 40;
     AppExitResponse app_exit = 42;
+    PlayerSetAudioConfigResponse player_set_audio_config = 43;
+    PlayerQueueNextTrackResponse player_queue_next_track = 44;
+    PlayerFadeOutResponse player_fade_out = 45;
+    PlayerFadeInResponse player_fade_in = 46;
   }
 }
 
@@ -879,6 +887,34 @@ message PlayerLoadTrackRequest {
   optional moosync.types.Song song = 2;
 }
 message PlayerLoadTrackResponse {}
+
+message PlayerSetAudioConfigRequest {
+  bool gapless_enabled = 1;
+  uint32 crossfade_duration_ms = 2;
+  bool volume_normalization = 3;
+  float target_lufs = 4;
+}
+message PlayerSetAudioConfigResponse {}
+
+message PlayerQueueNextTrackRequest {
+  string src = 1;
+  optional moosync.types.Song song = 2;
+}
+message PlayerQueueNextTrackResponse {
+  bool queued = 1;
+}
+
+message PlayerFadeOutRequest {
+  uint32 duration_ms = 1;
+}
+message PlayerFadeOutResponse {}
+
+message PlayerFadeInRequest {
+  string src = 1;
+  uint32 duration_ms = 2;
+  optional moosync.types.Song song = 3;
+}
+message PlayerFadeInResponse {}
 
 message SpawnProcessRequest {
   string path = 1;

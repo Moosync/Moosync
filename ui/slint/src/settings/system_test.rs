@@ -32,7 +32,7 @@ async fn test_system_page_handler_initialize(
 
     handler.initialize();
 
-    assert_eq!(SystemPageHandler::get_preferences().len(), 9);
+    assert_eq!(SystemPageHandler::get_preferences().len(), 13);
 }
 
 #[rstest]
@@ -50,7 +50,7 @@ async fn test_system_page_handler_on_show(
 
     handler.on_show();
 
-    assert_eq!(SystemPageHandler::get_preferences().len(), 9);
+    assert_eq!(SystemPageHandler::get_preferences().len(), 13);
 }
 
 #[rstest]

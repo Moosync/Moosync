@@ -71,6 +71,7 @@ rust_library(
         "src/ext_runner.rs",
         "src/ext_runner_test.rs",
         "src/extension.rs",
+        "src/extension_group.rs",
         "src/extension_test.rs",
         "src/http.rs",
         "src/http_test.rs",

@@ -228,51 +228,43 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             .get_extensions_with_scope(scope)
             .await;
 
-        let to_fetch: Vec<Arc<Extension>> = {
-            let pagination = self.pagination.lock().unwrap();
-            active_exts
-                .into_iter()
-                .filter(|ext| {
-                    let pkg = ext.get_package_name();
-                    enabled_packages.contains(pkg) && !pagination.contains_extension(pkg)
-                })
-                .collect()
-        };
-
-        if to_fetch.is_empty() {
-            let is_loading = self.pagination.lock().unwrap().is_any_loading();
-            let _ = self.weak.upgrade_in_event_loop(move |window| {
-                P::set_loading(&window, is_loading);
-            });
-            return;
-        }
-
-        {
-            let mut pagination = self.pagination.lock().unwrap();
-            for ext in &to_fetch {
-                pagination.register_extension(ext.get_package_name());
-            }
-        }
-
-        let _ = self.weak.upgrade_in_event_loop(move |window| {
-            P::set_loading(&window, true);
-        });
-
-        let mut stream = to_fetch.with(|ext| {
+        let pagination = self.pagination.clone();
+        let weak = self.weak.clone();
+        let mut any_started = false;
+        let mut stream = active_exts.with(|ext| {
+            let pkg = ext.get_package_name().to_string();
+            let should_fetch = {
+                let mut guard = pagination.lock().unwrap();
+                if enabled_packages.contains(&pkg) && !guard.contains_extension(&pkg) {
+                    guard.register_extension(&pkg);
+                    true
+                } else {
+                    false
+                }
+            };
             let entity = entity.clone();
+            let weak = weak.clone();
             async move {
+                if !should_fetch {
+                    return None;
+                }
+                let _ = weak.upgrade_in_event_loop(move |window| {
+                    P::set_loading(&window, true);
+                });
                 let detail = ext.get_extension_detail();
                 let result = P::fetch_extension_songs(&ext, entity, None).await;
-                (detail, result)
+                Some((detail, result))
             }
             .in_current_span()
         });
 
         let state_manager = self.state_manager.clone();
-        let weak = self.weak.clone();
-        let pagination = self.pagination.clone();
 
-        while let Some((detail, result)) = stream.next().await {
+        while let Some(item) = stream.next().await {
+            let Some((detail, result)) = item else {
+                continue;
+            };
+            any_started = true;
             match result {
                 Ok((songs, next_token)) => {
                     let pagination = pagination.clone();
@@ -311,6 +303,12 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                 }
             }
         }
+        if !any_started {
+            let is_loading = pagination.lock().unwrap().is_any_loading();
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                P::set_loading(&window, is_loading);
+            });
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -345,40 +343,23 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                     .get_extension_handler()
                     .get_extensions_with_scope(scope)
                     .await;
-                let to_fetch: Vec<Arc<Extension>> = active_exts
-                    .into_iter()
-                    .filter(|ext| extensions_to_fetch.contains_key(ext.get_package_name()))
-                    .collect();
 
-                if to_fetch.is_empty() {
-                    let is_loading = {
-                        let mut guard = pagination.lock().unwrap();
-                        for pkg in extensions_to_fetch.keys() {
-                            guard.mark_error(pkg);
-                        }
-                        guard.is_any_loading()
-                    };
-                    let _ = weak.upgrade_in_event_loop(move |window| {
-                        P::set_loading(&window, is_loading);
-                    });
-                    return;
-                }
-
-                let mut stream = to_fetch.with(|ext| {
+                let mut stream = active_exts.with(|ext| {
                     let entity = entity.clone();
-                    let page_token = extensions_to_fetch
-                        .get(ext.get_package_name())
-                        .cloned()
-                        .flatten();
+                    let page_token = extensions_to_fetch.get(ext.get_package_name()).cloned();
                     async move {
+                        let page_token = page_token?;
                         let detail = ext.get_extension_detail();
                         let result = P::fetch_extension_songs(&ext, entity, page_token).await;
-                        (detail, result)
+                        Some((detail, result))
                     }
                     .in_current_span()
                 });
 
-                while let Some((detail, result)) = stream.next().await {
+                while let Some(item) = stream.next().await {
+                    let Some((detail, result)) = item else {
+                        continue;
+                    };
                     match result {
                         Ok((songs, next_token)) => {
                             let pagination = pagination.clone();
@@ -505,17 +486,21 @@ pub(crate) async fn fetch_scope_providers(
     ext_handler
         .get_extensions_with_scope(scope)
         .await
-        .into_iter()
-        .map(|ext| {
-            let detail = ext.get_extension_detail();
-            let enabled = !current_extension.is_empty() && current_extension == detail.package_name;
-            ExtensionProviderItem {
-                id: detail.package_name.into(),
-                name: detail.name.into(),
-                enabled,
+        .with(|ext| {
+            async move {
+                let detail = ext.get_extension_detail();
+                let enabled =
+                    !current_extension.is_empty() && current_extension == detail.package_name;
+                ExtensionProviderItem {
+                    id: detail.package_name.into(),
+                    name: detail.name.into(),
+                    enabled,
+                }
             }
+            .in_current_span()
         })
         .collect()
+        .await
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

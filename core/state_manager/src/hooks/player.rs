@@ -1,4 +1,4 @@
-use std::{collections::HashSet, error::Error, sync::Arc};
+use std::{collections::HashSet, error::Error, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use cache::{CacheCategory, CacheManager};
@@ -17,12 +17,16 @@ use player::{
 use preferences::keys::{
     AUTOPLAY_WEIGHT, CACHE_MAX_SIZE_AUDIO_MB, CACHE_MAX_SIZE_BLURRED_COVER_MB,
     CACHE_MAX_SIZE_EXTENSION_DISK_MB, CACHE_MAX_SIZE_IMAGE_MB, CACHE_MAX_SIZE_LOGS_MB,
-    CACHE_MAX_SIZE_THUMBNAILS_MB, CACHE_MAX_SIZE_WASMTIME_MB, CLEAR_QUEUE, DISABLE_AUDIO_CACHE,
-    DISABLE_AUTOPLAY, PERSIST_PLAYBACK_STATE, PreferenceItemExt,
+    CACHE_MAX_SIZE_THUMBNAILS_MB, CACHE_MAX_SIZE_WASMTIME_MB, CLEAR_QUEUE, CROSSFADE_DURATION,
+    DISABLE_AUDIO_CACHE, DISABLE_AUTOPLAY, GAPLESS_PLAYBACK, NORMALIZATION_LEVEL,
+    NormalizationLevel, PERSIST_PLAYBACK_STATE, PreferenceItemExt, VOLUME_NORMALIZATION,
 };
 use songs_proto::moosync::types::Song;
 use tracing::{Instrument, error};
-use types::{player::AudioPlayerContext, prelude::ScopeListExt};
+use types::{
+    player::{AudioPlayerContext, PlaybackAudioConfig},
+    prelude::ScopeListExt,
+};
 
 use super::Hook;
 use crate::StateManager;
@@ -52,18 +56,21 @@ impl PlayerHook {
                             .get_extension_handler()
                             .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
                             .await;
-                        for ext in extensions {
-                            if let Err(err) = ext
-                                .song_changed(SongChangedRequest { song: song.clone() })
-                                .await
-                            {
-                                error!(
-                                    "Failed to notify extension {} of song_changed: {:?}",
-                                    ext.get_package_name(),
-                                    err
-                                );
+                        let mut stream = extensions.with(|ext| {
+                            let song = song.clone();
+                            async move {
+                                if let Err(err) =
+                                    ext.song_changed(SongChangedRequest { song }).await
+                                {
+                                    error!(
+                                        "Failed to notify extension {} of song_changed: {:?}",
+                                        ext.get_package_name(),
+                                        err
+                                    );
+                                }
                             }
-                        }
+                        });
+                        while stream.next().await.is_some() {}
                     }
                     .in_current_span(),
                 );
@@ -83,20 +90,22 @@ impl PlayerHook {
                             .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
                             .await;
                         let queue_state = Some(QueueState { songs, index });
-                        for ext in extensions {
-                            if let Err(err) = ext
-                                .song_queue_changed(SongQueueChangedRequest {
-                                    queue_state: queue_state.clone(),
-                                })
-                                .await
-                            {
-                                error!(
-                                    "Failed to notify extension {} of song_queue_changed: {:?}",
-                                    ext.get_package_name(),
-                                    err
-                                );
+                        let mut stream = extensions.with(|ext| {
+                            let queue_state = queue_state.clone();
+                            async move {
+                                if let Err(err) = ext
+                                    .song_queue_changed(SongQueueChangedRequest { queue_state })
+                                    .await
+                                {
+                                    error!(
+                                        "Failed to notify extension {} of song_queue_changed: {:?}",
+                                        ext.get_package_name(),
+                                        err
+                                    );
+                                }
                             }
-                        }
+                        });
+                        while stream.next().await.is_some() {}
                     }
                     .in_current_span(),
                 );
@@ -127,7 +136,7 @@ impl PlayerHook {
                             .get_extension_handler()
                             .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
                             .await;
-                        for ext in extensions {
+                        let mut stream = extensions.with(|ext| async move {
                             if let Err(err) = ext
                                 .player_state_changed(PlayerStateChangedRequest {
                                     state: state as i32,
@@ -140,7 +149,8 @@ impl PlayerHook {
                                     err
                                 );
                             }
-                        }
+                        });
+                        while stream.next().await.is_some() {}
                     }
                     .in_current_span(),
                 );
@@ -158,7 +168,7 @@ impl PlayerHook {
                             .get_extension_handler()
                             .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
                             .await;
-                        for ext in extensions {
+                        let mut stream = extensions.with(|ext| async move {
                             if let Err(err) = ext
                                 .volume_changed(VolumeChangedRequest {
                                     volume: volume as f64,
@@ -171,7 +181,8 @@ impl PlayerHook {
                                     err
                                 );
                             }
-                        }
+                        });
+                        while stream.next().await.is_some() {}
                     }
                     .in_current_span(),
                 );
@@ -187,7 +198,7 @@ impl PlayerHook {
                         .get_extension_handler()
                         .get_extensions_with_scope(ExtensionProviderScope::PlayerUiEvents)
                         .await;
-                    for ext in extensions {
+                    let mut stream = extensions.with(|ext| async move {
                         if let Err(err) = ext.seeked(SeekedRequest { position }).await {
                             error!(
                                 "Failed to notify extension {} of seeked: {:?}",
@@ -195,7 +206,8 @@ impl PlayerHook {
                                 err
                             );
                         }
-                    }
+                    });
+                    while stream.next().await.is_some() {}
                 }
                 .in_current_span(),
             );
@@ -232,12 +244,10 @@ impl PlayerHook {
             .get_extensions_with_scope(ExtensionProviderScope::PlayerProvider)
             .await;
 
-        let active_ids: HashSet<String> = extensions
-            .iter()
-            .map(|ext| ext.get_id().to_string())
-            .collect();
-
-        for ext in extensions {
+        let mut active_ids = HashSet::new();
+        let mut stream = extensions.with(|ext| async move { ext }.in_current_span());
+        while let Some(ext) = stream.next().await {
+            active_ids.insert(ext.get_id().to_string());
             player_handler.add_context(ext);
         }
 
@@ -440,6 +450,61 @@ impl PlayerHook {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn apply_playback_audio_preferences(
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+    ) {
+        let preferences = state_manager.get_preference_config();
+        let gapless_enabled = preferences
+            .load(&GAPLESS_PLAYBACK)
+            .value::<bool>()
+            .unwrap_or(true);
+        let crossfade_secs = preferences
+            .load(&CROSSFADE_DURATION)
+            .value::<f32>()
+            .unwrap_or(0.0)
+            .clamp(0.0, 15.0);
+        let volume_normalization = preferences
+            .load(&VOLUME_NORMALIZATION)
+            .value::<bool>()
+            .unwrap_or(false);
+        let level_key = preferences
+            .load(&NORMALIZATION_LEVEL)
+            .value::<String>()
+            .unwrap_or_else(|| "normal".to_string());
+        let target_lufs = NormalizationLevel::from_key(&level_key).target_lufs();
+
+        player_handler.set_config(PlaybackAudioConfig {
+            gapless_enabled,
+            crossfade_duration: Duration::from_secs_f32(crossfade_secs),
+            volume_normalization,
+            target_lufs,
+        });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_playback_audio_preferences(
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+    ) {
+        Self::apply_playback_audio_preferences(state_manager, player_handler);
+        let preferences = state_manager.get_preference_config();
+        let state_manager_prefs = state_manager.clone();
+        let player_handler_prefs = Arc::clone(player_handler);
+        preferences.on_preference_changed.listen_filtered_immediate(
+            move |_| {
+                Self::apply_playback_audio_preferences(&state_manager_prefs, &player_handler_prefs);
+            },
+            vec![
+                GAPLESS_PLAYBACK.id.clone(),
+                CROSSFADE_DURATION.id.clone(),
+                VOLUME_NORMALIZATION.id.clone(),
+                NORMALIZATION_LEVEL.id.clone(),
+            ],
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn bind_audio_cache_preferences(
         state_manager: &StateManager,
         player_handler: &Arc<PlayerHandler>,
@@ -537,29 +602,37 @@ impl SourceResolver for ExtensionSourceResolver {
         let extensions = extension_handler
             .get_extensions_with_scope(ExtensionProviderScope::PlaybackDetails)
             .await;
-        for ext in extensions {
-            if ext_name == Some(ext.get_package_name()) {
-                continue;
+        let mut stream = extensions.with(|ext| {
+            let song = song.clone();
+            async move {
+                if ext_name == Some(ext.get_package_name()) {
+                    return None;
+                }
+                match ext
+                    .playback_details_requested(PlaybackDetailsRequestedRequest {
+                        song: Some(song),
+                        is_prefetch,
+                    })
+                    .await
+                {
+                    Ok(resp) if !resp.url.is_empty() => Some(resp),
+                    Ok(_) => None,
+                    Err(err) => {
+                        error!(
+                            error = %err,
+                            "Failed to fetch playback details from fallback extension {}",
+                            ext.get_package_name()
+                        );
+                        None
+                    }
+                }
             }
-            match ext
-                .playback_details_requested(PlaybackDetailsRequestedRequest {
-                    song: Some(song.clone()),
-                    is_prefetch,
-                })
-                .await
-            {
-                Ok(mut resp) if !resp.url.is_empty() => {
-                    sync_secure_decryption_key(&self.state_manager, &mut resp);
-                    return Ok(resp);
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    error!(
-                        error = %err,
-                        "Failed to fetch playback details from fallback extension {}",
-                        ext.get_package_name()
-                    );
-                }
+            .in_current_span()
+        });
+        while let Some(res) = stream.next().await {
+            if let Some(mut resp) = res {
+                sync_secure_decryption_key(&self.state_manager, &mut resp);
+                return Ok(resp);
             }
         }
         Err(Box::new(PlayerError::NoSrcFound(Box::new(song.clone()))))
@@ -583,6 +656,7 @@ impl Hook for PlayerHook {
                 state_manager: state_manager.clone(),
             }));
         Self::bind_autoplay_preferences(state_manager, &player_handler);
+        Self::bind_playback_audio_preferences(state_manager, &player_handler);
         Self::bind_audio_cache_preferences(state_manager, &player_handler);
         Self::bind_player_data_events(state_manager, &player_handler);
         Self::bind_player_ui_events(state_manager, &player_handler);

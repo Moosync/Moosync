@@ -8,6 +8,58 @@ use preferences_proto::moosync::types::{
 pub const DEFAULT_ARTIST_SPLITTER: &str = r",|;|&|\s+/\s+|(?i)\b(?:feat|ft)\.?";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NormalizationLevel {
+    Quiet,
+    Normal,
+    Loud,
+}
+
+impl NormalizationLevel {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "quiet" => Self::Quiet,
+            "loud" => Self::Loud,
+            _ => Self::Normal,
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn target_lufs(self) -> f32 {
+        match self {
+            Self::Quiet => -23.0,
+            Self::Normal => -14.0,
+            Self::Loud => -11.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompileTimeRange {
+    pub min: i32,
+    pub max: i32,
+}
+
+impl CompileTimeRange {
+    // moosync::no_instrument(reason = "const fn evaluated at compile time")
+    pub const fn new(min: i32, max: i32) -> Self {
+        assert!(min <= max, "Preference range min must be <= max");
+        Self { min, max }
+    }
+
+    // moosync::no_instrument(reason = "const fn evaluated at compile time")
+    pub const fn check_default(self, default_val: f32) {
+        assert!(
+            default_val >= self.min as f32 && default_val <= self.max as f32,
+            "Default value out of compile-time range"
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_validation_rule(self) -> String { format!(">= {} && <= {}", self.min, self.max) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreferencePlatform {
     All,
     Desktop,
@@ -170,7 +222,7 @@ macro_rules! define_preferences {
             title: $title:literal,
             subtitle: $subtitle:literal
             $(, placeholder: $placeholder:literal)?
-            $(, validation: $validation:literal)?
+            $(, validation: $validation:expr)?
             $(, default_string: $default_string:literal)?
             $(, default_bool: $default_bool:literal)?
             $(, default_number: $default_number:literal)?
@@ -688,5 +740,39 @@ define_preferences! {
         subtitle: "Maximum disk space for retained log files (0 = unlimited)",
         validation: ">= 0",
         default_number: 256.0,
+    };
+    GAPLESS_PLAYBACK = "gapless_playback" => {
+        type: ToggleGroup,
+        title: "Gapless Playback",
+        subtitle: "Eliminate silence between consecutive tracks by pre-buffering the next track",
+        default_bool: true,
+    };
+    CROSSFADE_DURATION = "crossfade_duration" => {
+        type: NumberInputGroup,
+        title: "Crossfade Duration (seconds)",
+        subtitle: "Overlap and fade between tracks over this duration (0 to disable)",
+        validation: &{
+            const RANGE: CompileTimeRange = CompileTimeRange::new(0, 15);
+            const _: () = RANGE.check_default(0.0);
+            RANGE.to_validation_rule()
+        },
+        default_number: 0.0,
+    };
+    VOLUME_NORMALIZATION = "volume_normalization" => {
+        type: ToggleGroup,
+        title: "Volume Normalization",
+        subtitle: "Equalize perceived loudness across tracks using ReplayGain tags or real-time LUFS",
+        default_bool: false,
+    };
+    NORMALIZATION_LEVEL = "normalization_level" => {
+        type: DropdownGroup,
+        title: "Normalization Level",
+        subtitle: "Target loudness preset when volume normalization is enabled",
+        default_string: "normal",
+        options: [
+            ("quiet", "Quiet (-23 LUFS)"),
+            ("normal", "Normal (-14 LUFS)"),
+            ("loud", "Loud (-11 LUFS)"),
+        ],
     };
 }

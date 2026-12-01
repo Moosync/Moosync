@@ -4,7 +4,7 @@ import {
     CoverHelper,
 } from "../types/song_view.slint";
 import { Theme, Constants, QueuePages } from "../constants.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
 import { Button } from "../common/button.slint";
 import { PillButton } from "../common/pill_button.slint";
@@ -293,25 +293,24 @@ export component QueuePage inherits Rectangle {
                 border-radius: Theme.borderRadiusLg;
                 clip: true;
 
-                list-view := ScrollView {
+                list-view := ListView {
                     width: 100%;
                     height: 100%;
+                    horizontal-scrollbar-policy: always-off;
 
-                    VerticalLayout {
-                        alignment: start;
-
-                        for song[idx] in QueuePageProps.queue: VerticalLayout {
+                    for index in (QueuePageProps.queue.length + (QueuePageProps.autoplay_queue.length > 0 ? 1 + QueuePageProps.autoplay_queue.length : 0)): VerticalLayout {
+                        if (index < QueuePageProps.queue.length): VerticalLayout {
                             padding-right: Theme.paddingSm;
 
-                            property <int> mapped-idx: root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx);
+                            property <int> mapped-idx: root.get-mapped-idx(index, root.drag-source-idx, root.drag-target-idx);
                             property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
 
                             QueueListItem {
                                 song: mapped-song;
-                                item-idx: idx;
+                                item-idx: index;
                                 model-idx: mapped-idx;
                                 is-active: mapped-idx == QueuePageProps.active-idx;
-                                is-ghost: mapped-idx == root.drag-source-idx && idx == root.drag-target-idx;
+                                is-ghost: mapped-idx == root.drag-source-idx && index == root.drag-target-idx;
                                 drag-source-idx <=> root.drag-source-idx;
                                 drag-target-idx <=> root.drag-target-idx;
                                 drag-mouse-y <=> root.drag-mouse-y;
@@ -326,7 +325,7 @@ export component QueuePage inherits Rectangle {
                             }
                         }
 
-                        if (QueuePageProps.autoplay_queue.length > 0): HorizontalLayout {
+                        if (index == QueuePageProps.queue.length): HorizontalLayout {
                             height: Theme.sizeXl;
                             padding-right: Theme.paddingSm;
                             spacing: Theme.spacingMd;
@@ -360,23 +359,25 @@ export component QueuePage inherits Rectangle {
                             }
                         }
 
-                        for song[idx] in QueuePageProps.autoplay_queue: VerticalLayout {
+                        if (index > QueuePageProps.queue.length): VerticalLayout {
                             padding-right: Theme.paddingSm;
 
+                            property <int> autoplay-idx: index - QueuePageProps.queue.length - 1;
+
                             QueueListItem {
-                                song: song;
-                                item-idx: idx;
-                                model-idx: idx;
+                                song: QueuePageProps.autoplay_queue[autoplay-idx];
+                                item-idx: autoplay-idx;
+                                model-idx: autoplay-idx;
                                 is-active: false;
                                 draggable: true;
                                 accept-drop: true;
                                 drag-prefix: "autoplay:";
 
                                 clicked => {
-                                    AppCallbacks.play-autoplay-index(idx);
+                                    AppCallbacks.play-autoplay-index(autoplay-idx);
                                 }
                                 remove-clicked => {
-                                    AppCallbacks.remove-from-autoplay-queue(idx);
+                                    AppCallbacks.remove-from-autoplay-queue(autoplay-idx);
                                 }
                             }
                         }

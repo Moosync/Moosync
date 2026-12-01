@@ -1,7 +1,10 @@
 use std::{
     collections::VecDeque,
     path::PathBuf,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use extensions::{ExtensionInfo, SignatureStatus};
@@ -11,6 +14,7 @@ use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
 use slint::{ComponentHandle, Model, ModelRc, VecModel, invoke_from_event_loop};
 use state_manager::StateManager;
 use tracing::Instrument;
+use types::subscription::CancelHandle;
 
 use super::utils::clone_lazy_preferences;
 use crate::{
@@ -37,6 +41,8 @@ pub struct ExtensionsPageHandler {
     main_window: MainWindow,
     state_manager: StateManager,
     prompt_queue: PromptQueue,
+    cancel_handles: Arc<Mutex<Vec<CancelHandle>>>,
+    is_visible: Arc<AtomicBool>,
 }
 
 impl ExtensionsPageHandler {
@@ -46,11 +52,17 @@ impl ExtensionsPageHandler {
             main_window: main_window.clone_strong(),
             state_manager: state_manager.clone(),
             prompt_queue: Arc::new(Mutex::new(VecDeque::new())),
+            cancel_handles: Arc::new(Mutex::new(Vec::new())),
+            is_visible: Arc::new(AtomicBool::new(false)),
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_preferences() -> Vec<ProtoPreferenceItem> { clone_lazy_preferences(PREFERENCES) }
+
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn cancel_handles_len(&self) -> usize { self.cancel_handles.lock().unwrap().len() }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn apply_extension_loading(
@@ -288,12 +300,20 @@ impl ExtensionsPageHandler {
             .global::<ExtensionDetailsState>()
             .on_reject({
                 let main_window_weak = main_window_weak.clone();
+                let state_manager = state_manager.clone();
                 let prompt_queue = prompt_queue.clone();
                 move || {
                     if let Some(main_window) = main_window_weak.upgrade() {
                         let details_state = main_window.global::<ExtensionDetailsState>();
+                        let package_name = details_state.get_item().package_name.to_string();
+                        let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
                         Self::clear_modal_state(&details_state);
                         Self::show_next_queued_prompt(&main_window, &prompt_queue);
+                        if is_unsigned_start {
+                            state_manager
+                                .get_extension_handler()
+                                .reject_unsigned_extension(&package_name);
+                        }
                     }
                 }
             });
@@ -576,64 +596,104 @@ impl PageHandler for ExtensionsPageHandler {
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
         let prompt_queue = self.prompt_queue.clone();
+        let handler = state_manager.get_extension_handler();
 
-        tokio::spawn(
-            async move {
-                let handler = state_manager.get_extension_handler();
-                let _cancel_unsigned = handler.on_unsigned_extension.listen({
-                    let main_window_weak = main_window_weak.clone();
-                    let cache_dir = state_manager.get_cache_dir();
-                    let prompt_queue = prompt_queue.clone();
-                    move |unsigned| {
-                        Self::enqueue_or_show_prompt(
-                            main_window_weak.clone(),
-                            prompt_queue.clone(),
-                            PendingExtensionPrompt {
-                                manifest: Box::new(unsigned.manifest.clone()),
-                                local_package_path: String::new(),
-                                cache_dir: cache_dir.clone(),
-                                is_unsigned: true,
-                                unsigned_manifest_path: Some(unsigned.manifest_path.clone()),
-                            },
-                        );
-                    }
-                });
-
-                let _cancel_ext = handler.on_extensions_updated.listen({
-                    let main_window_weak = main_window_weak.clone();
-                    let state_manager = state_manager.clone();
-                    move |_| {
-                        let main_window_weak = main_window_weak.clone();
-                        let state_manager = state_manager.clone();
-                        tokio::spawn(
-                            Self::refresh_extensions_view(main_window_weak, state_manager)
-                                .in_current_span(),
-                        );
-                    }
-                });
-
-                let _cancel_pref = handler.on_preferences_updated.listen({
-                    let main_window_weak = main_window_weak.clone();
-                    let state_manager = state_manager.clone();
-                    move |_| {
-                        let main_window_weak = main_window_weak.clone();
-                        let state_manager = state_manager.clone();
-                        tokio::spawn(
-                            async move {
-                                Self::refresh_preferences(main_window_weak, state_manager).await;
-                            }
-                            .in_current_span(),
-                        );
-                    }
-                });
+        let cancel_unsigned = handler.on_unsigned_extension.listen({
+            let main_window_weak = main_window_weak.clone();
+            let cache_dir = state_manager.get_cache_dir();
+            let prompt_queue = prompt_queue.clone();
+            move |unsigned| {
+                Self::enqueue_or_show_prompt(
+                    main_window_weak.clone(),
+                    prompt_queue.clone(),
+                    PendingExtensionPrompt {
+                        manifest: Box::new(unsigned.manifest.clone()),
+                        local_package_path: String::new(),
+                        cache_dir: cache_dir.clone(),
+                        is_unsigned: true,
+                        unsigned_manifest_path: Some(unsigned.manifest_path.clone()),
+                    },
+                );
             }
-            .in_current_span(),
-        );
+        });
+
+        let cancel_ext = handler.on_extensions_updated.listen({
+            let main_window_weak = main_window_weak.clone();
+            let state_manager = state_manager.clone();
+            let is_visible = self.is_visible.clone();
+            move |_| {
+                if !is_visible.load(Ordering::Relaxed) {
+                    return;
+                }
+                let main_window_weak = main_window_weak.clone();
+                let state_manager = state_manager.clone();
+                tokio::spawn(
+                    Self::refresh_extensions_view(main_window_weak, state_manager)
+                        .in_current_span(),
+                );
+            }
+        });
+
+        let cancel_remote = handler.on_remote_manifests_updated.listen({
+            let main_window_weak = main_window_weak.clone();
+            let state_manager = state_manager.clone();
+            let is_visible = self.is_visible.clone();
+            move |_| {
+                if !is_visible.load(Ordering::Relaxed) {
+                    return;
+                }
+                let main_window_weak = main_window_weak.clone();
+                let state_manager = state_manager.clone();
+                tokio::spawn(
+                    Self::refresh_extensions_view(main_window_weak, state_manager)
+                        .in_current_span(),
+                );
+            }
+        });
+
+        let cancel_pref = handler.on_preferences_updated.listen({
+            let main_window_weak = main_window_weak.clone();
+            let state_manager = state_manager.clone();
+            move |_| {
+                let main_window_weak = main_window_weak.clone();
+                let state_manager = state_manager.clone();
+                tokio::spawn(
+                    async move {
+                        Self::refresh_preferences(main_window_weak, state_manager).await;
+                    }
+                    .in_current_span(),
+                );
+            }
+        });
+
+        {
+            let mut handles = self.cancel_handles.lock().unwrap();
+            handles.push(cancel_unsigned);
+            handles.push(cancel_ext);
+            handles.push(cancel_remote);
+            handles.push(cancel_pref);
+        }
+
+        let cache_dir = state_manager.get_cache_dir();
+        for unsigned in handler.get_pending_unsigned_extensions() {
+            Self::enqueue_or_show_prompt(
+                main_window_weak.clone(),
+                prompt_queue.clone(),
+                PendingExtensionPrompt {
+                    manifest: Box::new(unsigned.manifest),
+                    local_package_path: String::new(),
+                    cache_dir: cache_dir.clone(),
+                    is_unsigned: true,
+                    unsigned_manifest_path: Some(unsigned.manifest_path),
+                },
+            );
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_show(&self) {
         tracing::info!("ExtensionsPageHandler: on_show");
+        self.is_visible.store(true, Ordering::Relaxed);
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
 
@@ -645,6 +705,7 @@ impl PageHandler for ExtensionsPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) {
         tracing::info!("ExtensionsPageHandler: on_hide");
+        self.is_visible.store(false, Ordering::Relaxed);
         self.main_window
             .global::<ExtensionsPageProps>()
             .set_extensions(ModelRc::default());

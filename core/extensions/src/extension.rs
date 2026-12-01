@@ -19,7 +19,8 @@ use extensions_proto::moosync::types::{
     OauthCallbackResponse, PerformAccountLoginRequest, PerformAccountLoginResponse,
     PlaybackDetailsRequestedRequest, PlaybackDetailsRequestedResponse, PlayerLoadTrackRequest,
     PlayerLoadTrackResponse, PlayerPauseRequest, PlayerPauseResponse, PlayerPlayRequest,
-    PlayerPlayResponse, PlayerSeekRequest, PlayerSeekResponse, PlayerSetVolumeRequest,
+    PlayerPlayResponse, PlayerQueueNextTrackRequest, PlayerQueueNextTrackResponse,
+    PlayerSeekRequest, PlayerSeekResponse, PlayerSetAudioConfigRequest, PlayerSetVolumeRequest,
     PlayerSetVolumeResponse, PlayerState, PlayerStateChangedRequest, PlayerStateChangedResponse,
     PlayerStopRequest, PlayerStopResponse, PlaylistAddedRequest, PlaylistAddedResponse,
     PlaylistRemovedRequest, PlaylistRemovedResponse, PreferenceChangedRequest,
@@ -43,8 +44,9 @@ use prost::Message;
 use semver::Version;
 use tempdir::TempDir;
 use tokio::sync::{mpsc::UnboundedSender, watch};
+use tracing::Instrument;
 use types::{
-    player::{AudioPlayerContext, PlayerError, ValidSrc},
+    player::{AudioPlayerContext, PlaybackAudioConfig, PlayerError, ValidSrc},
     prelude::{ScopeListExt, core_to_proto_duration},
 };
 use zip_extensions::zip_extract::zip_extract;
@@ -797,6 +799,12 @@ impl Extension {
         PlayerLoadTrackRequest,
         PlayerLoadTrackResponse
     );
+    delegate_command!(
+        player_queue_next_track,
+        PlayerQueueNextTrack,
+        PlayerQueueNextTrackRequest,
+        PlayerQueueNextTrackResponse
+    );
     delegate_command!(app_exit, AppExit, AppExitRequest, AppExitResponse);
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -876,20 +884,30 @@ impl From<&Extension> for ExtensionDetail {
 }
 
 pub trait ExtensionGroupExt {
-    fn with<F, Fut, R>(&self, f: F) -> futures::stream::FuturesUnordered<Fut>
+    fn with<'a, F, Fut, R>(
+        &'a self,
+        f: F,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = R> + Send + 'a>>
     where
-        F: Fn(Arc<Extension>) -> Fut,
-        Fut: std::future::Future<Output = R>;
+        F: Fn(Arc<Extension>) -> Fut + Send + Sync + 'a,
+        Fut: std::future::Future<Output = R> + Send + 'a,
+        R: Send + 'a;
 }
 
 impl ExtensionGroupExt for [Arc<Extension>] {
     #[tracing::instrument(level = "trace", skip_all)]
-    fn with<F, Fut, R>(&self, f: F) -> futures::stream::FuturesUnordered<Fut>
+    fn with<'a, F, Fut, R>(
+        &'a self,
+        f: F,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = R> + Send + 'a>>
     where
-        F: Fn(Arc<Extension>) -> Fut,
-        Fut: std::future::Future<Output = R>,
+        F: Fn(Arc<Extension>) -> Fut + Send + Sync + 'a,
+        Fut: std::future::Future<Output = R> + Send + 'a,
+        R: Send + 'a,
     {
-        self.iter().map(|ext| f(Arc::clone(ext))).collect()
+        let futures: futures::stream::FuturesUnordered<Fut> =
+            self.iter().map(|ext| f(Arc::clone(ext))).collect();
+        Box::pin(futures)
     }
 }
 
@@ -1004,6 +1022,186 @@ impl AudioPlayerContext for Extension {
         .await
         .map_err(|e| PlayerError::Custom(e.to_string()))?;
 
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn supports_gapless(&self) -> bool {
+        self.manifest
+            .contains_scope(ExtensionProviderScope::PlayerProvider)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn supports_normalization(&self) -> bool {
+        self.manifest
+            .contains_scope(ExtensionProviderScope::PlayerProvider)
+    }
+
+    /// `AudioPlayerContext::set_config` is synchronous so preference listeners
+    /// can update config without awaiting; `delegate_command!` generates an
+    /// `async fn(&self, ...)` that cannot outlive `self` inside `tokio::spawn`,
+    /// so we clone `self.context` and `package_name` for background dispatch.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_config(&self, config: PlaybackAudioConfig) {
+        if !self
+            .manifest
+            .contains_scope(ExtensionProviderScope::PlayerProvider)
+        {
+            return;
+        }
+        let context = Arc::clone(&self.context);
+        let package_name = self.manifest.package_name.clone();
+        tokio::spawn(
+            async move {
+                let cmd = ExtensionCommand {
+                    package_name: package_name.clone(),
+                    event: Some(extension_command::Event::PlayerSetAudioConfig(
+                        PlayerSetAudioConfigRequest {
+                            gapless_enabled: config.gapless_enabled,
+                            crossfade_duration_ms: config.crossfade_duration.as_millis() as u32,
+                            volume_normalization: config.volume_normalization,
+                            target_lufs: config.target_lufs,
+                        },
+                    )),
+                };
+                if let Ok(ctx) = context.wait().await
+                    && let Err(err) = ctx.execute_command(cmd).await
+                {
+                    tracing::debug!(
+                        "Extension {} player_set_audio_config failed: {:?}",
+                        package_name,
+                        err
+                    );
+                }
+            }
+            .in_current_span(),
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn queue_next_src<'a>(
+        &self,
+        src: ValidSrc<'a>,
+        _events_tx: UnboundedSender<PlayerEvent>,
+    ) -> Result<bool, PlayerError> {
+        if !self
+            .manifest
+            .contains_scope(ExtensionProviderScope::PlayerProvider)
+        {
+            return Ok(false);
+        }
+        match self
+            .player_queue_next_track(PlayerQueueNextTrackRequest {
+                src: src.inner().to_string(),
+                song: None,
+            })
+            .await
+        {
+            Ok(resp) => Ok(resp.queued),
+            Err(err) => {
+                tracing::debug!(
+                    "Extension {} player_queue_next_track failed: {:?}",
+                    self.get_package_name(),
+                    err
+                );
+                Ok(false)
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fade_out(&self, duration: Duration) -> Result<(), PlayerError> {
+        let start_volume = self.player_data.volume.load(Ordering::SeqCst);
+        if duration.is_zero() || start_volume == 0 {
+            return self.stop().await;
+        }
+        let context = Arc::clone(&self.context);
+        let package_name = self.manifest.package_name.clone();
+        tokio::spawn(
+            async move {
+                let Ok(ctx) = context.wait().await else {
+                    return;
+                };
+                let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
+                let step_dur = duration / steps;
+                for step in 1..=steps {
+                    let frac = 1.0 - (step as f32 / steps as f32);
+                    let vol = ((start_volume as f32) * frac).round() as u8;
+                    let _ = ctx
+                        .execute_command(ExtensionCommand {
+                            package_name: package_name.clone(),
+                            event: Some(extension_command::Event::PlayerSetVolume(
+                                PlayerSetVolumeRequest { volume: vol as u32 },
+                            )),
+                        })
+                        .await;
+                    tokio::time::sleep(step_dur).await;
+                }
+                let _ = ctx
+                    .execute_command(ExtensionCommand {
+                        package_name: package_name.clone(),
+                        event: Some(extension_command::Event::PlayerStop(PlayerStopRequest {})),
+                    })
+                    .await;
+                let _ = ctx
+                    .execute_command(ExtensionCommand {
+                        package_name,
+                        event: Some(extension_command::Event::PlayerSetVolume(
+                            PlayerSetVolumeRequest {
+                                volume: start_volume as u32,
+                            },
+                        )),
+                    })
+                    .await;
+            }
+            .in_current_span(),
+        );
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fade_in_src<'a>(
+        &self,
+        src: ValidSrc<'a>,
+        duration: Duration,
+        events_tx: UnboundedSender<PlayerEvent>,
+    ) -> Result<(), PlayerError> {
+        let target_volume = self.player_data.volume.load(Ordering::SeqCst);
+        if duration.is_zero() || target_volume == 0 {
+            self.set_src(src, events_tx).await?;
+            return self.play().await;
+        }
+        let _ = self
+            .player_set_volume(PlayerSetVolumeRequest { volume: 0 })
+            .await;
+        self.set_src(src, events_tx).await?;
+        self.play().await?;
+
+        let context = Arc::clone(&self.context);
+        let package_name = self.manifest.package_name.clone();
+        tokio::spawn(
+            async move {
+                let Ok(ctx) = context.wait().await else {
+                    return;
+                };
+                let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
+                let step_dur = duration / steps;
+                for step in 1..=steps {
+                    let frac = step as f32 / steps as f32;
+                    let vol = ((target_volume as f32) * frac).round() as u8;
+                    let _ = ctx
+                        .execute_command(ExtensionCommand {
+                            package_name: package_name.clone(),
+                            event: Some(extension_command::Event::PlayerSetVolume(
+                                PlayerSetVolumeRequest { volume: vol as u32 },
+                            )),
+                        })
+                        .await;
+                    tokio::time::sleep(step_dur).await;
+                }
+            }
+            .in_current_span(),
+        );
         Ok(())
     }
 }

@@ -91,6 +91,87 @@ impl From<DecoderError> for SeekError {
     fn from(e: DecoderError) -> SeekError { SeekError::Other(Arc::new(e)) }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ReplayGainInfo {
+    pub track_gain_db: Option<f32>,
+    pub track_peak: Option<f32>,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn parse_replay_gain_db(raw: &str) -> Option<f32> {
+    let trimmed = raw
+        .trim()
+        .strip_suffix("dB")
+        .or_else(|| raw.trim().strip_suffix("db"))
+        .or_else(|| raw.trim().strip_suffix("DB"))
+        .unwrap_or(raw)
+        .trim();
+    trimmed.parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
+const TAG_REPLAYGAIN_TRACK_GAIN: &str = "REPLAYGAIN_TRACK_GAIN";
+const TAG_R128_TRACK_GAIN: &str = "R128_TRACK_GAIN";
+const TAG_REPLAYGAIN_TRACK_PEAK: &str = "REPLAYGAIN_TRACK_PEAK";
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn parse_r128_gain_db(raw: &str) -> Option<f32> {
+    let q78 = raw.trim().parse::<f32>().ok().filter(|v| v.is_finite())?;
+    // Per RFC 7845 Section 5.1 & 5.2 (Ogg Opus), R128_TRACK_GAIN is a Q7.8
+    // signed fixed-point value in 1/256 dB units relative to the EBU R128
+    // -23 LUFS reference. Shift by +5 dB to align with ReplayGain 2.0 (-18
+    // LUFS).
+    Some(q78 / 256.0 + 5.0)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn parse_replay_gain_peak(raw: &str) -> Option<f32> {
+    raw.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn read_metadata_entry(dict: &rsmpeg::avutil::AVDictionaryRef<'_>, key: &str) -> Option<String> {
+    let c_key = CString::new(key).ok()?;
+    let entry = dict.get(&c_key, None, 0)?;
+    Some(entry.value().to_string_lossy().into_owned())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn extract_replay_gain(
+    format_ctx: &AVFormatContextInput,
+    stream_idx: usize,
+) -> Option<ReplayGainInfo> {
+    let mut info = ReplayGainInfo::default();
+    let stream_meta = format_ctx
+        .streams()
+        .get(stream_idx)
+        .and_then(|s| s.metadata());
+    let container_meta = format_ctx.metadata();
+
+    for meta in [stream_meta, container_meta].into_iter().flatten() {
+        if info.track_gain_db.is_none() {
+            if let Some(val) = read_metadata_entry(&meta, TAG_REPLAYGAIN_TRACK_GAIN) {
+                info.track_gain_db = parse_replay_gain_db(&val);
+            } else if let Some(val) = read_metadata_entry(&meta, TAG_R128_TRACK_GAIN) {
+                info.track_gain_db = parse_r128_gain_db(&val);
+            }
+        }
+        if info.track_peak.is_none()
+            && let Some(val) = read_metadata_entry(&meta, TAG_REPLAYGAIN_TRACK_PEAK)
+        {
+            info.track_peak = parse_replay_gain_peak(&val);
+        }
+    }
+
+    if info.track_gain_db.is_some() || info.track_peak.is_some() {
+        Some(info)
+    } else {
+        None
+    }
+}
+
 pub struct FFMPEGDecoder {
     format_ctx: AVFormatContextInput,
     stream_idx: usize,
@@ -101,6 +182,7 @@ pub struct FFMPEGDecoder {
     requested_seek_timestamp: i64,
     output_sample_rate: u32,
     demuxer_eof: bool,
+    replay_gain: Option<ReplayGainInfo>,
     #[cfg(target_os = "android")]
     _owned_fd: Option<std::os::fd::OwnedFd>,
 }
@@ -292,13 +374,15 @@ impl FFMPEGDecoder {
         };
 
         let swr_ctx = Self::initialize_swr_context(&codec_ctx, target_sample_rate as i32)?;
+        let replay_gain = extract_replay_gain(&format_ctx, stream_idx);
         trace!(
-            "Stream details: bitrate: {}, channels: {}, codec: {:?}, source_rate: {}, output_rate: {}",
+            "Stream details: bitrate: {}, channels: {}, codec: {:?}, source_rate: {}, output_rate: {}, replay_gain: {:?}",
             codec_ctx.bit_rate,
             codec_ctx.ch_layout.nb_channels,
             codec_ctx.codec,
             codec_ctx.sample_rate,
-            target_sample_rate
+            target_sample_rate,
+            replay_gain
         );
 
         Ok(FFMPEGDecoder {
@@ -311,10 +395,14 @@ impl FFMPEGDecoder {
             requested_seek_timestamp: 0,
             output_sample_rate: target_sample_rate,
             demuxer_eof: false,
+            replay_gain,
             #[cfg(target_os = "android")]
             _owned_fd: owned_fd,
         })
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn replay_gain(&self) -> Option<ReplayGainInfo> { self.replay_gain }
 
     /// Resamples audio samples from `in_data` and appends them to
     /// `self.current_frame`. Pass `in_data = null` and `in_count = 0` to

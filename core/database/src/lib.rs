@@ -21,4 +21,7 @@ pub mod utils;
 #[cfg(test)]
 mod utils_test;
 
+pub use analytics::{
+    PagedArtistAnalytics, PagedGenreAnalytics, PagedListeningHistory, PagedSongAnalytics,
+};
 pub use database::{Database, DatabaseInterceptor, InterceptedDatabase};

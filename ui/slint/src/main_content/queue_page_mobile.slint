@@ -1,3 +1,4 @@
+import { ListView } from "std-widgets.slint";
 import {
     SongModel,
     LyricLineModel,
@@ -669,33 +670,23 @@ export component QueuePageMobile inherits Rectangle {
                     Rectangle {
                         vertical-stretch: 1;
 
-                        queue_list := Flickable {
-                            x: 0px;
-                            y: 0px;
+                        queue_list := ListView {
                             width: 100%;
-                            height: Math.min(
-                                parent.height,
-                                QueuePageProps.queue.length * (Theme.mobileSongListItemHeight + Theme.spacingXs)
-                                + (QueuePageProps.autoplay_queue.length > 0 ? Theme.sizeXl + QueuePageProps.autoplay_queue.length * (Theme.mobileSongListItemHeight + Theme.spacingXs) : 0px));
-                            content-width: self.width;
-                            content-height: queue_content.preferred-height;
-                            interactive: root.drag-source-idx == -1;
+                            height: 100%;
+                            horizontal-scrollbar-policy: always-off;
 
-                            queue_content := VerticalLayout {
-                                width: parent.width;
-                                alignment: start;
-
-                                for song[idx] in QueuePageProps.queue: VerticalLayout {
-                                    property <int> mapped-idx: root.drag_source_autoplay ? idx : root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx);
+                            for index in (QueuePageProps.queue.length + (QueuePageProps.autoplay_queue.length > 0 ? 1 + QueuePageProps.autoplay_queue.length : 0)): VerticalLayout {
+                                if (index < QueuePageProps.queue.length): VerticalLayout {
+                                    property <int> mapped-idx: root.drag_source_autoplay ? index : root.get-mapped-idx(index, root.drag-source-idx, root.drag-target-idx);
                                     property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
 
-                                    if (root.drag_source_autoplay && !root.drag_target_autoplay && idx == root.drag-target-idx): VerticalLayout {
+                                    if (root.drag_source_autoplay && !root.drag_target_autoplay && index == root.drag-target-idx): VerticalLayout {
                                         padding-bottom: Theme.spacingXs;
 
                                         QueueItemMobile {
                                             song: QueuePageProps.autoplay_queue[root.drag-source-idx];
-                                            item-idx: idx;
-                                            model-idx: idx;
+                                            item-idx: index;
+                                            model-idx: index;
                                             is-ghost: true;
                                             draggable: false;
                                         }
@@ -706,10 +697,10 @@ export component QueuePageMobile inherits Rectangle {
 
                                         QueueItemMobile {
                                             song: mapped-song;
-                                            item-idx: idx;
+                                            item-idx: index;
                                             model-idx: mapped-idx;
                                             is-active: mapped-idx == QueuePageProps.active-idx;
-                                            is-ghost: root.drag_source_autoplay ? false : (mapped-idx == root.drag-source-idx && idx == root.drag-target-idx);
+                                            is-ghost: root.drag_source_autoplay ? false : (mapped-idx == root.drag-source-idx && index == root.drag-target-idx);
                                             drag-source-idx <=> root.drag-source-idx;
                                             drag-target-idx <=> root.drag-target-idx;
                                             drag_source_autoplay <=> root.drag_source_autoplay;
@@ -730,63 +721,66 @@ export component QueuePageMobile inherits Rectangle {
                                     }
                                 }
 
-                                if (root.drag_source_autoplay && !root.drag_target_autoplay && root.drag-target-idx >= QueuePageProps.queue.length): VerticalLayout {
-                                    padding-bottom: Theme.spacingXs;
+                                if (index == QueuePageProps.queue.length): VerticalLayout {
+                                    if (root.drag_source_autoplay && !root.drag_target_autoplay && root.drag-target-idx >= QueuePageProps.queue.length): VerticalLayout {
+                                        padding-bottom: Theme.spacingXs;
 
-                                    QueueItemMobile {
-                                        song: QueuePageProps.autoplay_queue[root.drag-source-idx];
-                                        item-idx: QueuePageProps.queue.length;
-                                        model-idx: QueuePageProps.queue.length;
-                                        is-ghost: true;
-                                        draggable: false;
-                                    }
-                                }
-
-                                if (QueuePageProps.autoplay_queue.length > 0): HorizontalLayout {
-                                    height: Theme.sizeXl;
-                                    spacing: Theme.spacingMd;
-
-                                    VerticalLayout {
-                                        alignment: center;
-                                        horizontal-stretch: 1;
-
-                                        Rectangle {
-                                            height: Theme.borderWidth;
-                                            background: Theme.textSecondary.transparentize(0.6);
+                                        QueueItemMobile {
+                                            song: QueuePageProps.autoplay_queue[root.drag-source-idx];
+                                            item-idx: QueuePageProps.queue.length;
+                                            model-idx: QueuePageProps.queue.length;
+                                            is-ghost: true;
+                                            draggable: false;
                                         }
                                     }
 
-                                    Text {
-                                        text: @tr("Auto-play Queue");
-                                        font-size: Theme.caption;
-                                        font-weight: 600;
-                                        color: Theme.textSecondary;
-                                        vertical-alignment: center;
-                                    }
+                                    HorizontalLayout {
+                                        height: Theme.sizeXl;
+                                        spacing: Theme.spacingMd;
 
-                                    VerticalLayout {
-                                        alignment: center;
-                                        horizontal-stretch: 1;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
 
-                                        Rectangle {
-                                            height: Theme.borderWidth;
-                                            background: Theme.textSecondary.transparentize(0.6);
+                                            Rectangle {
+                                                height: Theme.borderWidth;
+                                                background: Theme.textSecondary.transparentize(0.6);
+                                            }
+                                        }
+
+                                        Text {
+                                            text: @tr("Auto-play Queue");
+                                            font-size: Theme.caption;
+                                            font-weight: 600;
+                                            color: Theme.textSecondary;
+                                            vertical-alignment: center;
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+
+                                            Rectangle {
+                                                height: Theme.borderWidth;
+                                                background: Theme.textSecondary.transparentize(0.6);
+                                            }
                                         }
                                     }
                                 }
 
-                                for song[idx] in QueuePageProps.autoplay_queue: VerticalLayout {
+                                if (index > QueuePageProps.queue.length): VerticalLayout {
                                     padding-bottom: Theme.spacingXs;
 
-                                    property <int> mapped-idx: (root.drag_source_autoplay && root.drag_target_autoplay) ? root.get-mapped-idx(idx, root.drag-source-idx, root.drag-target-idx) : idx;
+                                    property <int> autoplay-idx: index - QueuePageProps.queue.length - 1;
+                                    property <int> mapped-idx: (root.drag_source_autoplay && root.drag_target_autoplay) ? root.get-mapped-idx(autoplay-idx, root.drag-source-idx, root.drag-target-idx) : autoplay-idx;
                                     property <SongModel> mapped-song: QueuePageProps.autoplay_queue[mapped-idx];
 
                                     QueueItemMobile {
                                         song: mapped-song;
-                                        item-idx: idx;
+                                        item-idx: autoplay-idx;
                                         model-idx: mapped-idx;
                                         is-active: false;
-                                        is-ghost: root.drag_source_autoplay ? (root.drag_target_autoplay ? (mapped-idx == root.drag-source-idx && idx == root.drag-target-idx) : (idx == root.drag-source-idx)) : false;
+                                        is-ghost: root.drag_source_autoplay ? (root.drag_target_autoplay ? (mapped-idx == root.drag-source-idx && autoplay-idx == root.drag-target-idx) : (autoplay-idx == root.drag-source-idx)) : false;
                                         draggable: true;
                                         accept-drop: true;
                                         drag-prefix: "autoplay:";

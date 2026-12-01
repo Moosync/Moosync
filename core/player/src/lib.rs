@@ -323,21 +323,36 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn transition_to_current_song(&self, try_crossfade: bool) {
         if try_crossfade && let Some(song) = self.player_data.current_song() {
+            // Update now-playing UI and state immediately on user click/skip,
+            // before awaiting URL resolution or crossfade decoding.
+            self.emit_song_changed_metadata(Some(song.clone()));
+            self.player_data
+                .emit_player_event(Event::Loading(LoadingEvent {}));
             let duration = self.player.get_config().crossfade_duration;
             match self.player.crossfade_to_song(&song, duration).await {
                 Ok(true) => {
-                    self.emit_song_changed_metadata(Some(song));
                     self.player_data.set_is_playing(true);
                     self.player_data.emit_player_event(Event::Play(true));
                     let _ = self.resolve_next_tx.send(());
                     return;
                 }
-                Ok(false) => {}
+                Ok(false) => {
+                    self.load_current_song_without_metadata(&song).await;
+                    if let Err(e) = self.play().await {
+                        tracing::error!("Failed to play song: {:?}", e);
+                    }
+                    return;
+                }
                 Err(e) => {
                     tracing::error!(
                         "Crossfade on skip failed, falling back to hard switch: {:?}",
                         e
                     );
+                    self.load_current_song_without_metadata(&song).await;
+                    if let Err(e) = self.play().await {
+                        tracing::error!("Failed to play song: {:?}", e);
+                    }
+                    return;
                 }
             }
         }
@@ -345,6 +360,15 @@ impl PlayerHandler {
         self.trigger_song_changed().await;
         if let Err(e) = self.play().await {
             tracing::error!("Failed to play song: {:?}", e);
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn load_current_song_without_metadata(&self, song: &Song) {
+        if let Err(e) = self.player.set_src(song).await {
+            tracing::error!("Failed to load song: {:?}", e);
+            let _ = self.player.stop().await;
+            self.player_data.emit_player_event(Event::Pause(true));
         }
     }
 

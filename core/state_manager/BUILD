@@ -21,6 +21,8 @@ rust_library(
     srcs = [
         "src/android.rs",
         "src/error.rs",
+        "src/hooks/analytics.rs",
+        "src/hooks/analytics_test.rs",
         "src/hooks/cover_art.rs",
         "src/hooks/cover_art_integration_test.rs",
         "src/hooks/cover_art_test.rs",
@@ -36,6 +38,8 @@ rust_library(
         "src/hooks/registries_test.rs",
         "src/hooks/scanner.rs",
         "src/hooks/scanner_test.rs",
+        "src/hooks/scrobble.rs",
+        "src/hooks/scrobble_test.rs",
         "src/interceptors/mod.rs",
         "src/lib.rs",
         "src/lib_test.rs",

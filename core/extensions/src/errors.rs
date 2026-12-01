@@ -149,4 +149,10 @@ pub enum ExtensionError {
 
     #[error("Extension '{package_name}' has invalid platform identifier '{value}'")]
     InvalidPlatform { package_name: String, value: String },
+
+    #[error("Extension '{package_name}' is missing required scope '{scope:?}'")]
+    MissingScope {
+        package_name: String,
+        scope: extensions_proto::moosync::types::ExtensionProviderScope,
+    },
 }

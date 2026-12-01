@@ -390,6 +390,7 @@ fn test_to_extension_item_with_permissions_and_scopes() {
     ProviderScope::PlayerDataEvents
 )]
 #[case(ExtensionProviderScope::PlayerProvider, ProviderScope::PlayerProvider)]
+#[case(ExtensionProviderScope::Analytics, ProviderScope::Analytics)]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_provider_scope_from_proto(

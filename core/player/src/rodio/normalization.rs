@@ -22,9 +22,11 @@ use crate::rodio::decoder::ReplayGainInfo;
 const REPLAYGAIN_REFERENCE_LUFS: f32 = -18.0;
 const MIN_GAIN_DB: f32 = -12.0;
 const MAX_GAIN_DB: f32 = 12.0;
-const MAX_SLEW_DB_PER_SEC: f32 = 4.0;
+const INITIAL_SLEW_DB_PER_SEC: f32 = 18.0;
+const STEADY_SLEW_DB_PER_SEC: f32 = 4.0;
+const INITIAL_CONVERGENCE_CHUNKS: u32 = 10; // ~1s fast convergence so crossfades are normalized
 const SOFT_CLIP_THRESHOLD: f32 = 0.891_250_9; // -1.0 dBFS
-const WARMUP_CHUNKS: u32 = 4; // ~400ms before dynamic gain adjusts
+const WARMUP_CHUNKS: u32 = 1; // ~100ms before dynamic gain adjusts (uses Mode::M)
 
 #[derive(Debug)]
 pub struct NormalizationConfigHandle {
@@ -102,7 +104,8 @@ pub struct NormalizedSource<S> {
     chunks_processed: u32,
     current_gain: f32,
     target_gain: f32,
-    max_slew_factor_per_sample: f32,
+    initial_slew_factor_per_sample: f32,
+    steady_slew_factor_per_sample: f32,
 }
 
 impl<S: Source<Item = f32>> NormalizedSource<S> {
@@ -121,16 +124,18 @@ impl<S: Source<Item = f32>> NormalizedSource<S> {
         let ebur = if has_static_gain {
             None
         } else {
-            EbuR128::new(channels as u32, sample_rate, Mode::S | Mode::I).ok()
+            EbuR128::new(channels as u32, sample_rate, Mode::M | Mode::S | Mode::I).ok()
         };
 
         let initial_gain = replay_gain
             .map(|rg| compute_replaygain_linear(rg, config.target_lufs()))
             .unwrap_or(1.0);
 
-        let total_samples_per_sec = (sample_rate as f32) * (channels as f32);
-        let max_slew_db_per_sample = MAX_SLEW_DB_PER_SEC / total_samples_per_sec.max(1.0);
-        let max_slew_factor_per_sample = db_to_linear(max_slew_db_per_sample);
+        let total_samples_per_sec = ((sample_rate as f32) * (channels as f32)).max(1.0);
+        let initial_slew_factor_per_sample =
+            db_to_linear(INITIAL_SLEW_DB_PER_SEC / total_samples_per_sec);
+        let steady_slew_factor_per_sample =
+            db_to_linear(STEADY_SLEW_DB_PER_SEC / total_samples_per_sec);
 
         Self {
             source,
@@ -144,7 +149,8 @@ impl<S: Source<Item = f32>> NormalizedSource<S> {
             chunks_processed: 0,
             current_gain: initial_gain,
             target_gain: initial_gain,
-            max_slew_factor_per_sample,
+            initial_slew_factor_per_sample,
+            steady_slew_factor_per_sample,
         }
     }
 
@@ -178,6 +184,11 @@ impl<S: Source<Item = f32>> NormalizedSource<S> {
                 ebur.loudness_shortterm()
                     .ok()
                     .filter(|v| v.is_finite() && *v > -70.0)
+            })
+            .or_else(|| {
+                ebur.loudness_momentary()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v > -70.0)
             });
 
         if let Some(lufs) = measured_lufs {
@@ -194,12 +205,15 @@ impl<S: Source<Item = f32>> NormalizedSource<S> {
             self.current_gain = desired_gain;
             return self.current_gain;
         }
-        if self.current_gain < desired_gain {
-            self.current_gain =
-                (self.current_gain * self.max_slew_factor_per_sample).min(desired_gain);
+        let factor = if self.chunks_processed < INITIAL_CONVERGENCE_CHUNKS {
+            self.initial_slew_factor_per_sample
         } else {
-            self.current_gain =
-                (self.current_gain / self.max_slew_factor_per_sample).max(desired_gain);
+            self.steady_slew_factor_per_sample
+        };
+        if self.current_gain < desired_gain {
+            self.current_gain = (self.current_gain * factor).min(desired_gain);
+        } else {
+            self.current_gain = (self.current_gain / factor).max(desired_gain);
         }
         self.current_gain
     }
@@ -270,8 +284,12 @@ impl<S: Source<Item = f32>> Source for NormalizedSource<S> {
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         self.analysis_buffer.clear();
         if let Some(ref mut ebur) = self.ebur {
-            *ebur = EbuR128::new(self.channels as u32, self.sample_rate, Mode::S | Mode::I)
-                .unwrap_or_else(|_| panic!("valid ebur128 params"));
+            *ebur = EbuR128::new(
+                self.channels as u32,
+                self.sample_rate,
+                Mode::M | Mode::S | Mode::I,
+            )
+            .unwrap_or_else(|_| panic!("valid ebur128 params"));
             self.chunks_processed = 0;
         }
         self.source.try_seek(pos)

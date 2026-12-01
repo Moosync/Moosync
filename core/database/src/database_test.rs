@@ -1959,3 +1959,146 @@ async fn test_remote_song_lyrics_with_offset_and_no_song_updated() {
     );
     assert_eq!(updated_count.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_analytics_v2_record_and_paged_queries() {
+    let db_context = db_context().await;
+    let TestDbContext { db, .. } = db_context;
+
+    let remote_song_1 = Song {
+        song: Some(InnerSong {
+            id: Some("remote-1".to_string()),
+            title: Some("Remote Track 1".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_id: Some("art-1".to_string()),
+            artist_name: Some("Artist One".to_string()),
+            ..Default::default()
+        }],
+        genre: vec![Genre {
+            genre_id: Some("gen-1".to_string()),
+            genre_name: Some("Electronic".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let remote_song_2 = Song {
+        song: Some(InnerSong {
+            id: Some("remote-2".to_string()),
+            title: Some("Remote Track 2".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_id: Some("art-2".to_string()),
+            artist_name: Some("Artist Two".to_string()),
+            ..Default::default()
+        }],
+        genre: vec![Genre {
+            genre_id: Some("gen-2".to_string()),
+            genre_name: Some("Ambient".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    db.record_playback_session(&remote_song_1, 1000, 120.0, true, false)
+        .await
+        .unwrap();
+    db.record_playback_session(&remote_song_1, 2000, 10.0, false, true)
+        .await
+        .unwrap();
+    db.record_playback_session(&remote_song_2, 3000, 60.0, true, false)
+        .await
+        .unwrap();
+
+    let page1 = db
+        .get_song_analytics(songs_proto::moosync::types::AnalyticsQueryOptions {
+            limit: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(page1.total_count, 2);
+    assert_eq!(page1.total_listen_time, 190.0);
+    assert_eq!(page1.songs.len(), 1);
+    assert_eq!(page1.songs[0].song_id, "remote-1");
+    assert_eq!(page1.songs[0].play_count, 2);
+    assert_eq!(page1.songs[0].skip_count, 1);
+    assert_eq!(page1.songs[0].complete_count, 1);
+    assert_eq!(
+        page1.songs[0]
+            .song
+            .as_ref()
+            .unwrap()
+            .song
+            .as_ref()
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Remote Track 1")
+    );
+    assert_eq!(page1.next_page_token.as_deref(), Some("1"));
+
+    let page2 = db
+        .get_song_analytics(songs_proto::moosync::types::AnalyticsQueryOptions {
+            limit: Some(1),
+            page_token: page1.next_page_token,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(page2.songs.len(), 1);
+    assert_eq!(page2.songs[0].song_id, "remote-2");
+    assert!(page2.next_page_token.is_none());
+
+    let windowed = db
+        .get_song_analytics(songs_proto::moosync::types::AnalyticsQueryOptions {
+            since_timestamp: Some(2500),
+            until_timestamp: Some(3500),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(windowed.total_count, 1);
+    assert_eq!(windowed.total_listen_time, 60.0);
+    assert_eq!(windowed.songs[0].song_id, "remote-2");
+
+    let artists = db
+        .get_top_artists(songs_proto::moosync::types::AnalyticsQueryOptions {
+            limit: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(artists.total_count, 2);
+    assert_eq!(artists.artists[0].artist_name, "Artist One");
+    assert_eq!(artists.next_page_token.as_deref(), Some("1"));
+
+    let genres = db
+        .get_top_genres(songs_proto::moosync::types::AnalyticsQueryOptions {
+            limit: Some(10),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(genres.total_count, 2);
+    assert_eq!(genres.genres[0].genre_name, "Electronic");
+
+    let history = db
+        .get_listening_history(songs_proto::moosync::types::AnalyticsQueryOptions {
+            since_timestamp: Some(1500),
+            limit: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(history.total_count, 2);
+    assert_eq!(history.entries[0].song_id, "remote-2");
+    assert!(history.entries[0].completed);
+    assert!(history.entries[0].song.is_some());
+    assert_eq!(history.next_page_token.as_deref(), Some("1"));
+}

@@ -83,11 +83,15 @@ pub fn filter_and_sort_songs(
         return songs;
     }
 
-    let lazy = songs
-        .as_any()
-        .downcast_ref::<LazySongVecModel<SongModel>>()
-        .expect("songs model must be a LazySongVecModel<SongModel>");
-    let mut filtered = lazy.filter_cloned(|song| song_matches_query(song, &query));
+    let mut filtered: Vec<SongModel> =
+        if let Some(lazy) = songs.as_any().downcast_ref::<LazySongVecModel<SongModel>>() {
+            lazy.filter_cloned(|song| song_matches_query(song, &query))
+        } else {
+            songs
+                .iter()
+                .filter(|song| song_matches_query(song, &query))
+                .collect()
+        };
 
     filtered.sort_by(|a, b| compare_songs(a, b, criterion, ascending));
 

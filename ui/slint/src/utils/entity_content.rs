@@ -271,16 +271,19 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                     let package_name = detail.package_name.clone();
                     let state_manager_ui = state_manager.clone();
                     let _ = weak.upgrade_in_event_loop(move |window| {
+                        let is_loading = {
+                            let mut guard = pagination.lock().unwrap();
+                            if !guard.contains_extension(&package_name) {
+                                return;
+                            }
+                            guard.update_after_fetch(&package_name, next_token);
+                            guard.is_any_loading()
+                        };
+
                         let mut current = P::get_songs(&window);
                         current.extend(map_songs_to_models(songs, Some(&detail)));
                         let model = make_lazy_song_model(&window, &state_manager_ui, current);
                         P::set_songs(&window, model);
-
-                        let is_loading = {
-                            let mut guard = pagination.lock().unwrap();
-                            guard.update_after_fetch(&package_name, next_token);
-                            guard.is_any_loading()
-                        };
                         P::set_loading(&window, is_loading);
                     });
                 }
@@ -366,17 +369,20 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                             let package_name = detail.package_name.clone();
                             let state_manager_ui = state_manager.clone();
                             let _ = weak.upgrade_in_event_loop(move |window| {
+                                let is_loading = {
+                                    let mut guard = pagination.lock().unwrap();
+                                    if !guard.contains_extension(&package_name) {
+                                        return;
+                                    }
+                                    guard.update_after_fetch(&package_name, next_token);
+                                    guard.is_any_loading()
+                                };
+
                                 let mut current = P::get_songs(&window);
                                 current.extend(map_songs_to_models(songs, Some(&detail)));
                                 let model =
                                     make_lazy_song_model(&window, &state_manager_ui, current);
                                 P::set_songs(&window, model);
-
-                                let is_loading = {
-                                    let mut guard = pagination.lock().unwrap();
-                                    guard.update_after_fetch(&package_name, next_token);
-                                    guard.is_any_loading()
-                                };
                                 P::set_loading(&window, is_loading);
                             });
                         }

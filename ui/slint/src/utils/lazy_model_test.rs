@@ -251,3 +251,290 @@ async fn test_lazy_card_model_max_len_exceeds_visible_items(
         lazy_model.max_len()
     );
 }
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_lazy_song_vec_model_sync_items_preserves_images_on_reorder(temp_dir_fixture: TempDir) {
+    let s1 = SongModel {
+        id: "s1".into(),
+        title: "Song 1".into(),
+        coverPathUrlLow: "http://cover1.jpg".into(),
+        ..Default::default()
+    };
+    let s2 = SongModel {
+        id: "s2".into(),
+        title: "Song 2".into(),
+        coverPathUrlLow: "http://cover2.jpg".into(),
+        ..Default::default()
+    };
+    let s3 = SongModel {
+        id: "s3".into(),
+        title: "Song 3".into(),
+        coverPathUrlLow: "http://cover3.jpg".into(),
+        ..Default::default()
+    };
+    let lazy_model = LazySongVecModel::new(
+        vec![s1.clone(), s2.clone(), s3.clone()],
+        100,
+        100,
+        temp_dir_fixture.path().to_path_buf(),
+        false,
+    );
+    let img1 = Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(2, 2));
+    let img2 = Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(3, 3));
+    lazy_model.set_row_image_for_test(0, img1);
+    lazy_model.set_row_image_for_test(1, img2);
+
+    lazy_model.sync_items(vec![s2, s3, s1]);
+
+    assert_eq!(lazy_model.row_count(), 3);
+    let r0 = lazy_model.row_data(0).unwrap();
+    let r1 = lazy_model.row_data(1).unwrap();
+    let r2 = lazy_model.row_data(2).unwrap();
+    assert_eq!(r0.id, "s2");
+    assert_eq!(
+        (r0.coverPathLow.size().width, r0.coverPathLow.size().height),
+        (3, 3)
+    );
+    assert_eq!(r1.id, "s3");
+    assert!(!r1.has_image_set());
+    assert_eq!(r2.id, "s1");
+    assert_eq!(
+        (r2.coverPathLow.size().width, r2.coverPathLow.size().height),
+        (2, 2)
+    );
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_lazy_song_vec_model_sync_items_length_change_and_cover_url_change(
+    temp_dir_fixture: TempDir,
+) {
+    let s1 = SongModel {
+        id: "s1".into(),
+        title: "Song 1".into(),
+        coverPathUrlLow: "http://cover1.jpg".into(),
+        ..Default::default()
+    };
+    let s2 = SongModel {
+        id: "s2".into(),
+        title: "Song 2".into(),
+        coverPathUrlLow: "http://cover2.jpg".into(),
+        ..Default::default()
+    };
+    let lazy_model = LazySongVecModel::new(
+        vec![s1, s2],
+        100,
+        100,
+        temp_dir_fixture.path().to_path_buf(),
+        false,
+    );
+    let img1 = Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(2, 2));
+    let img2 = Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(3, 3));
+    lazy_model.set_row_image_for_test(0, img1);
+    lazy_model.set_row_image_for_test(1, img2);
+
+    let s1_changed_cover = SongModel {
+        id: "s1".into(),
+        title: "Song 1".into(),
+        coverPathUrlLow: "http://cover1_new.jpg".into(),
+        ..Default::default()
+    };
+    let s3 = SongModel {
+        id: "s3".into(),
+        title: "Song 3".into(),
+        coverPathUrlLow: "http://cover3.jpg".into(),
+        ..Default::default()
+    };
+    let s2_same = SongModel {
+        id: "s2".into(),
+        title: "Song 2".into(),
+        coverPathUrlLow: "http://cover2.jpg".into(),
+        ..Default::default()
+    };
+
+    lazy_model.sync_items(vec![s2_same, s1_changed_cover, s3]);
+
+    assert_eq!(lazy_model.row_count(), 3);
+    assert_eq!(
+        (
+            lazy_model.row_data(0).unwrap().coverPathLow.size().width,
+            lazy_model.row_data(0).unwrap().coverPathLow.size().height
+        ),
+        (3, 3)
+    );
+    assert!(!lazy_model.row_data(1).unwrap().has_image_set());
+    assert!(!lazy_model.row_data(2).unwrap().has_image_set());
+}
+
+struct FuzzRng(u64);
+
+impl FuzzRng {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn gen_range(&mut self, upper: usize) -> usize {
+        if upper == 0 {
+            0
+        } else {
+            (self.next_u64() as usize) % upper
+        }
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn make_fuzz_songs(count: usize, rng: &mut FuzzRng) -> Vec<SongModel> {
+    (0..count)
+        .map(|i| {
+            let id_num = rng.gen_range(count.max(1));
+            SongModel {
+                id: format!("song_{id_num}").into(),
+                title: format!("Title {i}").into(),
+                coverPathUrlLow: format!("http://cover/{id_num}.jpg").into(),
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_lazy_model_stale_in_flight_ignored_after_sync(temp_dir_fixture: TempDir) {
+    let s1 = SongModel {
+        id: "s1".into(),
+        title: "Song 1".into(),
+        coverPathUrlLow: "http://cover1.jpg".into(),
+        ..Default::default()
+    };
+    let s2 = SongModel {
+        id: "s2".into(),
+        title: "Song 2".into(),
+        coverPathUrlLow: "http://cover2.jpg".into(),
+        ..Default::default()
+    };
+    let lazy_model = LazySongVecModel::new(
+        vec![s1.clone(), s2.clone()],
+        100,
+        100,
+        temp_dir_fixture.path().to_path_buf(),
+        false,
+    );
+
+    let _ = lazy_model.row_data(0);
+    assert_eq!(lazy_model.in_flight_for_test().len(), 1);
+    lazy_model.sync_items(vec![s2, s1]);
+
+    let stale_img = Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(4, 4));
+    lazy_model.complete_fetch_for_test(0, "http://cover1.jpg", Some(stale_img));
+
+    assert_eq!(lazy_model.row_data(0).unwrap().id, "s2");
+    assert!(!lazy_model.row_data(0).unwrap().has_image_set());
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn fuzz_lazy_model_virtualized_converges(temp_dir_fixture: TempDir) {
+    let dummy_img = Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(2, 2));
+
+    for seed in 1..=12_u64 {
+        let mut rng = FuzzRng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).max(1));
+        let initial_len = 35 + rng.gen_range(50);
+        let lazy_model = LazySongVecModel::new(
+            make_fuzz_songs(initial_len, &mut rng),
+            64,
+            0,
+            temp_dir_fixture.path().to_path_buf(),
+            false,
+        );
+        let max_len = lazy_model.max_len();
+        let mut window_start = 0_usize;
+        let visible_count = (max_len / 2).max(1);
+
+        for _ in 0..150 {
+            let count = lazy_model.row_count();
+            if count > 0 {
+                let end = (window_start + visible_count).min(count);
+                for row in window_start..end {
+                    let _ = lazy_model.row_data(row);
+                }
+            }
+
+            let pending = lazy_model.in_flight_for_test();
+            if !pending.is_empty() {
+                let pick = rng.gen_range(pending.len());
+                let (row, url) = &pending[pick];
+                let payload = if rng.gen_range(8) == 0 {
+                    None
+                } else {
+                    Some(dummy_img.clone())
+                };
+                lazy_model.complete_fetch_for_test(*row, url, payload);
+            }
+
+            match rng.gen_range(10) {
+                0..=3 if count > visible_count => {
+                    window_start = rng.gen_range(count - visible_count + 1);
+                }
+                4 => {
+                    let new_len = 20 + rng.gen_range(60);
+                    lazy_model.sync_items(make_fuzz_songs(new_len, &mut rng));
+                    window_start = 0;
+                }
+                5 if count > 0 => {
+                    let row = rng.gen_range(count);
+                    lazy_model.set_row_data(
+                        row,
+                        SongModel {
+                            id: format!("updated_{row}").into(),
+                            title: "Updated".into(),
+                            coverPathUrlLow: format!("http://cover/updated_{row}.jpg").into(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+
+        let count = lazy_model.row_count();
+        let end = (window_start + visible_count).min(count);
+        for _ in 0..(max_len * 2) {
+            for row in window_start..end {
+                let _ = lazy_model.row_data(row);
+            }
+            let pending = lazy_model.in_flight_for_test();
+            if pending.is_empty() {
+                break;
+            }
+            for (row, url) in pending {
+                lazy_model.complete_fetch_for_test(row, &url, Some(dummy_img.clone()));
+            }
+        }
+
+        assert!(
+            lazy_model.in_flight_for_test().is_empty(),
+            "seed {seed}: model failed to drain in-flight fetches"
+        );
+        for _ in 0..5 {
+            for row in window_start..end {
+                let _ = lazy_model.row_data(row);
+            }
+            assert!(
+                lazy_model.in_flight_for_test().is_empty(),
+                "seed {seed}: steady-state render triggered unexpected re-fetch"
+            );
+        }
+    }
+}

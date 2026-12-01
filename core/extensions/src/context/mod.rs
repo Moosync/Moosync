@@ -3,19 +3,22 @@ use std::{fmt::Debug, sync::Mutex};
 use extensions_proto::moosync::types::{
     AddPlaylistResponse, AddSongsResponse, AddToPlaylistResponse, BatchHttpRequest,
     BatchHttpResponse, ExtensionAccountDetail, ExtensionCommand, ExtensionCommandResponse,
-    ExtensionsUpdatedResponse, GetAlbumsResponse, GetAppVersionResponse, GetArtistsResponse,
-    GetCacheResponse, GetCurrentSongResponse, GetGenresResponse, GetPlayerStateResponse,
-    GetPlaylistsResponse, GetPreferenceResponse, GetProcessStatusRequest, GetProcessStatusResponse,
-    GetQueueResponse, GetSecureResponse, GetSongResponse, GetTimeResponse, GetVolumeResponse,
-    KillProcessRequest, KillProcessResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse,
-    OpenClientFdRequest, OpenClientFdResponse, OpenExternalUrlResponse, PreferenceData, QueueState,
-    ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
-    RegisterOauthResponse, RegisterUserPreferenceResponse, RemoveSongResponse, SetAccountResponse,
-    SetCacheResponse, SetPreferenceResponse, SetSecureResponse, SpawnProcessRequest,
-    SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceResponse,
-    UpdateSongResponse, WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest,
-    WriteSockResponse, WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse,
-    WsSendRequest, WsSendResponse, main_command, main_command_response,
+    ExtensionsUpdatedResponse, GetAlbumsResponse, GetAnalyticsRequest, GetAnalyticsResponse,
+    GetAppVersionResponse, GetArtistsResponse, GetCacheResponse, GetCurrentSongResponse,
+    GetGenresResponse, GetListeningHistoryRequest, GetListeningHistoryResponse,
+    GetPlayerStateResponse, GetPlaylistsResponse, GetPreferenceResponse, GetProcessStatusRequest,
+    GetProcessStatusResponse, GetQueueResponse, GetSecureResponse, GetSongResponse,
+    GetTimeResponse, GetTopArtistsRequest, GetTopArtistsResponse, GetTopGenresRequest,
+    GetTopGenresResponse, GetVolumeResponse, KillProcessRequest, KillProcessResponse,
+    NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
+    OpenExternalUrlResponse, PreferenceData, QueueState, ReadProcessStdoutRequest,
+    ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, RegisterOauthResponse,
+    RegisterUserPreferenceResponse, RemoveSongResponse, SetAccountResponse, SetCacheResponse,
+    SetPreferenceResponse, SetSecureResponse, SpawnProcessRequest, SpawnProcessResponse,
+    SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceResponse, UpdateSongResponse,
+    WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
+    WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest,
+    WsSendResponse, main_command, main_command_response,
 };
 pub use extism_context::ExtismContext;
 use preferences_proto::moosync::types::PreferenceItem;
@@ -243,6 +246,34 @@ pub trait ReplyHandler: Send + Sync + 'static {
         _package_name: &str,
         _req: BatchHttpRequest,
     ) -> Result<BatchHttpResponse, ExtensionError> {
+        Err(ExtensionError::NoContext)
+    }
+    fn get_analytics(
+        &self,
+        _package_name: &str,
+        _req: GetAnalyticsRequest,
+    ) -> Result<GetAnalyticsResponse, ExtensionError> {
+        Err(ExtensionError::NoContext)
+    }
+    fn get_top_artists(
+        &self,
+        _package_name: &str,
+        _req: GetTopArtistsRequest,
+    ) -> Result<GetTopArtistsResponse, ExtensionError> {
+        Err(ExtensionError::NoContext)
+    }
+    fn get_top_genres(
+        &self,
+        _package_name: &str,
+        _req: GetTopGenresRequest,
+    ) -> Result<GetTopGenresResponse, ExtensionError> {
+        Err(ExtensionError::NoContext)
+    }
+    fn get_listening_history(
+        &self,
+        _package_name: &str,
+        _req: GetListeningHistoryRequest,
+    ) -> Result<GetListeningHistoryResponse, ExtensionError> {
         Err(ExtensionError::NoContext)
     }
     fn get_runtime_handle(&self) -> Option<tokio::runtime::Handle> { None }
@@ -553,6 +584,18 @@ impl DispatchCommand for main_command::Command {
             main_command::Command::BatchHttpRequest(req) => reply_handler
                 .batch_http_request(package_name, req)
                 .map(main_command_response::Response::BatchHttpRequest),
+            main_command::Command::GetAnalytics(req) => reply_handler
+                .get_analytics(package_name, req)
+                .map(main_command_response::Response::GetAnalytics),
+            main_command::Command::GetTopArtists(req) => reply_handler
+                .get_top_artists(package_name, req)
+                .map(main_command_response::Response::GetTopArtists),
+            main_command::Command::GetTopGenres(req) => reply_handler
+                .get_top_genres(package_name, req)
+                .map(main_command_response::Response::GetTopGenres),
+            main_command::Command::GetListeningHistory(req) => reply_handler
+                .get_listening_history(package_name, req)
+                .map(main_command_response::Response::GetListeningHistory),
         }
     }
 }

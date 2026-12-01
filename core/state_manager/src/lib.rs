@@ -126,6 +126,8 @@ impl StateManager {
             Arc::new(hooks::registries::ExtensionRegistriesHook::new()),
             Arc::new(hooks::registries::ThemeRegistriesHook::new()),
             Arc::new(hooks::player::PlayerHook::new()),
+            Arc::new(hooks::analytics::AnalyticsHook::new()),
+            Arc::new(hooks::scrobble::ScrobbleHook::new()),
             Arc::new(hooks::scanner::ScannerHook::new()),
             Arc::new(hooks::mpris::MprisHook::new()),
             Arc::new(hooks::cover_art::CoverArtHook::new()),

@@ -528,6 +528,7 @@ impl From<ExtensionProviderScope> for ProviderScope {
             ExtensionProviderScope::PlayerDataEvents => ProviderScope::PlayerDataEvents,
             ExtensionProviderScope::CoverArt => ProviderScope::CoverArt,
             ExtensionProviderScope::PlayerProvider => ProviderScope::PlayerProvider,
+            ExtensionProviderScope::Analytics => ProviderScope::Analytics,
         }
     }
 }

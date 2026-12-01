@@ -127,6 +127,9 @@ export component ExtensionDetailsModal inherits Modal {
         if scope == ProviderScope.player_provider {
             return @tr("Player Provider");
         }
+        if scope == ProviderScope.analytics {
+            return @tr("Analytics");
+        }
         return @tr("Unknown Scope");
     }
 
@@ -484,7 +487,6 @@ export component ExtensionDetailsModal inherits Modal {
                     text_color: Theme.danger;
                     clicked => {
                         ExtensionDetailsState.reject();
-                        root.close();
                     }
                 }
 
@@ -493,7 +495,6 @@ export component ExtensionDetailsModal inherits Modal {
                     accessible-label: @tr("Approve Extension Installation");
                     clicked => {
                         ExtensionDetailsState.approve();
-                        root.close();
                     }
                 }
 

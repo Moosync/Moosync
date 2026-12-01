@@ -4,13 +4,17 @@ use async_trait::async_trait;
 
 use crate::StateManager;
 
+pub mod analytics;
 pub mod cover_art;
 pub mod extensions;
 pub mod mpris;
 pub mod player;
 pub mod registries;
 pub mod scanner;
+pub mod scrobble;
 
+#[cfg(test)]
+mod analytics_test;
 #[cfg(test)]
 mod cover_art_integration_test;
 #[cfg(test)]
@@ -25,6 +29,8 @@ mod mpris_test;
 mod player_test;
 #[cfg(test)]
 mod registries_test;
+#[cfg(test)]
+mod scrobble_test;
 
 #[async_trait]
 pub trait Hook: Send + Sync {

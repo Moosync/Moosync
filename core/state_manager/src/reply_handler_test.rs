@@ -695,3 +695,27 @@ async fn test_reply_handler_system_time(reply_context: TestReplyContext) {
     assert_ok!(result.as_ref());
     assert!(result.unwrap().timestamp > 0);
 }
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_analytics_requires_registered_extension(
+    reply_context: TestReplyContext,
+) {
+    let TestReplyContext { handler, .. } = reply_context;
+
+    let res = tokio::task::spawn_blocking(move || {
+        handler.get_analytics(
+            "unregistered.ext",
+            extensions_proto::moosync::types::GetAnalyticsRequest::default(),
+        )
+    })
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        res,
+        Err(extensions::ExtensionError::NoExtensionFound)
+    ));
+}

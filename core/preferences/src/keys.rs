@@ -749,10 +749,10 @@ define_preferences! {
     };
     CROSSFADE_DURATION = "crossfade_duration" => {
         type: NumberInputGroup,
-        title: "Crossfade Duration (seconds)",
-        subtitle: "Overlap and fade between tracks over this duration (0 to disable)",
+        title: "Crossfade Duration (ms)",
+        subtitle: "Overlap and fade between tracks in milliseconds (0 to disable, max 15000 ms)",
         validation: &{
-            const RANGE: CompileTimeRange = CompileTimeRange::new(0, 15);
+            const RANGE: CompileTimeRange = CompileTimeRange::new(0, 15000);
             const _: () = RANGE.check_default(0.0);
             RANGE.to_validation_rule()
         },

@@ -3,14 +3,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use extensions::{ExtensionError, ReplyHandler};
 use extensions_proto::{
     moosync::types::{
-        BatchHttpRequest, BatchHttpResponse, GetProcessStatusRequest, GetProcessStatusResponse,
-        KillProcessRequest, KillProcessResponse, NotifyPlayerEventRequest,
-        NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
-        ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
-        SpawnProcessRequest, SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse,
-        WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
-        WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest,
-        WsSendResponse,
+        BatchHttpRequest, BatchHttpResponse, ExtensionProviderScope, GetAnalyticsRequest,
+        GetAnalyticsResponse, GetListeningHistoryRequest, GetListeningHistoryResponse,
+        GetProcessStatusRequest, GetProcessStatusResponse, GetTopArtistsRequest,
+        GetTopArtistsResponse, GetTopGenresRequest, GetTopGenresResponse, KillProcessRequest,
+        KillProcessResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse,
+        OpenClientFdRequest, OpenClientFdResponse, ReadProcessStdoutRequest,
+        ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, SpawnProcessRequest,
+        SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse, WriteProcessStdinRequest,
+        WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse, WsCloseRequest,
+        WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest, WsSendResponse,
     },
     struct_proto::google::protobuf::{Value as StructValue, value::Kind as StructValueKind},
 };
@@ -21,7 +23,7 @@ use prost::Message;
 use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
 use tokio::runtime::Handle;
 use tracing::Instrument;
-use types::prelude::SongsExt;
+use types::prelude::{ScopeListExt, SongsExt};
 
 use crate::StateManager;
 
@@ -38,6 +40,25 @@ impl StateReplyHandler {
             state_manager,
             runtime,
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn require_scope(
+        &self,
+        package_name: &str,
+        scope: ExtensionProviderScope,
+    ) -> Result<(), ExtensionError> {
+        let extension = self
+            .state_manager
+            .get_extension_handler()
+            .get_extension(package_name)?;
+        if !extension.manifest.contains_scope(scope) {
+            return Err(ExtensionError::MissingScope {
+                package_name: package_name.to_string(),
+                scope,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -602,6 +623,75 @@ impl ReplyHandler for StateReplyHandler {
         let extension = extensions.get_extension(package_name)?;
         self.runtime
             .block_on(extension.http_manager.batch_http_request(req))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_analytics(
+        &self,
+        package_name: &str,
+        req: GetAnalyticsRequest,
+    ) -> Result<GetAnalyticsResponse, ExtensionError> {
+        self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
+        let db = self.state_manager.get_database();
+        let paged = block_on_db(db.get_song_analytics(req.options.unwrap_or_default()))
+            .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
+        Ok(GetAnalyticsResponse {
+            total_listen_time: paged.total_listen_time,
+            songs: paged.songs,
+            next_page_token: paged.next_page_token,
+            total_count: paged.total_count,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_top_artists(
+        &self,
+        package_name: &str,
+        req: GetTopArtistsRequest,
+    ) -> Result<GetTopArtistsResponse, ExtensionError> {
+        self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
+        let db = self.state_manager.get_database();
+        let paged = block_on_db(db.get_top_artists(req.options.unwrap_or_default()))
+            .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
+        Ok(GetTopArtistsResponse {
+            artists: paged.artists,
+            next_page_token: paged.next_page_token,
+            total_count: paged.total_count,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_top_genres(
+        &self,
+        package_name: &str,
+        req: GetTopGenresRequest,
+    ) -> Result<GetTopGenresResponse, ExtensionError> {
+        self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
+        let db = self.state_manager.get_database();
+        let paged = block_on_db(db.get_top_genres(req.options.unwrap_or_default()))
+            .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
+        Ok(GetTopGenresResponse {
+            genres: paged.genres,
+            next_page_token: paged.next_page_token,
+            total_count: paged.total_count,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_listening_history(
+        &self,
+        package_name: &str,
+        req: GetListeningHistoryRequest,
+    ) -> Result<GetListeningHistoryResponse, ExtensionError> {
+        self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
+        let db = self.state_manager.get_database();
+        let paged = block_on_db(db.get_listening_history(req.options.unwrap_or_default()))
+            .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
+        Ok(GetListeningHistoryResponse {
+            entries: paged.entries,
+            next_page_token: paged.next_page_token,
+            total_count: paged.total_count,
+        })
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

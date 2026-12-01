@@ -133,6 +133,63 @@ message AllAnalytics {
   repeated SongListenTime songs = 2;
 }
 
+enum AnalyticsSortBy {
+  PLAY_TIME = 0;
+  PLAY_COUNT = 1;
+  LAST_PLAYED = 2;
+  COMPLETION_RATE = 3;
+}
+
+message AnalyticsQueryOptions {
+  optional int64 since_timestamp = 1;
+  optional int64 until_timestamp = 2;
+  optional uint32 limit = 3;
+  optional string page_token = 4;
+  optional AnalyticsSortBy sort_by = 5;
+}
+
+message SongAnalytics {
+  string song_id = 1;
+  int64 play_count = 2;
+  double play_time = 3;
+  int64 skip_count = 4;
+  int64 complete_count = 5;
+  optional int64 last_played_at = 6;
+  optional int64 last_skipped_at = 7;
+  optional Song song = 8;
+}
+
+message ArtistAnalytics {
+  string artist_id = 1;
+  string artist_name = 2;
+  int64 play_count = 3;
+  double play_time = 4;
+  int64 skip_count = 5;
+  int64 complete_count = 6;
+  optional int64 last_played_at = 7;
+}
+
+message GenreAnalytics {
+  string genre_id = 1;
+  string genre_name = 2;
+  int64 play_count = 3;
+  double play_time = 4;
+  int64 skip_count = 5;
+  int64 complete_count = 6;
+  optional int64 last_played_at = 7;
+}
+
+message ListeningHistoryEntry {
+  int64 id = 1;
+  string song_id = 2;
+  int64 started_at = 3;
+  double listened_seconds = 4;
+  optional double song_duration = 5;
+  bool completed = 6;
+  bool skipped = 7;
+  optional Song song = 8;
+}
+
 message SearchResult {
   repeated Song songs = 1;
   repeated Artist artists = 2;

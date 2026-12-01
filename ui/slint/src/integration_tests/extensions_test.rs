@@ -1363,6 +1363,68 @@ async fn do_extension_playlist_context_menu(main_window: MainWindow, state_manag
     assert!(action_executed);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_multiple_unsigned_extensions_sequential_approval(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Extensions);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_toggled(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_active_page_changed(SettingsPages::Extensions);
+
+    let msxt_path = get_sample_msxt_path();
+    assert!(msxt_path.exists());
+
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_install_extension(msxt_path.to_str().unwrap().into());
+
+    let first_opened = wait_until(|| {
+        main_window
+            .global::<ExtensionDetailsState>()
+            .get_show_modal()
+    })
+    .await;
+    assert!(first_opened);
+
+    // Enqueue a second install prompt while the first modal is open.
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_install_extension(msxt_path.to_str().unwrap().into());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let approve_ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Approve Extension Installation")
+            .next()
+            .is_some()
+    })
+    .await;
+    assert!(approve_ready);
+
+    let approve_btn =
+        ElementHandle::find_by_accessible_label(&main_window, "Approve Extension Installation")
+            .next()
+            .unwrap();
+    approve_btn.invoke_accessible_default_action();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    assert!(
+        main_window
+            .global::<ExtensionDetailsState>()
+            .get_show_modal(),
+        "Second queued extension prompt should remain open after approving the first"
+    );
+}
+
 integration_test!(
     test_playlists_extension_integration => do_playlists_extension_integration,
     test_extension_content_toggle_provider_off => do_extension_content_toggle_provider_off,
@@ -1378,4 +1440,5 @@ integration_test!(
     test_extension_get_lyrics => do_extension_get_lyrics,
     test_extension_song_context_menu => do_extension_song_context_menu,
     test_extension_playlist_context_menu => do_extension_playlist_context_menu,
+    test_multiple_unsigned_extensions_sequential_approval => do_multiple_unsigned_extensions_sequential_approval,
 );

@@ -811,3 +811,29 @@ fn test_dispatch_system_time_socket_and_http() {
         other => panic!("Unexpected response: {:?}", other),
     }
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_dispatch_command_analytics_returns_no_context_by_default() {
+    let mock = MockReply::default();
+    let memory_cache = Mutex::new(ExtensionMemoryCache::default());
+    let ctx = HostCommandContext::new(&mock, "pkg", &memory_cache);
+
+    assert!(matches!(
+        main_command::Command::GetAnalytics(Default::default()).dispatch(&ctx),
+        Err(ExtensionError::NoContext)
+    ));
+    assert!(matches!(
+        main_command::Command::GetTopArtists(Default::default()).dispatch(&ctx),
+        Err(ExtensionError::NoContext)
+    ));
+    assert!(matches!(
+        main_command::Command::GetTopGenres(Default::default()).dispatch(&ctx),
+        Err(ExtensionError::NoContext)
+    ));
+    assert!(matches!(
+        main_command::Command::GetListeningHistory(Default::default()).dispatch(&ctx),
+        Err(ExtensionError::NoContext)
+    ));
+}

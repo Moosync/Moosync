@@ -19,7 +19,7 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(migration_count, 2);
+    assert_eq!(migration_count, 3);
 
     let tables: Vec<String> =
         sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table'")
@@ -39,6 +39,8 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
         "artist_bridge",
         "genre_bridge",
         "analytics",
+        "analytics_songs",
+        "listening_history",
         "extension_cache",
         "search_fts",
     ] {
@@ -53,5 +55,5 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(migration_count_second_run, 2);
+    assert_eq!(migration_count_second_run, 3);
 }

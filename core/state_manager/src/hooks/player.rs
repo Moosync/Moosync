@@ -459,11 +459,11 @@ impl PlayerHook {
             .load(&GAPLESS_PLAYBACK)
             .value::<bool>()
             .unwrap_or(true);
-        let crossfade_secs = preferences
+        let crossfade_ms = preferences
             .load(&CROSSFADE_DURATION)
             .value::<f32>()
             .unwrap_or(0.0)
-            .clamp(0.0, 15.0);
+            .clamp(0.0, 15000.0) as u64;
         let volume_normalization = preferences
             .load(&VOLUME_NORMALIZATION)
             .value::<bool>()
@@ -476,7 +476,7 @@ impl PlayerHook {
 
         player_handler.set_config(PlaybackAudioConfig {
             gapless_enabled,
-            crossfade_duration: Duration::from_secs_f32(crossfade_secs),
+            crossfade_duration: Duration::from_millis(crossfade_ms),
             volume_normalization,
             target_lufs,
         });

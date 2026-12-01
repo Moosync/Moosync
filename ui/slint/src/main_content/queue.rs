@@ -16,7 +16,7 @@ use crate::{
     main_content::playlists::PlaylistsPageHandler,
     pages::PageHandler,
     utils::{
-        IntoVec, build_queue_context_menu_items, dispatch_song_context_action,
+        IntoVec, LazySongVecModel, build_queue_context_menu_items, dispatch_song_context_action,
         generate_blurred_cover_disk_cache, load_image, make_lazy_song_model, save_queue,
     },
 };
@@ -245,15 +245,11 @@ impl QueuePageHandler {
         self.main_window
             .global::<AppCallbacks>()
             .on_get_active_lyric_index(move |lines, current_ms| {
-                let mut active_idx = -1;
-                for (idx, line) in lines.iter().enumerate() {
-                    if line.time_ms <= current_ms {
-                        active_idx = idx as i32;
-                    } else {
-                        break;
-                    }
-                }
-                active_idx
+                lines
+                    .iter()
+                    .take_while(|line| line.time_ms <= current_ms)
+                    .count() as i32
+                    - 1
             });
 
         let mw_weak_offset = self.main_window.as_weak();
@@ -453,23 +449,23 @@ impl QueuePageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn build_song_list_model(
-        main_window: &MainWindow,
-        state_manager: &StateManager,
-        songs: Vec<Song>,
-    ) -> ModelRc<SongModel> {
-        let song_models: Vec<SongModel> = songs.into_iter().map(Into::into).collect();
-        make_lazy_song_model(main_window, state_manager, song_models)
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn update_ui_queue(
         main_window: &MainWindow,
         state_manager: &StateManager,
         queue: Vec<Song>,
     ) {
-        let model = Self::build_song_list_model(main_window, state_manager, queue);
-        main_window.global::<QueuePageProps>().set_queue(model);
+        let props = main_window.global::<QueuePageProps>();
+        let song_models: Vec<SongModel> = queue.into_iter().map(Into::into).collect();
+        if let Some(lazy_model) = props
+            .get_queue()
+            .as_any()
+            .downcast_ref::<LazySongVecModel<SongModel>>()
+        {
+            lazy_model.sync_items(song_models);
+        } else {
+            let model = make_lazy_song_model(main_window, state_manager, song_models);
+            props.set_queue(model);
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -478,10 +474,18 @@ impl QueuePageHandler {
         state_manager: &StateManager,
         queue: Vec<Song>,
     ) {
-        let model = Self::build_song_list_model(main_window, state_manager, queue);
-        main_window
-            .global::<QueuePageProps>()
-            .set_autoplay_queue(model);
+        let props = main_window.global::<QueuePageProps>();
+        let song_models: Vec<SongModel> = queue.into_iter().map(Into::into).collect();
+        if let Some(lazy_model) = props
+            .get_autoplay_queue()
+            .as_any()
+            .downcast_ref::<LazySongVecModel<SongModel>>()
+        {
+            lazy_model.sync_items(song_models);
+        } else {
+            let model = make_lazy_song_model(main_window, state_manager, song_models);
+            props.set_autoplay_queue(model);
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

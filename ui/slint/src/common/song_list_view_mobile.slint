@@ -122,6 +122,12 @@ export component SongListViewMobile inherits Rectangle {
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
 
+        changed content-y => {
+            if (root.is_scrollable && -self.content-y + self.height >= self.content-height - Theme.cardWidth) {
+                root.load_more();
+            }
+        }
+
         for raw_idx in (root.header_offset + root.display-songs.length + (root.is_loading ? 6 : 0)): VerticalLayout {
             property <int> idx: raw_idx - root.header_offset;
 

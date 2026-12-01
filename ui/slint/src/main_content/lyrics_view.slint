@@ -38,6 +38,7 @@ export component LyricsView inherits HorizontalLayout {
         return 0.20;
     }
 
+    // Evaluated on every TimeUpdate (250ms); keep get_active_lyric_index fast.
     property <int> active_index: (root.is_synced && root.lyrics_lines.length > 0)
         ? AppCallbacks.get_active_lyric_index(root.lyrics_lines, PlayerProps.current_duration_ms + QueuePageProps.lyrics_offset_ms)
         : -1;

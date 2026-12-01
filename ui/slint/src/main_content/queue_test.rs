@@ -633,3 +633,77 @@ async fn test_queue_page_is_autoplay_transfer_and_drag(
     assert!(callbacks.invoke_is_autoplay_transfer("autoplay:0".into()));
     assert!(!callbacks.invoke_is_autoplay_transfer("0".into()));
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_page_rearrange_preserves_loaded_images(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext {
+        sm: state_manager, ..
+    } = state_manager_fixture;
+    let song1 = Song {
+        song: Some(InnerSong {
+            id: Some("rearrange_s1".into()),
+            title: Some("Song 1".into()),
+            song_cover_path_low: Some("http://example.com/cover1.jpg".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let song2 = Song {
+        song: Some(InnerSong {
+            id: Some("rearrange_s2".into()),
+            title: Some("Song 2".into()),
+            song_cover_path_low: Some("http://example.com/cover2.jpg".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    QueuePageHandler::update_ui_queue(
+        &main_window,
+        &state_manager,
+        vec![song1.clone(), song2.clone()],
+    );
+    let props = main_window.global::<QueuePageProps>();
+    {
+        let queue_model = props.get_queue();
+        let lazy_model = queue_model
+            .as_any()
+            .downcast_ref::<crate::utils::LazySongVecModel<SongModel>>()
+            .expect("queue must use LazySongVecModel");
+        let img1 =
+            slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(2, 2));
+        let img2 =
+            slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(3, 3));
+        lazy_model.set_row_image_for_test(0, img1);
+        lazy_model.set_row_image_for_test(1, img2);
+    }
+
+    QueuePageHandler::update_ui_queue(&main_window, &state_manager, vec![song2, song1]);
+
+    let updated_queue = props.get_queue();
+    assert_eq!(updated_queue.row_count(), 2);
+    let row0 = updated_queue.row_data(0).unwrap();
+    let row1 = updated_queue.row_data(1).unwrap();
+    assert_eq!(row0.id, "rearrange_s2");
+    assert_eq!(row1.id, "rearrange_s1");
+    assert_eq!(
+        (
+            row0.coverPathLow.size().width,
+            row0.coverPathLow.size().height
+        ),
+        (3, 3)
+    );
+    assert_eq!(
+        (
+            row1.coverPathLow.size().width,
+            row1.coverPathLow.size().height
+        ),
+        (2, 2)
+    );
+}

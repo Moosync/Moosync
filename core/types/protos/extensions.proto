@@ -380,6 +380,10 @@ message MainCommand {
     GetArtistsRequest get_artists = 42;
     GetGenresRequest get_genres = 43;
     GetPlaylistsRequest get_playlists = 44;
+    GetAnalyticsRequest get_analytics = 45;
+    GetTopArtistsRequest get_top_artists = 46;
+    GetTopGenresRequest get_top_genres = 47;
+    GetListeningHistoryRequest get_listening_history = 48;
   }
   reserved 2;
 }
@@ -429,6 +433,10 @@ message MainCommandResponse {
     GetArtistsResponse get_artists = 43;
     GetGenresResponse get_genres = 44;
     GetPlaylistsResponse get_playlists = 45;
+    GetAnalyticsResponse get_analytics = 46;
+    GetTopArtistsResponse get_top_artists = 47;
+    GetTopGenresResponse get_top_genres = 48;
+    GetListeningHistoryResponse get_listening_history = 49;
   }
   reserved 2;
 }
@@ -774,6 +782,7 @@ enum ExtensionProviderScope {
   PLAYER_DATA_EVENTS = 17;
   COVER_ART = 18;
   PLAYER_PROVIDER = 19;
+  ANALYTICS = 20;
 }
 
 message ProviderStatus {
@@ -1050,4 +1059,45 @@ message ReadSockRequest {
 }
 message ReadSockResponse {
   bytes data = 1;
+}
+
+message GetAnalyticsRequest {
+  optional AnalyticsQueryOptions options = 1;
+}
+
+message GetAnalyticsResponse {
+  double total_listen_time = 1;
+  repeated SongAnalytics songs = 2;
+  optional string next_page_token = 3;
+  uint64 total_count = 4;
+}
+
+message GetTopArtistsRequest {
+  optional AnalyticsQueryOptions options = 1;
+}
+
+message GetTopArtistsResponse {
+  repeated ArtistAnalytics artists = 1;
+  optional string next_page_token = 2;
+  uint64 total_count = 3;
+}
+
+message GetTopGenresRequest {
+  optional AnalyticsQueryOptions options = 1;
+}
+
+message GetTopGenresResponse {
+  repeated GenreAnalytics genres = 1;
+  optional string next_page_token = 2;
+  uint64 total_count = 3;
+}
+
+message GetListeningHistoryRequest {
+  optional AnalyticsQueryOptions options = 1;
+}
+
+message GetListeningHistoryResponse {
+  repeated ListeningHistoryEntry entries = 1;
+  optional string next_page_token = 2;
+  uint64 total_count = 3;
 }

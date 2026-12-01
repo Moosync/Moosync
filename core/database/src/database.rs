@@ -3,8 +3,8 @@ use std::{fmt::Debug, fs, path::PathBuf, sync::Arc};
 use async_trait::async_trait;
 use cache::{CacheBackend, CacheError, DiskCacheFilter, DiskCacheRecord, ExtensionCacheStats};
 use songs_proto::moosync::types::{
-    Album, AllAnalytics, Artist, Genre, GetSongOptions, InnerSong, Lyrics, Playlist, SearchResult,
-    Song,
+    Album, AllAnalytics, AnalyticsQueryOptions, Artist, Genre, GetSongOptions, InnerSong, Lyrics,
+    Playlist, SearchResult, Song,
 };
 use tracing::{debug, info};
 use types::{
@@ -13,9 +13,17 @@ use types::{
 };
 
 use crate::{
-    analytics::AnalyticsRepository, cache::CacheRepository, entities::EntityRepository,
-    error::DatabaseError, playlists::PlaylistRepository, pool::create_pools,
-    search::SearchRepository, songs::SongRepository,
+    analytics::{
+        AnalyticsRepository, PagedArtistAnalytics, PagedGenreAnalytics, PagedListeningHistory,
+        PagedSongAnalytics,
+    },
+    cache::CacheRepository,
+    entities::EntityRepository,
+    error::DatabaseError,
+    playlists::PlaylistRepository,
+    pool::create_pools,
+    search::SearchRepository,
+    songs::SongRepository,
 };
 
 #[derive(Clone)]
@@ -346,6 +354,52 @@ impl Database {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_top_listened_songs(&self) -> Result<AllAnalytics, DatabaseError> {
         self.analytics.get_top_listened_songs().await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn record_playback_session(
+        &self,
+        song: &Song,
+        started_at: i64,
+        listened_seconds: f64,
+        completed: bool,
+        skipped: bool,
+    ) -> Result<(), DatabaseError> {
+        self.analytics
+            .record_playback_session(song, started_at, listened_seconds, completed, skipped)
+            .await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_song_analytics(
+        &self,
+        options: AnalyticsQueryOptions,
+    ) -> Result<PagedSongAnalytics, DatabaseError> {
+        self.analytics.get_song_analytics(options).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_top_artists(
+        &self,
+        options: AnalyticsQueryOptions,
+    ) -> Result<PagedArtistAnalytics, DatabaseError> {
+        self.analytics.get_top_artists(options).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_top_genres(
+        &self,
+        options: AnalyticsQueryOptions,
+    ) -> Result<PagedGenreAnalytics, DatabaseError> {
+        self.analytics.get_top_genres(options).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_listening_history(
+        &self,
+        options: AnalyticsQueryOptions,
+    ) -> Result<PagedListeningHistory, DatabaseError> {
+        self.analytics.get_listening_history(options).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

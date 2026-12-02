@@ -1,10 +1,19 @@
+use std::time::Duration;
+
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
-    AppCallbacks, MainWindow, QueuePageProps, SavePlaylistState, SongModel,
-    test_utils::integration::{click_element, create_test_song, integration_test, wait_until},
+    AppCallbacks, MainWindow, QueuePageProps, SavePlaylistState, SongModel, WindowInfo,
+    test_utils::integration::{
+        click_element, create_test_song, integration_test, wait_until, wait_until_timeout,
+    },
+};
+use songs_proto::{
+    duration_proto::google::protobuf::Duration as ProtoDuration,
+    moosync::types::{LyricLine, Lyrics},
 };
 use state_manager::StateManager;
+use tracing::Instrument;
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_queue_toggle_overlay(main_window: MainWindow, _state_manager: StateManager) {
@@ -236,10 +245,209 @@ async fn do_queue_save_as_playlist_modal_lifecycle(
     assert!(modal_closed);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_queue_lyrics_update_while_open(main_window: MainWindow, state_manager: StateManager) {
+    let xl = main_window.global::<WindowInfo>().get_xl();
+    main_window.global::<WindowInfo>().set_window_size(xl);
+    let song = create_test_song("ql1", "Lyrics Sync Track", "Album L", "Artist L");
+    let db = state_manager.get_database();
+    db.insert_songs(vec![song.clone()]).await.unwrap();
+    let lyrics = Lyrics {
+        lines: vec![
+            LyricLine {
+                text: "First lyric line".into(),
+                time_ms: 1_000,
+            },
+            LyricLine {
+                text: "Second lyric line".into(),
+                time_ms: 3_000,
+            },
+            LyricLine {
+                text: "Third lyric line".into(),
+                time_ms: 5_000,
+            },
+        ],
+        is_synced: true,
+        offset: Some(ProtoDuration {
+            seconds: 0,
+            nanos: 0,
+        }),
+    };
+    db.update_lyrics("ql1", &lyrics).await.unwrap();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(vec![song]).await;
+    let queue_props = main_window.global::<QueuePageProps>();
+    queue_props.set_show_lyrics(true);
+    queue_props.set_show_queue(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_queue_toggled(true);
+    let lyrics_ready = wait_until(|| {
+        let props = main_window.global::<QueuePageProps>();
+        props.get_has_lyrics()
+            && props.get_is_synced()
+            && !props.get_lyrics_loading()
+            && props.get_lyrics_lines().row_count() == 3
+            && ElementHandle::find_by_accessible_label(&main_window, "Show Details").count() == 1
+    })
+    .await;
+    assert!(lyrics_ready);
+
+    let sm_first = state_manager.clone();
+    tokio::spawn(
+        async move {
+            sm_first
+                .get_player_handler()
+                .player_data
+                .on_seeked
+                .emit(Duration::from_millis(1_500));
+        }
+        .in_current_span(),
+    )
+    .await
+    .unwrap();
+    let first_updated = wait_until_timeout(Duration::from_secs(3), || {
+        main_window
+            .global::<QueuePageProps>()
+            .get_active_lyric_index()
+            == 0
+    })
+    .await;
+    let sm_second = state_manager.clone();
+    tokio::spawn(
+        async move {
+            sm_second
+                .get_player_handler()
+                .player_data
+                .on_seeked
+                .emit(Duration::from_millis(3_500));
+        }
+        .in_current_span(),
+    )
+    .await
+    .unwrap();
+    let second_updated = wait_until_timeout(Duration::from_secs(3), || {
+        main_window
+            .global::<QueuePageProps>()
+            .get_active_lyric_index()
+            == 1
+    })
+    .await;
+
+    assert!(first_updated);
+    assert!(second_updated);
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_active_lyric_index(),
+        1
+    );
+    let details_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Show Details").collect();
+    assert_eq!(details_handles.len(), 1);
+    assert!(details_handles[0].is_valid());
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_queue_on_show_does_not_fetch_lyrics(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let song = create_test_song(
+        "no_show_fetch_song",
+        "No Show Fetch Song",
+        "Album",
+        "Artist",
+    );
+    {
+        let ph = state_manager.get_player_handler();
+        ph.add_to_queue(vec![song.clone()]).await;
+        ph.play_index(0).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    {
+        let db = state_manager.get_database();
+        db.insert_songs(vec![song]).await.unwrap();
+        let lyrics = Lyrics {
+            lines: vec![LyricLine {
+                time_ms: 1000,
+                text: "Should not appear from on_show".into(),
+            }],
+            is_synced: true,
+            ..Default::default()
+        };
+        db.update_lyrics("no_show_fetch_song", &lyrics)
+            .await
+            .unwrap();
+    }
+
+    let queue_btn = ElementHandle::find_by_accessible_label(&main_window, "Queue")
+        .next()
+        .unwrap();
+    click_element(&queue_btn).await;
+    let opened = wait_until(|| main_window.global::<QueuePageProps>().get_show_queue()).await;
+    assert!(opened);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let props = main_window.global::<QueuePageProps>();
+    assert!(!props.get_has_lyrics());
+    assert_eq!(props.get_lyrics_lines().row_count(), 0);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_queue_song_change_fetches_lyrics_when_hidden(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let song = create_test_song(
+        "hidden_song_change",
+        "Hidden Song Change",
+        "Album",
+        "Artist",
+    );
+    {
+        let db = state_manager.get_database();
+        db.insert_songs(vec![song.clone()]).await.unwrap();
+        let lyrics = Lyrics {
+            lines: vec![
+                LyricLine {
+                    time_ms: 1000,
+                    text: "Hidden line one".into(),
+                },
+                LyricLine {
+                    time_ms: 5000,
+                    text: "Hidden line two".into(),
+                },
+            ],
+            is_synced: true,
+            ..Default::default()
+        };
+        db.update_lyrics("hidden_song_change", &lyrics)
+            .await
+            .unwrap();
+    }
+    assert!(!main_window.global::<QueuePageProps>().get_show_queue());
+
+    {
+        let ph = state_manager.get_player_handler();
+        ph.add_to_queue(vec![song]).await;
+        ph.play_index(0).await;
+    }
+    let fetched = wait_until(|| main_window.global::<QueuePageProps>().get_has_lyrics()).await;
+
+    assert!(fetched);
+    let props = main_window.global::<QueuePageProps>();
+    assert!(props.get_has_lyrics());
+    assert_eq!(props.get_lyrics_lines().row_count(), 2);
+}
+
 integration_test!(
     test_queue_toggle_overlay => do_queue_toggle_overlay,
     test_queue_display_items => do_queue_display_items,
     test_queue_remove_item => do_queue_remove_item,
     test_queue_clear => do_queue_clear,
     test_queue_save_as_playlist_modal_lifecycle => do_queue_save_as_playlist_modal_lifecycle,
+    test_queue_lyrics_update_while_open => do_queue_lyrics_update_while_open,
+    test_queue_on_show_does_not_fetch_lyrics => do_queue_on_show_does_not_fetch_lyrics,
+    test_queue_song_change_fetches_lyrics_when_hidden => do_queue_song_change_fetches_lyrics_when_hidden,
 );

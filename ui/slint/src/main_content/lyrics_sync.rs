@@ -1,10 +1,13 @@
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
-use slint::{ComponentHandle, Weak};
+use slint::{ComponentHandle, EventLoopError, Weak};
 use state_manager::StateManager;
 use tokio::{
     runtime::Handle,
@@ -54,23 +57,36 @@ pub(crate) type ActiveLyricSink = Arc<dyn Fn(i32) -> bool + Send + Sync>;
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn make_slint_active_lyric_sink(main_window_weak: Weak<MainWindow>) -> ActiveLyricSink {
+    let window_alive = Arc::new(AtomicBool::new(true));
     Arc::new(move |active_index| {
-        if main_window_weak.upgrade().is_none() {
+        if !window_alive.load(Ordering::Acquire) {
             return false;
         }
         let weak_for_ui = main_window_weak.clone();
-        if let Err(err) = slint::invoke_from_event_loop(move || {
-            if let Some(main_window) = weak_for_ui.upgrade() {
+        let alive_for_ui = Arc::clone(&window_alive);
+        match slint::invoke_from_event_loop(move || match weak_for_ui.upgrade() {
+            Some(main_window) => {
                 main_window
                     .global::<QueuePageProps>()
                     .set_active_lyric_index(active_index);
             }
+            None => {
+                alive_for_ui.store(false, Ordering::Release);
+            }
         }) {
-            tracing::debug!(
-                "Skipped updating active_lyric_index because Slint event loop is unavailable: {err:?}"
-            );
+            Ok(()) => true,
+            Err(EventLoopError::EventLoopTerminated) => {
+                tracing::debug!("Stopping lyrics sync because Slint event loop terminated");
+                window_alive.store(false, Ordering::Release);
+                false
+            }
+            Err(err) => {
+                tracing::debug!(
+                    "Skipped updating active_lyric_index because Slint event loop is unavailable: {err:?}"
+                );
+                true
+            }
         }
-        true
     })
 }
 
@@ -595,6 +611,10 @@ impl LyricsSyncCoordinator {
             }
         }
     }
+
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn is_visible(&self) -> bool { self.state.lock().unwrap().is_visible }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn emit_index(self: &Arc<Self>, active_index: i32) {

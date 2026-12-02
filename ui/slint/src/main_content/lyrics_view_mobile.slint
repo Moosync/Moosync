@@ -16,6 +16,18 @@ export component LyricsViewMobile inherits Rectangle {
 
     in property <int> active_index: QueuePageProps.active_lyric_index;
     property <int> last_scrolled_index: -1;
+    property <int> active_line_metrics_index: -1;
+    property <length> active_line_y: 0px;
+    property <length> active_line_height: 0px;
+    property <length> last_scrolled_line_y: -1px;
+    property <length> last_scrolled_line_height: 0px;
+
+    function report_active_line_metrics(idx: int, line_y: length, line_height: length) {
+        root.active_line_metrics_index = idx;
+        root.active_line_y = line_y;
+        root.active_line_height = line_height;
+        root.scroll_to_active_lyric();
+    }
 
     function scroll_to_active_lyric() {
         if (!root.is_tab_active || !root.is_synced || root.lyrics_loading || !root.has_lyrics || lyrics_list.height <= 0px) {
@@ -23,22 +35,32 @@ export component LyricsViewMobile inherits Rectangle {
         }
         if (root.active_index < 0) {
             root.last_scrolled_index = -1;
+            root.last_scrolled_line_y = -1px;
+            root.last_scrolled_line_height = 0px;
             lyrics_list.content-y = 0px;
             return;
         }
-        if (root.active_index == root.last_scrolled_index || lyrics_list.content-height <= 0px) {
+        if (root.active_line_metrics_index != root.active_index || root.active_line_height <= 0px || lyrics_list.content-height <= 0px) {
             return;
         }
-        let item_height = Theme.mobileLyricsActiveFontSize + Theme.spacingSm * 2;
+        if (root.active_index == root.last_scrolled_index && root.active_line_y == root.last_scrolled_line_y && root.active_line_height == root.last_scrolled_line_height) {
+            return;
+        }
         let max_scroll = Math.max(0px, lyrics_list.content-height - lyrics_list.height);
-        let line_y = Theme.size3Xl + root.active_index * item_height;
-        let target_y = -line_y + (lyrics_list.height / 2) - (item_height / 2);
+        let target_y = -root.active_line_y + (lyrics_list.height / 2) - (root.active_line_height / 2);
         root.last_scrolled_index = root.active_index;
+        root.last_scrolled_line_y = root.active_line_y;
+        root.last_scrolled_line_height = root.active_line_height;
         lyrics_list.content-y = Math.max(-max_scroll, Math.min(0px, target_y));
     }
 
     changed lyrics_lines => {
+        root.active_line_metrics_index = -1;
+        root.active_line_y = 0px;
+        root.active_line_height = 0px;
         root.last_scrolled_index = -1;
+        root.last_scrolled_line_y = -1px;
+        root.last_scrolled_line_height = 0px;
         root.scroll_to_active_lyric();
     }
 
@@ -47,7 +69,12 @@ export component LyricsViewMobile inherits Rectangle {
     }
 
     changed has_lyrics => {
+        root.active_line_metrics_index = -1;
+        root.active_line_y = 0px;
+        root.active_line_height = 0px;
         root.last_scrolled_index = -1;
+        root.last_scrolled_line_y = -1px;
+        root.last_scrolled_line_height = 0px;
         root.scroll_to_active_lyric();
     }
 
@@ -157,32 +184,52 @@ export component LyricsViewMobile inherits Rectangle {
                     alignment: start;
                     padding-top: Theme.size3Xl;
                     padding-bottom: Theme.size3Xl;
+                    spacing: Theme.spacingXl;
 
-                    for line[idx] in root.lyrics_lines: Rectangle {
-                        min-height: Theme.mobileLyricsActiveFontSize + Theme.spacingSm * 2;
-                        width: 100%;
+                    for line[idx] in root.lyrics_lines: Text {
+                        property <bool> is_active: idx == root.active_index;
 
-                        Text {
-                            accessible-role: text;
-                            accessible-label: line.text;
-                            width: 100%;
-                            text: line.text;
-                            font-size: (idx == root.active_index) ? Theme.mobileLyricsActiveFontSize : Theme.mobileLyricsInactiveFontSize;
-                            font-weight: (idx == root.active_index) ? 700 : 500;
-                            color: (idx == root.active_index) ? Theme.accent : Theme.textPrimary;
-                            opacity: root.get_line_opacity(idx, root.active_index);
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-
-                            animate color {
-                                duration: Theme.durationMedium;
-                                easing: ease-in-out;
+                        init => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
                             }
-                            animate opacity {
-                                duration: Theme.durationMedium;
-                                easing: ease-in-out;
+                        }
+
+                        changed is_active => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
                             }
+                        }
+
+                        changed y => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
+                            }
+                        }
+
+                        changed height => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
+                            }
+                        }
+
+                        accessible-role: text;
+                        accessible-label: line.text;
+                        text: line.text;
+                        font-size: self.is_active ? Theme.mobileLyricsActiveFontSize : Theme.mobileLyricsInactiveFontSize;
+                        font-weight: self.is_active ? 700 : 500;
+                        color: self.is_active ? Theme.accent : Theme.textPrimary;
+                        opacity: root.get_line_opacity(idx, root.active_index);
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+
+                        animate color {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
+                        }
+                        animate opacity {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
                         }
                     }
                 }

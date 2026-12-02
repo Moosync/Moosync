@@ -10,6 +10,8 @@ use extensions_proto::moosync::types::PlayerState;
 use player_proto::moosync::types::PlayerData;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
+use tempdir::TempDir;
+use tokio::{sync::mpsc::unbounded_channel, time::sleep};
 use tracing_test::traced_test;
 use types::{
     plugin::{Plugin, PluginContext},
@@ -17,7 +19,7 @@ use types::{
 };
 
 use crate::{
-    PlayerHandler, RepeatMode,
+    FilePersist, PlayerHandler, RepeatMode,
     context::{AudioPlayerContext, DummyAudioPlayerContext, DummyPersistContext, PersistContext},
     error::PlayerError,
     source::{SourceResolver, ValidSrc},
@@ -1242,6 +1244,7 @@ async fn test_load_initial_song_remains_paused_when_not_resuming(
         current_idx: 0,
         is_playing: was_playing,
         repeat_mode: RepeatMode::RepeatNone.into(),
+        ..Default::default()
     };
     let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let player_handler = PlayerHandler::new_with_contexts(
@@ -1470,4 +1473,50 @@ async fn test_playback_details_updates_missing_song_duration() {
             213
         )))
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_queue_persisted_and_restored_across_restart() {
+    let tmp = TempDir::new("test_autoplay_persist").unwrap();
+    let data_dir = tmp.path().to_path_buf();
+    let rec1 = create_mock_song("rec1", "Recommended 1");
+    let rec2 = create_mock_song("rec2", "Recommended 2");
+    let rec3 = create_mock_song("rec3", "Recommended 3");
+
+    {
+        let (ended_tx, _ended_rx) = unbounded_channel();
+        let player_handler = PlayerHandler::new_with_contexts(
+            ended_tx,
+            vec![Arc::new(DummyAudioPlayerContext::new())],
+            Box::new(FilePersist::new(data_dir.clone())),
+        );
+        player_handler
+            .autoplay
+            .set_resolver(Arc::new(MockAutoplayResolver {
+                songs: vec![rec1, rec2, rec3],
+            }));
+        player_handler
+            .play_now(vec![create_mock_song("s1", "Song 1")])
+            .await;
+        sleep(Duration::from_millis(50)).await;
+        assert!(player_handler.autoplay.move_item(0, 2));
+    }
+
+    let (ended_tx, _ended_rx) = unbounded_channel();
+    let restored_handler = PlayerHandler::new_with_contexts(
+        ended_tx,
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+        Box::new(FilePersist::new(data_dir)),
+    );
+
+    let restored_ids: Vec<String> = restored_handler
+        .autoplay
+        .get_queue()
+        .into_iter()
+        .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+        .collect();
+    assert_eq!(restored_ids, vec!["rec2", "rec3", "rec1"]);
 }

@@ -1,3 +1,5 @@
+#[cfg(not(target_os = "android"))]
+use std::thread;
 use std::{
     sync::{
         Arc, Mutex,
@@ -8,6 +10,8 @@ use std::{
 
 use extensions_proto::moosync::types::{LoadingEvent, player_event::Event as PlayerEvent};
 use rstest::rstest;
+#[cfg(not(target_os = "android"))]
+use slint::ComponentHandle;
 use songs_proto::duration_proto::google::protobuf::Duration as ProtoDuration;
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -20,7 +24,10 @@ use crate::main_content::{
     lyrics_timeline::LyricsTimeline,
 };
 #[cfg(not(target_os = "android"))]
-use crate::test_utils::{TestSlintSmContext, state_manager_fixture};
+use crate::{
+    MainWindow,
+    test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
+};
 
 struct MockPositionSource {
     inner: Mutex<MockClockState>,
@@ -464,4 +471,34 @@ async fn test_stopped_player_on_deadline_parks_cleanly() {
     assert_eq!(initial, Ok(Some(-1)));
     assert!(after_silent_stop.is_err());
     assert_eq!(recorded, vec![-1]);
+}
+
+#[cfg(not(target_os = "android"))]
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_slint_sink_does_not_disable_sync_when_called_off_ui_thread(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext {
+        sm: state_manager, ..
+    } = state_manager_fixture;
+    let coordinator = LyricsSyncCoordinator::new(state_manager.clone(), main_window.as_weak());
+    coordinator.set_lyrics(LyricsTimeline::new(vec![1_000, 3_000, 5_000], true), 0);
+    coordinator.set_visible(true);
+    let state_manager_bg = state_manager.clone();
+
+    thread::spawn(move || {
+        state_manager_bg
+            .get_player_handler()
+            .player_data
+            .on_seeked
+            .emit(Duration::from_millis(3_500));
+    })
+    .join()
+    .expect("worker thread panicked");
+
+    assert!(coordinator.is_visible());
 }

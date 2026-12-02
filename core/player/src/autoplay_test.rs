@@ -239,3 +239,29 @@ async fn test_autoplay_move_item() {
     assert!(!handler.move_item(1, 1));
     assert!(!handler.move_item(5, 0));
 }
+
+#[test]
+fn test_autoplay_state_and_handler_new_with_queue() {
+    let initial = vec![make_song("a1"), make_song("a2")];
+
+    let state = AutoplayState::new_with_queue(initial.clone());
+    let handler = AutoplayHandler::new_with_queue(initial);
+
+    assert_eq!(state.queue_len(), 2);
+    assert_eq!(
+        state
+            .queue()
+            .into_iter()
+            .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+            .collect::<Vec<_>>(),
+        vec!["a1", "a2"]
+    );
+    assert_eq!(
+        handler
+            .get_queue()
+            .into_iter()
+            .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+            .collect::<Vec<_>>(),
+        vec!["a1", "a2"]
+    );
+}

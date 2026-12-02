@@ -96,6 +96,11 @@ impl PlayerHandler {
         persist_context: Box<dyn PersistContext>,
     ) -> Self {
         let player_data = PlayerDataState::new(persist_context);
+        let autoplay = AutoplayHandler::new_with_queue(player_data.get_autoplay_queue());
+        let player_data_for_autoplay = player_data.clone();
+        let _ = autoplay.on_queue_updated.listen(move |queue| {
+            player_data_for_autoplay.set_autoplay_queue(queue);
+        });
         let player = MuxPlayer::new_with_contexts(SubscriberList::new(), contexts);
         let on_player_event_clone = player_data.on_player_event.clone();
         player.on_player_event.listen(move |event| {
@@ -113,7 +118,7 @@ impl PlayerHandler {
         PlayerHandler {
             player_data,
             player,
-            autoplay: AutoplayHandler::new(),
+            autoplay,
             prequeued_song_id: Mutex::new(None),
             transition_rx: Mutex::new(Some(transition_rx)),
             resolve_next_tx,

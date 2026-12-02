@@ -176,6 +176,7 @@ rust_test(
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
+        "//core/types/protos:songs_rs",
         "@crates//:i-slint-backend-testing",
         "@crates//:slint",
         "@crates//:tokio",
@@ -208,6 +209,7 @@ rust_test(
     data = [
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/default:sample_extension_msxt",
+        "//sample_extensions/empty:sample_extension",
     ],
     deps = [
         ":slint_app_lib",
@@ -227,6 +229,7 @@ rust_test(
     data = [
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/default:sample_extension_msxt",
+        "//sample_extensions/empty:sample_extension",
     ],
     deps = [
         ":slint_app_lib",
@@ -248,6 +251,7 @@ rust_test(
     data = [
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/default:sample_extension_msxt",
+        "//sample_extensions/empty:sample_extension",
     ],
     deps = [
         ":slint_app_lib_mobile",

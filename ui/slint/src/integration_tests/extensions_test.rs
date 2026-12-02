@@ -6,7 +6,7 @@ use slint_app::{
     AlbumContentPageProps, AlbumModel, AlbumsPageProps, AllSongsPageProps, AppCallbacks, AppProps,
     ArtistContentPageProps, ArtistModel, ArtistsPageProps, ExtensionDetailsState,
     ExtensionsPageProps, MainWindow, Pages, PlaylistContentPageProps, PlaylistModel,
-    PlaylistsPageProps, SettingsPages, SettingsState,
+    PlaylistsPageProps, QueuePageProps, SettingsPages, SettingsState,
     test_utils::integration::{
         ExtensionFixture, create_test_song, get_sample_msxt_path, integration_test, wait_until,
         wait_until_async,
@@ -1425,6 +1425,36 @@ async fn do_multiple_unsigned_extensions_sequential_approval(
     );
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_new_lyrics_extension_triggers_fetch(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let test_song = create_test_song(
+        "ext_lyrics_trigger_song",
+        "Sample Song",
+        "Sample Album",
+        "Sample Artist",
+    );
+    {
+        let player_handler = state_manager.get_player_handler();
+        player_handler.add_to_queue(vec![test_song]).await;
+        player_handler.play_index(0).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let _empty_ext = ExtensionFixture::new_empty(&state_manager).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!main_window.global::<QueuePageProps>().get_has_lyrics());
+
+    let _lyrics_ext = ExtensionFixture::new(&state_manager).await;
+    let fetched = wait_until(|| main_window.global::<QueuePageProps>().get_has_lyrics()).await;
+
+    assert!(fetched);
+    let props = main_window.global::<QueuePageProps>();
+    assert!(props.get_has_lyrics());
+    assert_eq!(props.get_lyrics_lines().row_count(), 100);
+}
+
 integration_test!(
     test_playlists_extension_integration => do_playlists_extension_integration,
     test_extension_content_toggle_provider_off => do_extension_content_toggle_provider_off,
@@ -1438,6 +1468,7 @@ integration_test!(
     test_extension_details_modal_lifecycle => do_extension_details_modal_lifecycle,
     test_extension_install_prompt_lifecycle => do_extension_install_prompt_lifecycle,
     test_extension_get_lyrics => do_extension_get_lyrics,
+    test_new_lyrics_extension_triggers_fetch => do_new_lyrics_extension_triggers_fetch,
     test_extension_song_context_menu => do_extension_song_context_menu,
     test_extension_playlist_context_menu => do_extension_playlist_context_menu,
     test_multiple_unsigned_extensions_sequential_approval => do_multiple_unsigned_extensions_sequential_approval,

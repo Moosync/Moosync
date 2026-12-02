@@ -712,6 +712,7 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
                 player_state == extensions_proto::moosync::types::PlayerState::Playing as i32;
             let current_pos = player_handler.get_current_pos().unwrap_or_default();
             let queue = player_handler.player_data.get_queue();
+            let autoplay_queue = player_handler.autoplay.get_queue();
 
             let mw_weak_init = main_window_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
@@ -727,6 +728,9 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
                     let queue_models: Vec<SongModel> =
                         queue.into_iter().map(SongModel::from).collect();
                     queue_props.set_queue(ModelRc::new(VecModel::from(queue_models)));
+                    let autoplay_models: Vec<SongModel> =
+                        autoplay_queue.into_iter().map(SongModel::from).collect();
+                    queue_props.set_autoplay_queue(ModelRc::new(VecModel::from(autoplay_models)));
                 }
             });
             apply_current_song(

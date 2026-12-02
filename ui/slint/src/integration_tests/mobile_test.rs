@@ -3,10 +3,10 @@ use std::time::Duration;
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
-    AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ExtensionDetailsState, MainWindow,
-    OAuthState, Pages, PlayerProps, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps,
-    QueuePageProps, SavePlaylistState, SaveThemeState, SettingsPages, SettingsState, SongModel,
-    SongSelectionState,
+    AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ExtensionDetailsState,
+    LyricLineModel, MainWindow, OAuthState, Pages, PlayerProps, PlaylistContentPageProps,
+    PlaylistModel, PlaylistsPageProps, QueuePageProps, SavePlaylistState, SaveThemeState,
+    SettingsPages, SettingsState, SongModel, SongSelectionState,
     test_utils::integration::{
         ExtensionFixture, click_element, create_test_song, integration_test, parameterized_test,
         wait_until, wait_until_async, wait_until_timeout,
@@ -2098,6 +2098,65 @@ async fn do_mobile_oauth_modal_submitting_shows_spinner(
     oauth.set_show_oauth_modal(false);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_lyrics_consistent_line_margin_across_multiline_text(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let wrapped_first = "This is a very long mobile lyric line that wraps across multiple visual text lines inside the mobile lyrics view ".repeat(4);
+    let wrapped_second = "Another very long mobile lyric line that also wraps across multiple visual text lines below the previous line ".repeat(4);
+    let texts = [
+        "Mobile short A",
+        "Mobile short B",
+        wrapped_first.as_str(),
+        wrapped_second.as_str(),
+        "Mobile short C",
+    ];
+    let lines: Vec<LyricLineModel> = texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| LyricLineModel {
+            text: (*text).into(),
+            time_ms: index as i32 * 1000,
+        })
+        .collect();
+    let props = main_window.global::<QueuePageProps>();
+    props.set_show_queue(true);
+    props.set_active_tab(2);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    props.set_lyrics_lines(ModelRc::new(VecModel::from(lines)));
+    props.set_is_synced(true);
+    props.set_has_lyrics(true);
+    props.set_lyrics_loading(false);
+    props.set_active_lyric_index(-1);
+
+    let loaded = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Mobile short C").count() == 1
+    })
+    .await;
+    let rects: Vec<(f32, f32)> = texts
+        .iter()
+        .map(|text| {
+            let handles: Vec<ElementHandle> =
+                ElementHandle::find_by_accessible_label(&main_window, text).collect();
+            assert_eq!(handles.len(), 1);
+            (handles[0].absolute_position().y, handles[0].size().height)
+        })
+        .collect();
+    let gaps: Vec<f32> = rects
+        .windows(2)
+        .map(|pair| pair[1].0 - (pair[0].0 + pair[0].1))
+        .collect();
+
+    assert!(loaded);
+    assert!(rects[2].1 > rects[0].1 * 1.5);
+    assert!(rects[3].1 > rects[0].1 * 1.5);
+    assert!(gaps.iter().all(|gap| *gap >= 16.0));
+    assert!((gaps[0] - gaps[1]).abs() <= 1.0);
+    assert!((gaps[1] - gaps[2]).abs() <= 1.0);
+    assert!((gaps[2] - gaps[3]).abs() <= 1.0);
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -2121,6 +2180,7 @@ integration_test!(
     test_mobile_progress_bar_tap_bounds => do_mobile_progress_bar_tap_bounds,
     test_mobile_topbar_context_menu_extensions => do_mobile_topbar_context_menu_extensions,
     test_mobile_synced_lyrics_scroll_with_timestamp => do_mobile_synced_lyrics_scroll_with_timestamp,
+    test_mobile_lyrics_consistent_line_margin_across_multiline_text => do_mobile_lyrics_consistent_line_margin_across_multiline_text,
     test_mobile_settings_long_text_wraps_without_horizontal_overflow => do_mobile_settings_long_text_wraps_without_horizontal_overflow,
     test_mobile_now_playing_extension_icon_beside_title => do_mobile_now_playing_extension_icon_beside_title,
     test_mobile_queue_remove_icon_size => do_mobile_queue_remove_icon_size,

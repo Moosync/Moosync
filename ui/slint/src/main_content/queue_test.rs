@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use assertables::{assert_len_eq_x, assert_ok};
+use i_slint_backend_testing::ElementHandle;
 use rstest::rstest;
 use slint::{ComponentHandle, Model};
 use songs_proto::moosync::types::{InnerSong, LyricLine, Lyrics, Playlist, Song};
@@ -724,4 +725,63 @@ async fn test_queue_page_rearrange_preserves_loaded_images(
         ),
         (2, 2)
     );
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_lyrics_consistent_line_margin_across_multiline_text(main_window: MainWindow) {
+    main_window
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 800.0));
+    let window_info = main_window.global::<WindowInfo>();
+    window_info.set_window_width(1200.0);
+    window_info.set_window_height(800.0);
+    window_info.set_window_size(2);
+    let props = main_window.global::<QueuePageProps>();
+    props.set_show_queue(true);
+    props.set_show_lyrics(true);
+    let texts = [
+        "Short line A",
+        "Short line B",
+        "This is a long lyric line that wraps across multiple visual text lines inside the desktop lyrics panel",
+        "Another long lyric line that also wraps across multiple visual text lines right below the first",
+        "Short line C",
+    ];
+    let lines: Vec<LyricLine> = texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| LyricLine {
+            text: (*text).to_string(),
+            time_ms: index as i64 * 1000,
+        })
+        .collect();
+    let lyrics = Lyrics {
+        is_synced: true,
+        lines,
+        ..Default::default()
+    };
+
+    QueuePageHandler::update_ui_lyrics(&main_window, Some(PreparedLyrics::new(lyrics)), -1);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+    let rects: Vec<(f32, f32)> = texts
+        .iter()
+        .map(|text| {
+            let handles: Vec<ElementHandle> =
+                ElementHandle::find_by_accessible_label(&main_window, text).collect();
+            assert_eq!(handles.len(), 1);
+            (handles[0].absolute_position().y, handles[0].size().height)
+        })
+        .collect();
+    let gaps: Vec<f32> = rects
+        .windows(2)
+        .map(|pair| pair[1].0 - (pair[0].0 + pair[0].1))
+        .collect();
+
+    assert!(rects[2].1 > rects[0].1 * 1.5);
+    assert!(rects[3].1 > rects[0].1 * 1.5);
+    assert!(gaps.iter().all(|gap| *gap >= 12.0));
+    assert!((gaps[0] - gaps[1]).abs() <= 1.0);
+    assert!((gaps[1] - gaps[2]).abs() <= 1.0);
+    assert!((gaps[2] - gaps[3]).abs() <= 1.0);
 }

@@ -11,6 +11,7 @@ use types::{prelude::SongsExt, subscription::SubscriberList};
 
 use crate::{PlayerDataExt, context::PersistContext};
 
+#[derive(Clone)]
 pub struct PlayerDataState {
     data: Arc<RwLock<PlayerData>>,
     persist_context: Arc<Box<dyn PersistContext>>,
@@ -77,6 +78,17 @@ impl PlayerDataState {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_queue(&self) -> Vec<Song> { self.data.read().unwrap().song_queue.clone() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_autoplay_queue(&self) -> Vec<Song> {
+        self.data.read().unwrap().autoplay_queue.clone()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_autoplay_queue(&self, queue: Vec<Song>) {
+        self.data.write().unwrap().autoplay_queue = queue;
+        self.persist();
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn queue_len(&self) -> usize { self.data.read().unwrap().song_queue.len() }

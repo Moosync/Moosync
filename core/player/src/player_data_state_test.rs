@@ -115,3 +115,41 @@ fn test_player_data_state_dummy_persist() {
     assert!(state.is_queue_empty());
     assert_eq!(state.queue_len(), 0);
 }
+
+#[test]
+fn test_player_data_state_autoplay_queue_get_and_set_persists() {
+    let persisted_count = Arc::new(AtomicUsize::new(0));
+    let last_persisted = Arc::new(Mutex::new(None));
+    let state = PlayerDataState::new(Box::new(RecordingPersistContext {
+        initial: PlayerData {
+            autoplay_queue: vec![make_song("a1")],
+            ..Default::default()
+        },
+        persisted_count: Arc::clone(&persisted_count),
+        last_persisted: Arc::clone(&last_persisted),
+    }));
+
+    assert_eq!(state.get_autoplay_queue().len(), 1);
+    assert_eq!(
+        state.get_autoplay_queue()[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.id.as_deref()),
+        Some("a1")
+    );
+
+    state.set_autoplay_queue(vec![make_song("a2"), make_song("a3")]);
+
+    assert_eq!(state.get_autoplay_queue().len(), 2);
+    assert_eq!(persisted_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        last_persisted
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .autoplay_queue
+            .len(),
+        2
+    );
+}

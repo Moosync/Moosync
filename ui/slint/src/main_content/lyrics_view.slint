@@ -38,6 +38,16 @@ export component LyricsView inherits HorizontalLayout {
     }
 
     in property <int> active_index: QueuePageProps.active_lyric_index;
+    property <int> active_line_metrics_index: -1;
+    property <length> active_line_y: 0px;
+    property <length> active_line_height: 0px;
+
+    function report_active_line_metrics(idx: int, line_y: length, line_height: length) {
+        root.active_line_metrics_index = idx;
+        root.active_line_y = line_y;
+        root.active_line_height = line_height;
+        root.scroll_to_active_lyric();
+    }
 
     function scroll_to_active_lyric() {
         if (!root.is_synced || root.lyrics_loading || !root.has_lyrics || lyrics_scroll.height <= 0px) {
@@ -47,12 +57,11 @@ export component LyricsView inherits HorizontalLayout {
             lyrics_scroll.content-y = 0px;
             return;
         }
-        if (lyrics_scroll.content-height <= 0px) {
+        if (root.active_line_metrics_index != root.active_index || root.active_line_height <= 0px || lyrics_scroll.content-height <= 0px) {
             return;
         }
         let max_scroll = Math.max(0px, lyrics_scroll.content-height - lyrics_scroll.height);
-        let line_y = Theme.size3Xl + root.active_index * (Theme.size3Xl + Theme.spacingXs);
-        let target_y = -line_y + (lyrics_scroll.height / 2) - (Theme.size3Xl / 2);
+        let target_y = -root.active_line_y + (lyrics_scroll.height / 2) - (root.active_line_height / 2);
         lyrics_scroll.content-y = Math.max(-max_scroll, Math.min(0px, target_y));
     }
 
@@ -61,10 +70,16 @@ export component LyricsView inherits HorizontalLayout {
     }
 
     changed lyrics_lines => {
+        root.active_line_metrics_index = -1;
+        root.active_line_y = 0px;
+        root.active_line_height = 0px;
         root.scroll_to_active_lyric();
     }
 
     changed has_lyrics => {
+        root.active_line_metrics_index = -1;
+        root.active_line_y = 0px;
+        root.active_line_height = 0px;
         root.scroll_to_active_lyric();
     }
 
@@ -219,26 +234,45 @@ export component LyricsView inherits HorizontalLayout {
                     alignment: start;
                     padding-top: Theme.size3Xl;
                     padding-bottom: Theme.size3Xl;
-                    spacing: Theme.spacingXs;
+                    spacing: Theme.spacingLg;
 
-                    for line[idx] in root.lyrics_lines: Rectangle {
-                        min-height: Theme.size3Xl;
-                        width: 100%;
+                    for line[idx] in root.lyrics_lines: Text {
+                        property <bool> is_active: idx == root.active_index;
 
-                        Text {
-                            width: 100%;
-                            text: line.text;
-                            color: (idx == root.active_index) ? Theme.accent : Theme.textPrimary;
-                            font-size: (idx == root.active_index) ? Theme.modelTitle : Theme.body;
-                            font-weight: (idx == root.active_index) ? 700 : 500;
-                            opacity: root.get_line_opacity(idx, root.active_index);
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-
-                            animate opacity {
-                                duration: Theme.durationMedium;
-                                easing: ease-in-out;
+                        init => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
                             }
+                        }
+
+                        changed is_active => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
+                            }
+                        }
+
+                        changed y => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
+                            }
+                        }
+
+                        changed height => {
+                            if (self.is_active) {
+                                root.report_active_line_metrics(idx, self.y, self.height);
+                            }
+                        }
+
+                        text: line.text;
+                        color: self.is_active ? Theme.accent : Theme.textPrimary;
+                        font-size: self.is_active ? Theme.modelTitle : Theme.body;
+                        font-weight: self.is_active ? 700 : 500;
+                        opacity: root.get_line_opacity(idx, root.active_index);
+                        wrap: word-wrap;
+
+                        animate opacity {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
                         }
                     }
                 }
@@ -247,10 +281,12 @@ export component LyricsView inherits HorizontalLayout {
             if (!root.lyrics_loading && root.has_lyrics && !root.is_synced): ScrollView {
                 width: 100%;
                 height: 100%;
+                horizontal-scrollbar-policy: always-off;
 
                 VerticalLayout {
+                    width: parent.visible-width;
                     alignment: start;
-                    spacing: Theme.spacingXs;
+                    spacing: Theme.spacingLg;
                     padding-right: Theme.paddingSm;
 
                     for line[idx] in root.lyrics_lines: Text {

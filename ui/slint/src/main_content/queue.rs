@@ -5,12 +5,16 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use extensions_proto::moosync::types::ExtensionProviderScope;
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, VecModel};
 use songs_proto::moosync::types::Song;
 use state_manager::StateManager;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
-use types::{prelude::SongsExt, subscription::CancelHandle};
+use types::{
+    prelude::{ScopeListExt, SongsExt},
+    subscription::CancelHandle,
+};
 
 use crate::{
     AppCallbacks, ContextMenuCallbacks, MainWindow, QueuePageProps, SongModel,
@@ -31,6 +35,7 @@ pub struct QueuePageHandler {
     main_window: MainWindow,
     state_manager: StateManager,
     cancel_handles: Arc<Mutex<Vec<CancelHandle>>>,
+    lyrics_cancel_handles: Arc<Mutex<Vec<CancelHandle>>>,
     hide_timer: RefCell<Timer>,
     is_visible: Arc<Mutex<bool>>,
     lyrics_sync: Arc<LyricsSyncCoordinator>,
@@ -45,6 +50,7 @@ impl QueuePageHandler {
             main_window: main_window.clone_strong(),
             state_manager: state_manager.clone(),
             cancel_handles: Arc::new(Mutex::new(Vec::new())),
+            lyrics_cancel_handles: Arc::new(Mutex::new(Vec::new())),
             hide_timer: RefCell::new(slint::Timer::default()),
             is_visible: Arc::new(Mutex::new(false)),
             lyrics_sync,
@@ -306,12 +312,7 @@ impl QueuePageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn fetch_initial_state(
-        state_manager: StateManager,
-        main_window_weak: slint::Weak<MainWindow>,
-        lyrics_sync: Arc<LyricsSyncCoordinator>,
-        lyrics_fetch_task: Arc<Mutex<Option<JoinHandle<()>>>>,
-    ) {
+    fn fetch_initial_state(state_manager: StateManager, main_window_weak: slint::Weak<MainWindow>) {
         tokio::spawn(
             async move {
                 let player_handler = state_manager.get_player_handler();
@@ -339,14 +340,6 @@ impl QueuePageHandler {
                         Self::update_ui_blurred_cover(&main_window, &blurred_path);
                     }
                 });
-
-                Self::fetch_and_update_lyrics(
-                    state_manager,
-                    main_window_weak,
-                    lyrics_sync,
-                    lyrics_fetch_task,
-                    current_song,
-                );
             }
             .in_current_span(),
         );
@@ -374,8 +367,6 @@ impl QueuePageHandler {
         state_manager: StateManager,
         main_window_weak: slint::Weak<MainWindow>,
         cancel_handles: Arc<Mutex<Vec<types::subscription::CancelHandle>>>,
-        lyrics_sync: Arc<LyricsSyncCoordinator>,
-        lyrics_fetch_task: Arc<Mutex<Option<JoinHandle<()>>>>,
     ) {
         tokio::spawn(
             async move {
@@ -383,12 +374,10 @@ impl QueuePageHandler {
                 let cache_dir = state_manager.get_cache_dir();
                 let mut handles = Vec::new();
 
-                // Song changed listener to update blurred cover background and
-                // lyrics
+                // Song changed listener to update blurred cover background
                 let mw_weak_song = main_window_weak.clone();
                 let cache_dir_events = cache_dir.clone();
                 let player_handler_song = state_manager.get_player_handler();
-                let sm_song = state_manager.clone();
                 let ch_song = player_handler
                     .player_data
                     .on_song_changed
@@ -400,14 +389,6 @@ impl QueuePageHandler {
                         } else {
                             -1
                         };
-
-                        Self::fetch_and_update_lyrics(
-                            sm_song.clone(),
-                            mw_weak.clone(),
-                            lyrics_sync.clone(),
-                            lyrics_fetch_task.clone(),
-                            song.clone(),
-                        );
 
                         tokio::spawn(
                             async move {
@@ -622,6 +603,92 @@ impl QueuePageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn active_lyrics_extensions(state_manager: &StateManager) -> HashSet<String> {
+        state_manager
+            .get_extension_handler()
+            .get_installed_extensions()
+            .into_iter()
+            .filter(|detail| {
+                detail.has_started
+                    && detail.error.is_none()
+                    && detail.contains_scope(ExtensionProviderScope::Lyrics)
+            })
+            .map(|detail| detail.package_name)
+            .collect()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn register_lyrics_callbacks(&self) {
+        let mut handles = self.lyrics_cancel_handles.lock().unwrap();
+        for handle in handles.drain(..) {
+            handle.cancel();
+        }
+
+        let player_handler = self.state_manager.get_player_handler();
+        if let Some(current_song) = player_handler.player_data.current_song() {
+            Self::fetch_and_update_lyrics(
+                self.state_manager.clone(),
+                self.main_window.as_weak(),
+                self.lyrics_sync.clone(),
+                self.lyrics_fetch_task.clone(),
+                Some(current_song),
+            );
+        }
+
+        let sm_song = self.state_manager.clone();
+        let mw_song = self.main_window.as_weak();
+        let sync_song = self.lyrics_sync.clone();
+        let task_song = self.lyrics_fetch_task.clone();
+        let song_handle = player_handler
+            .player_data
+            .on_song_changed
+            .listen(move |song| {
+                Self::fetch_and_update_lyrics(
+                    sm_song.clone(),
+                    mw_song.clone(),
+                    sync_song.clone(),
+                    task_song.clone(),
+                    song,
+                );
+            });
+        handles.push(song_handle);
+
+        let known_lyrics_extensions = Arc::new(Mutex::new(Self::active_lyrics_extensions(
+            &self.state_manager,
+        )));
+        let sm_ext = self.state_manager.clone();
+        let mw_ext = self.main_window.as_weak();
+        let sync_ext = self.lyrics_sync.clone();
+        let task_ext = self.lyrics_fetch_task.clone();
+        let ext_handle = self
+            .state_manager
+            .get_extension_handler()
+            .on_extensions_updated
+            .listen(move |()| {
+                let current_extensions = Self::active_lyrics_extensions(&sm_ext);
+                let has_new_lyrics_extension = {
+                    let mut known = known_lyrics_extensions.lock().unwrap();
+                    let added = current_extensions.iter().any(|pkg| !known.contains(pkg));
+                    *known = current_extensions;
+                    added
+                };
+                if !has_new_lyrics_extension {
+                    return;
+                }
+                if let Some(current_song) = sm_ext.get_player_handler().player_data.current_song() {
+                    Self::fetch_and_update_lyrics(
+                        sm_ext.clone(),
+                        mw_ext.clone(),
+                        sync_ext.clone(),
+                        task_ext.clone(),
+                        Some(current_song),
+                    );
+                }
+            });
+        handles.push(ext_handle);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn register_context_menu_callbacks(&self) {
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
@@ -717,6 +784,7 @@ impl PageHandler for QueuePageHandler {
     fn initialize(&self) {
         self.register_ui_callbacks();
         self.register_context_menu_callbacks();
+        self.register_lyrics_callbacks();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -731,18 +799,11 @@ impl PageHandler for QueuePageHandler {
             }
         }
 
-        Self::fetch_initial_state(
-            self.state_manager.clone(),
-            self.main_window.as_weak(),
-            self.lyrics_sync.clone(),
-            self.lyrics_fetch_task.clone(),
-        );
+        Self::fetch_initial_state(self.state_manager.clone(), self.main_window.as_weak());
         Self::register_player_callbacks(
             self.state_manager.clone(),
             self.main_window.as_weak(),
             self.cancel_handles.clone(),
-            self.lyrics_sync.clone(),
-            self.lyrics_fetch_task.clone(),
         );
     }
 
@@ -754,7 +815,6 @@ impl PageHandler for QueuePageHandler {
         let main_window_weak = self.main_window.as_weak();
         let cancel_handles = self.cancel_handles.clone();
         let is_visible = self.is_visible.clone();
-        let lyrics_fetch_task = self.lyrics_fetch_task.clone();
 
         self.hide_timer.borrow().start(
             slint::TimerMode::SingleShot,
@@ -764,9 +824,6 @@ impl PageHandler for QueuePageHandler {
                     let mut handles = cancel_handles.lock().unwrap();
                     for handle in handles.drain(..) {
                         handle.cancel();
-                    }
-                    if let Some(task) = lyrics_fetch_task.lock().unwrap().take() {
-                        task.abort();
                     }
 
                     if let Some(main_window) = main_window_weak.upgrade() {
@@ -790,6 +847,10 @@ impl PageHandler for QueuePageHandler {
 impl Drop for QueuePageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn drop(&mut self) {
+        let mut handles = self.lyrics_cancel_handles.lock().unwrap();
+        for handle in handles.drain(..) {
+            handle.cancel();
+        }
         if let Some(task) = self.lyrics_fetch_task.lock().unwrap().take() {
             task.abort();
         }

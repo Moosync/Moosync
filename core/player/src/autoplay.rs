@@ -37,11 +37,14 @@ impl Default for AutoplayState {
 
 impl AutoplayState {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new() -> Self {
+    pub fn new() -> Self { Self::new_with_queue(Vec::new()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_with_queue(queue: Vec<Song>) -> Self {
         Self {
             history: VecDeque::new(),
             history_ids: HashSet::new(),
-            queue: Vec::new(),
+            queue,
             enabled: true,
             weight: DEFAULT_AUTOPLAY_WEIGHT,
         }
@@ -180,9 +183,12 @@ impl Default for AutoplayHandler {
 
 impl AutoplayHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new() -> Self {
+    pub fn new() -> Self { Self::new_with_queue(Vec::new()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_with_queue(queue: Vec<Song>) -> Self {
         Self {
-            state: Arc::new(RwLock::new(AutoplayState::new())),
+            state: Arc::new(RwLock::new(AutoplayState::new_with_queue(queue))),
             resolver: Arc::new(RwLock::new(None)),
             is_fetching: Arc::new(AtomicBool::new(false)),
             on_queue_updated: Arc::new(SubscriberList::new()),

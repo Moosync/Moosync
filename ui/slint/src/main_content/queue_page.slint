@@ -17,6 +17,7 @@ import { Utils, DefaultIconType } from "../utils.slint";
 import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
 import { QueuePageProps } from "queue_props.slint";
 import { PlayerProps } from "../bottombar/playback_props.slint";
+import { WindowInfo } from "../window_info.slint";
 import {
     SongItemThumbnail,
     SongItemInfo,
@@ -170,6 +171,11 @@ export component QueuePage inherits Rectangle {
     in-out property <length> drag-mouse-y: -Theme.borderWidth;
 
     property <[SongModel]> queue-alias <=> QueuePageProps.queue;
+    property <bool> lyrics_visible: QueuePageProps.show_queue && QueuePageProps.show_lyrics && WindowInfo.window-size > WindowInfo.md;
+
+    changed lyrics_visible => {
+        AppCallbacks.lyrics_visibility_changed(self.lyrics_visible);
+    }
 
     // Resets drag source, target, and mouse Y coordinates when the queue list changes.
     changed queue-alias => {

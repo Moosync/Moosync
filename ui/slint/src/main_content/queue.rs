@@ -5,19 +5,25 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use slint::{ComponentHandle, Image, Model, ModelRc, Timer};
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, VecModel};
 use songs_proto::moosync::types::Song;
 use state_manager::StateManager;
+use tokio::task::JoinHandle;
 use tracing::Instrument;
 use types::{prelude::SongsExt, subscription::CancelHandle};
 
 use crate::{
     AppCallbacks, ContextMenuCallbacks, MainWindow, QueuePageProps, SongModel,
-    main_content::playlists::PlaylistsPageHandler,
+    main_content::{
+        lyrics_sync::LyricsSyncCoordinator,
+        lyrics_timeline::{PreparedLyrics, ms_to_proto_duration},
+        playlists::PlaylistsPageHandler,
+    },
     pages::PageHandler,
     utils::{
         IntoVec, LazySongVecModel, build_queue_context_menu_items, dispatch_song_context_action,
-        generate_blurred_cover_disk_cache, load_image, make_lazy_song_model, save_queue,
+        fetch_song_lyrics, generate_blurred_cover_disk_cache, load_image, make_lazy_song_model,
+        save_queue,
     },
 };
 
@@ -27,17 +33,22 @@ pub struct QueuePageHandler {
     cancel_handles: Arc<Mutex<Vec<CancelHandle>>>,
     hide_timer: RefCell<Timer>,
     is_visible: Arc<Mutex<bool>>,
+    lyrics_sync: Arc<LyricsSyncCoordinator>,
+    lyrics_fetch_task: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl QueuePageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(main_window: &MainWindow, state_manager: &StateManager) -> Self {
+        let lyrics_sync = LyricsSyncCoordinator::new(state_manager.clone(), main_window.as_weak());
         Self {
             main_window: main_window.clone_strong(),
             state_manager: state_manager.clone(),
             cancel_handles: Arc::new(Mutex::new(Vec::new())),
             hide_timer: RefCell::new(slint::Timer::default()),
             is_visible: Arc::new(Mutex::new(false)),
+            lyrics_sync,
+            lyrics_fetch_task: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -242,25 +253,24 @@ impl QueuePageHandler {
             .global::<AppCallbacks>()
             .on_transfer_to_string(move |transfer| transfer.plain_text().unwrap_or_default());
 
+        let lyrics_sync_visibility = self.lyrics_sync.clone();
         self.main_window
             .global::<AppCallbacks>()
-            .on_get_active_lyric_index(move |lines, current_ms| {
-                lines
-                    .iter()
-                    .take_while(|line| line.time_ms <= current_ms)
-                    .count() as i32
-                    - 1
+            .on_lyrics_visibility_changed(move |visible| {
+                lyrics_sync_visibility.set_visible(visible);
             });
 
         let mw_weak_offset = self.main_window.as_weak();
         let sm_offset = state_manager.clone();
+        let lyrics_sync_offset = self.lyrics_sync.clone();
         self.main_window
             .global::<AppCallbacks>()
             .on_set_lyrics_offset(move |offset_ms| {
+                let active_index = lyrics_sync_offset.set_offset(offset_ms as i64);
                 if let Some(main_window) = mw_weak_offset.upgrade() {
-                    main_window
-                        .global::<QueuePageProps>()
-                        .set_lyrics_offset_ms(offset_ms);
+                    let props = main_window.global::<QueuePageProps>();
+                    props.set_lyrics_offset_ms(offset_ms);
+                    props.set_active_lyric_index(active_index);
                 }
                 let state_manager = sm_offset.clone();
                 tokio::spawn(
@@ -274,16 +284,19 @@ impl QueuePageHandler {
                             return;
                         };
                         let db = state_manager.get_database();
-                        if let Ok(Some(mut lyrics)) = db.get_lyrics(&song_id).await {
-                            let seconds = (offset_ms / 1000) as i64;
-                            let nanos = (offset_ms % 1000) * 1_000_000;
-                            lyrics.offset =
-                                Some(songs_proto::duration_proto::google::protobuf::Duration {
-                                    seconds,
-                                    nanos,
-                                });
-                            if let Err(e) = db.update_lyrics(&song_id, &lyrics).await {
-                                tracing::error!("Failed to persist lyrics offset: {:?}", e);
+                        match db.get_lyrics(&song_id).await {
+                            Ok(Some(mut lyrics)) => {
+                                lyrics.offset = Some(ms_to_proto_duration(offset_ms as i64));
+                                if let Err(e) = db.update_lyrics(&song_id, &lyrics).await {
+                                    tracing::error!("Failed to persist lyrics offset: {:?}", e);
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                tracing::error!(
+                                    "Failed to fetch lyrics for offset update: {:?}",
+                                    e
+                                );
                             }
                         }
                     }
@@ -293,7 +306,12 @@ impl QueuePageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn fetch_initial_state(state_manager: StateManager, main_window_weak: slint::Weak<MainWindow>) {
+    fn fetch_initial_state(
+        state_manager: StateManager,
+        main_window_weak: slint::Weak<MainWindow>,
+        lyrics_sync: Arc<LyricsSyncCoordinator>,
+        lyrics_fetch_task: Arc<Mutex<Option<JoinHandle<()>>>>,
+    ) {
         tokio::spawn(
             async move {
                 let player_handler = state_manager.get_player_handler();
@@ -322,7 +340,13 @@ impl QueuePageHandler {
                     }
                 });
 
-                Self::fetch_and_update_lyrics(state_manager, main_window_weak, current_song);
+                Self::fetch_and_update_lyrics(
+                    state_manager,
+                    main_window_weak,
+                    lyrics_sync,
+                    lyrics_fetch_task,
+                    current_song,
+                );
             }
             .in_current_span(),
         );
@@ -350,6 +374,8 @@ impl QueuePageHandler {
         state_manager: StateManager,
         main_window_weak: slint::Weak<MainWindow>,
         cancel_handles: Arc<Mutex<Vec<types::subscription::CancelHandle>>>,
+        lyrics_sync: Arc<LyricsSyncCoordinator>,
+        lyrics_fetch_task: Arc<Mutex<Option<JoinHandle<()>>>>,
     ) {
         tokio::spawn(
             async move {
@@ -378,6 +404,8 @@ impl QueuePageHandler {
                         Self::fetch_and_update_lyrics(
                             sm_song.clone(),
                             mw_weak.clone(),
+                            lyrics_sync.clone(),
+                            lyrics_fetch_task.clone(),
                             song.clone(),
                         );
 
@@ -502,35 +530,26 @@ impl QueuePageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn update_ui_lyrics(
         main_window: &MainWindow,
-        lyrics: Option<songs_proto::moosync::types::Lyrics>,
+        prepared: Option<PreparedLyrics>,
+        active_index: i32,
     ) {
         let props = main_window.global::<QueuePageProps>();
         props.set_lyrics_loading(false);
-        match lyrics {
-            Some(l) if !l.lines.is_empty() => {
-                let lines: Vec<crate::LyricLineModel> = l
-                    .lines
-                    .into_iter()
-                    .map(|line| crate::LyricLineModel {
-                        text: line.text.into(),
-                        time_ms: line.time_ms as i32,
-                    })
-                    .collect();
-                let offset_ms = l
-                    .offset
-                    .as_ref()
-                    .map(|d| (d.seconds * 1000 + (d.nanos / 1_000_000) as i64) as i32)
-                    .unwrap_or(0);
+        match prepared {
+            Some(prepared_lyrics) => {
+                let is_synced = prepared_lyrics.timeline.is_synced_and_non_empty();
                 props.set_has_lyrics(true);
-                props.set_is_synced(l.is_synced);
-                props.set_lyrics_offset_ms(offset_ms);
-                props.set_lyrics_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
+                props.set_is_synced(is_synced);
+                props.set_lyrics_offset_ms(prepared_lyrics.offset_ms as i32);
+                props.set_lyrics_lines(ModelRc::new(VecModel::from(prepared_lyrics.models)));
+                props.set_active_lyric_index(active_index);
             }
-            _ => {
+            None => {
                 props.set_has_lyrics(false);
                 props.set_is_synced(false);
                 props.set_lyrics_offset_ms(0);
-                props.set_lyrics_lines(slint::ModelRc::default());
+                props.set_lyrics_lines(ModelRc::default());
+                props.set_active_lyric_index(-1);
             }
         }
     }
@@ -539,37 +558,67 @@ impl QueuePageHandler {
     fn fetch_and_update_lyrics(
         state_manager: StateManager,
         main_window_weak: slint::Weak<MainWindow>,
+        lyrics_sync: Arc<LyricsSyncCoordinator>,
+        lyrics_fetch_task: Arc<Mutex<Option<JoinHandle<()>>>>,
         song: Option<Song>,
     ) {
+        if let Some(previous_task) = lyrics_fetch_task.lock().unwrap().take() {
+            previous_task.abort();
+        }
+        lyrics_sync.clear_lyrics();
+
         let Some(song) = song else {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(main_window) = main_window_weak.upgrade() {
-                    Self::update_ui_lyrics(&main_window, None);
+                    Self::update_ui_lyrics(&main_window, None, -1);
                 }
             });
             return;
         };
 
+        let expected_song_id = song.get_id().map(|id| id.into_owned());
         let mw_weak = main_window_weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(main_window) = mw_weak.upgrade() {
-                main_window
-                    .global::<QueuePageProps>()
-                    .set_lyrics_loading(true);
+                let props = main_window.global::<QueuePageProps>();
+                props.set_lyrics_loading(true);
+                props.set_active_lyric_index(-1);
             }
         });
 
-        tokio::spawn(
+        let task = tokio::spawn(
             async move {
-                let lyrics = crate::utils::fetch_song_lyrics(&state_manager, &song).await;
+                let lyrics = fetch_song_lyrics(&state_manager, &song).await;
+                let current_song_id = state_manager
+                    .get_player_handler()
+                    .player_data
+                    .current_song()
+                    .and_then(|s| s.get_id().map(|id| id.into_owned()));
+                if current_song_id != expected_song_id {
+                    return;
+                }
+
+                let prepared = lyrics
+                    .filter(|l| !l.lines.is_empty())
+                    .map(PreparedLyrics::new);
+                let active_index = match prepared.as_ref() {
+                    Some(prepared_lyrics) => lyrics_sync
+                        .set_lyrics(prepared_lyrics.timeline.clone(), prepared_lyrics.offset_ms),
+                    None => {
+                        lyrics_sync.clear_lyrics();
+                        -1
+                    }
+                };
+
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(main_window) = main_window_weak.upgrade() {
-                        Self::update_ui_lyrics(&main_window, lyrics);
+                        Self::update_ui_lyrics(&main_window, prepared, active_index);
                     }
                 });
             }
             .in_current_span(),
         );
+        *lyrics_fetch_task.lock().unwrap() = Some(task);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -682,21 +731,30 @@ impl PageHandler for QueuePageHandler {
             }
         }
 
-        Self::fetch_initial_state(self.state_manager.clone(), self.main_window.as_weak());
+        Self::fetch_initial_state(
+            self.state_manager.clone(),
+            self.main_window.as_weak(),
+            self.lyrics_sync.clone(),
+            self.lyrics_fetch_task.clone(),
+        );
         Self::register_player_callbacks(
             self.state_manager.clone(),
             self.main_window.as_weak(),
             self.cancel_handles.clone(),
+            self.lyrics_sync.clone(),
+            self.lyrics_fetch_task.clone(),
         );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) {
         *self.is_visible.lock().unwrap() = false;
+        self.lyrics_sync.set_visible(false);
 
         let main_window_weak = self.main_window.as_weak();
         let cancel_handles = self.cancel_handles.clone();
         let is_visible = self.is_visible.clone();
+        let lyrics_fetch_task = self.lyrics_fetch_task.clone();
 
         self.hide_timer.borrow().start(
             slint::TimerMode::SingleShot,
@@ -706,6 +764,9 @@ impl PageHandler for QueuePageHandler {
                     let mut handles = cancel_handles.lock().unwrap();
                     for handle in handles.drain(..) {
                         handle.cancel();
+                    }
+                    if let Some(task) = lyrics_fetch_task.lock().unwrap().take() {
+                        task.abort();
                     }
 
                     if let Some(main_window) = main_window_weak.upgrade() {
@@ -723,5 +784,14 @@ impl PageHandler for QueuePageHandler {
                 }
             },
         );
+    }
+}
+
+impl Drop for QueuePageHandler {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn drop(&mut self) {
+        if let Some(task) = self.lyrics_fetch_task.lock().unwrap().take() {
+            task.abort();
+        }
     }
 }

@@ -1,13 +1,16 @@
-use std::{error::Error, sync::Arc};
+use std::{error::Error, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
-use mpris::{MediaControlEvent, MprisHolder};
+use mpris::{MediaControlEvent, MediaPosition, MprisHolder, SeekDirection};
 use player::PlayerHandler;
 use tracing::Instrument;
+use types::prelude::SongsExt;
 
 use super::Hook;
 use crate::StateManager;
+
+pub(crate) const DEFAULT_SEEK_STEP: Duration = Duration::from_secs(10);
 
 pub struct MprisHook;
 
@@ -106,7 +109,82 @@ impl MprisHook {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn handle_media_control_event(player: &Arc<PlayerHandler>, event: MediaControlEvent) {
+    pub(crate) fn current_song_duration(player: &PlayerHandler) -> Option<Duration> {
+        let song = player.player_data.current_song()?;
+        let duration = song.get_duration_or_default();
+        if duration.is_zero() || duration.as_secs() == u64::MAX {
+            return None;
+        }
+        Some(duration)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn clamp_seek_target(target: Duration, max_duration: Option<Duration>) -> Duration {
+        if let Some(max_duration) = max_duration {
+            return target.min(max_duration);
+        }
+        target
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn compute_relative_seek_target(
+        current: Duration,
+        direction: SeekDirection,
+        delta: Duration,
+        max_duration: Option<Duration>,
+    ) -> Duration {
+        let raw_target = match direction {
+            SeekDirection::Forward => current.saturating_add(delta),
+            SeekDirection::Backward => current.saturating_sub(delta),
+        };
+        Self::clamp_seek_target(raw_target, max_duration)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn spawn_set_position(player: &Arc<PlayerHandler>, position: Duration) {
+        let player_clone = player.clone();
+        tokio::spawn(
+            async move {
+                let target =
+                    Self::clamp_seek_target(position, Self::current_song_duration(&player_clone));
+                player_clone.seek(target).await;
+            }
+            .in_current_span(),
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn spawn_relative_seek(player: &Arc<PlayerHandler>, direction: SeekDirection, delta: Duration) {
+        let player_clone = player.clone();
+        tokio::spawn(
+            async move {
+                let current = match player_clone.get_current_pos() {
+                    Ok(pos) => pos,
+                    Err(error) => {
+                        tracing::error!(
+                            "Failed to get current position for MPRIS seek: {:?}",
+                            error
+                        );
+                        return;
+                    }
+                };
+                let target = Self::compute_relative_seek_target(
+                    current,
+                    direction,
+                    delta,
+                    Self::current_song_duration(&player_clone),
+                );
+                player_clone.seek(target).await;
+            }
+            .in_current_span(),
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn handle_media_control_event(
+        player: &Arc<PlayerHandler>,
+        event: MediaControlEvent,
+    ) {
         match event {
             MediaControlEvent::Play => {
                 let player_clone = player.clone();
@@ -171,6 +249,15 @@ impl MprisHook {
                     }
                     .in_current_span(),
                 );
+            }
+            MediaControlEvent::SetPosition(MediaPosition(position)) => {
+                Self::spawn_set_position(player, position);
+            }
+            MediaControlEvent::SeekBy(direction, delta) => {
+                Self::spawn_relative_seek(player, direction, delta);
+            }
+            MediaControlEvent::Seek(direction) => {
+                Self::spawn_relative_seek(player, direction, DEFAULT_SEEK_STEP);
             }
             _ => {}
         }

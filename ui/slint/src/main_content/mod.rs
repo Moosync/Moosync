@@ -6,6 +6,8 @@ pub(crate) mod artists;
 pub(crate) mod explore;
 pub(crate) mod genre_content;
 pub(crate) mod genres;
+pub(crate) mod lyrics_sync;
+pub(crate) mod lyrics_timeline;
 pub(crate) mod playlist_content;
 pub(crate) mod playlists;
 pub(crate) mod queue;
@@ -27,6 +29,10 @@ mod explore_test;
 mod genre_content_test;
 #[cfg(test)]
 mod genres_test;
+#[cfg(test)]
+mod lyrics_sync_test;
+#[cfg(test)]
+mod lyrics_timeline_test;
 #[cfg(test)]
 mod playlist_content_test;
 #[cfg(test)]

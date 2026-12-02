@@ -1,7 +1,6 @@
 import { LyricLineModel } from "../types/song_view.slint";
 import { Theme } from "../constants_mobile.slint";
 import { QueuePageProps } from "queue_props.slint";
-import { PlayerProps } from "../bottombar/playback_props.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { ScrollActivity } from "../common/scroll_activity_mobile.slint";
@@ -15,49 +14,31 @@ export component LyricsViewMobile inherits Rectangle {
 
     property <bool> is_tab_active: QueuePageProps.active_tab == 2 && QueuePageProps.show_queue;
 
-    // Evaluated on every TimeUpdate (250ms) when active; short-circuits in pure Slint when still on the same line.
-    property <int> current_time_ms: (root.is_tab_active && root.is_synced)
-        ? (PlayerProps.current_duration_ms + QueuePageProps.lyrics_offset_ms)
-        : 0;
-    property <int> active_index: -1;
+    in property <int> active_index: QueuePageProps.active_lyric_index;
     property <int> last_scrolled_index: -1;
 
-    function update_active_index() {
-        if (!root.is_tab_active || !root.is_synced || root.lyrics_lines.length == 0) {
-            root.active_index = -1;
+    function scroll_to_active_lyric() {
+        if (!root.is_tab_active || !root.is_synced || root.lyrics_loading || !root.has_lyrics || lyrics_list.height <= 0px) {
             return;
         }
-        if (root.active_index >= 0 && root.active_index < root.lyrics_lines.length) {
-            let cur_start = root.lyrics_lines[root.active_index].time_ms;
-            let next_start = (root.active_index + 1 < root.lyrics_lines.length)
-                ? root.lyrics_lines[root.active_index + 1].time_ms
-                : 2147483647;
-            if (root.current_time_ms >= cur_start && root.current_time_ms < next_start) {
-                return;
-            }
+        if (root.active_index < 0) {
+            root.last_scrolled_index = -1;
+            lyrics_list.content-y = 0px;
+            return;
         }
-        root.active_index = AppCallbacks.get_active_lyric_index(root.lyrics_lines, root.current_time_ms);
-    }
-
-    function scroll_to_active_lyric() {
-        if (root.is_tab_active && root.active_index >= 0 && root.active_index != root.last_scrolled_index && root.is_synced && !root.lyrics_loading && root.has_lyrics && lyrics_list.height > 0px) {
-            let item_height = Theme.mobileLyricsActiveFontSize + Theme.spacingSm * 2;
-            let max_scroll = Math.max(0px, lyrics_list.content-height - lyrics_list.height);
-            let line_y = Theme.size3Xl + root.active_index * item_height;
-            let target_y = -line_y + (lyrics_list.height / 2) - (item_height / 2);
-            root.last_scrolled_index = root.active_index;
-            lyrics_list.content-y = Math.max(-max_scroll, Math.min(0px, target_y));
+        if (root.active_index == root.last_scrolled_index || lyrics_list.content-height <= 0px) {
+            return;
         }
-    }
-
-    changed current_time_ms => {
-        root.update_active_index();
+        let item_height = Theme.mobileLyricsActiveFontSize + Theme.spacingSm * 2;
+        let max_scroll = Math.max(0px, lyrics_list.content-height - lyrics_list.height);
+        let line_y = Theme.size3Xl + root.active_index * item_height;
+        let target_y = -line_y + (lyrics_list.height / 2) - (item_height / 2);
+        root.last_scrolled_index = root.active_index;
+        lyrics_list.content-y = Math.max(-max_scroll, Math.min(0px, target_y));
     }
 
     changed lyrics_lines => {
-        root.active_index = -1;
         root.last_scrolled_index = -1;
-        root.update_active_index();
         root.scroll_to_active_lyric();
     }
 
@@ -66,22 +47,17 @@ export component LyricsViewMobile inherits Rectangle {
     }
 
     changed has_lyrics => {
-        root.active_index = -1;
         root.last_scrolled_index = -1;
-        root.update_active_index();
         root.scroll_to_active_lyric();
     }
 
     changed lyrics_loading => {
-        root.update_active_index();
         root.scroll_to_active_lyric();
     }
 
     changed is_tab_active => {
         if (self.is_tab_active) {
-            root.active_index = -1;
             root.last_scrolled_index = -1;
-            root.update_active_index();
             root.scroll_to_active_lyric();
         }
     }
@@ -167,10 +143,12 @@ export component LyricsViewMobile inherits Rectangle {
                 vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
 
                 changed height => {
+                    root.last_scrolled_index = -1;
                     root.scroll_to_active_lyric();
                 }
 
                 changed content-height => {
+                    root.last_scrolled_index = -1;
                     root.scroll_to_active_lyric();
                 }
 

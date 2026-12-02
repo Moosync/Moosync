@@ -1493,9 +1493,7 @@ async fn do_mobile_synced_lyrics_scroll_with_timestamp(
     props.set_is_synced(true);
     props.set_has_lyrics(true);
     props.set_lyrics_loading(false);
-    main_window
-        .global::<PlayerProps>()
-        .set_current_duration_ms(0);
+    props.set_active_lyric_index(0);
 
     let loaded = wait_until_timeout(Duration::from_secs(2), || {
         ElementHandle::find_by_accessible_label(&main_window, "Mobile lyric line 0").count() > 0
@@ -1508,9 +1506,7 @@ async fn do_mobile_synced_lyrics_scroll_with_timestamp(
             .next()
             .map(|h| h.absolute_position().y);
 
-    main_window
-        .global::<PlayerProps>()
-        .set_current_duration_ms(30_000);
+    props.set_active_lyric_index(30);
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
 

@@ -2,7 +2,6 @@ import { LyricLineModel } from "../types/song_view.slint";
 import { Theme } from "../constants.slint";
 import { WindowInfo } from "../window_info.slint";
 import { QueuePageProps } from "queue_props.slint";
-import { PlayerProps } from "../bottombar/playback_props.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { TextButton } from "../common/text_button.slint";
@@ -38,21 +37,30 @@ export component LyricsView inherits HorizontalLayout {
         return 0.20;
     }
 
-    // Evaluated on every TimeUpdate (250ms); keep get_active_lyric_index fast.
-    property <int> active_index: (root.is_synced && root.lyrics_lines.length > 0)
-        ? AppCallbacks.get_active_lyric_index(root.lyrics_lines, PlayerProps.current_duration_ms + QueuePageProps.lyrics_offset_ms)
-        : -1;
+    in property <int> active_index: QueuePageProps.active_lyric_index;
 
     function scroll_to_active_lyric() {
-        if (root.active_index >= 0 && root.is_synced && !root.lyrics_loading && root.has_lyrics && lyrics_scroll.height > 0px) {
-            let max_scroll = Math.max(0px, lyrics_scroll.content-height - lyrics_scroll.height);
-            let line_y = Theme.size3Xl + root.active_index * (Theme.size3Xl + Theme.spacingXs);
-            let target_y = -line_y + (lyrics_scroll.height / 2) - (Theme.size3Xl / 2);
-            lyrics_scroll.content-y = Math.max(-max_scroll, Math.min(0px, target_y));
+        if (!root.is_synced || root.lyrics_loading || !root.has_lyrics || lyrics_scroll.height <= 0px) {
+            return;
         }
+        if (root.active_index < 0) {
+            lyrics_scroll.content-y = 0px;
+            return;
+        }
+        if (lyrics_scroll.content-height <= 0px) {
+            return;
+        }
+        let max_scroll = Math.max(0px, lyrics_scroll.content-height - lyrics_scroll.height);
+        let line_y = Theme.size3Xl + root.active_index * (Theme.size3Xl + Theme.spacingXs);
+        let target_y = -line_y + (lyrics_scroll.height / 2) - (Theme.size3Xl / 2);
+        lyrics_scroll.content-y = Math.max(-max_scroll, Math.min(0px, target_y));
     }
 
     changed active_index => {
+        root.scroll_to_active_lyric();
+    }
+
+    changed lyrics_lines => {
         root.scroll_to_active_lyric();
     }
 
@@ -64,7 +72,7 @@ export component LyricsView inherits HorizontalLayout {
         root.scroll_to_active_lyric();
     }
 
-    property <bool> is_lyrics_visible: QueuePageProps.show_lyrics && QueuePageProps.show_queue;
+    property <bool> is_lyrics_visible: QueuePageProps.show_lyrics && QueuePageProps.show_queue && WindowInfo.window-size > WindowInfo.md;
     changed is_lyrics_visible => {
         if (self.is_lyrics_visible) {
             root.scroll_to_active_lyric();

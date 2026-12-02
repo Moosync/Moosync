@@ -7,9 +7,8 @@ use songs_proto::moosync::types::{InnerSong, LyricLine, Lyrics, Playlist, Song};
 use tracing_test::traced_test;
 
 use crate::{
-    AppCallbacks, ContextMenuCallbacks, LyricLineModel, MainWindow, PlayerProps, QueuePageProps,
-    SongModel, WindowInfo,
-    main_content::queue::QueuePageHandler,
+    AppCallbacks, ContextMenuCallbacks, MainWindow, QueuePageProps, SongModel, WindowInfo,
+    main_content::{lyrics_timeline::PreparedLyrics, queue::QueuePageHandler},
     pages::PageHandler,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
     utils::save_queue,
@@ -245,7 +244,7 @@ async fn test_queue_page_handler_move_item_and_save_queue(
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_queue_page_handler_lyric_index_and_data_transfer(
+async fn test_queue_page_handler_data_transfer(
     main_window: MainWindow,
     state_manager_fixture: TestSlintSmContext,
 ) {
@@ -258,25 +257,8 @@ async fn test_queue_page_handler_lyric_index_and_data_transfer(
     let callbacks = main_window.global::<AppCallbacks>();
     let transfer = callbacks.invoke_string_to_transfer("dragged_song".into());
     let extracted = callbacks.invoke_transfer_to_string(transfer);
+
     assert_eq!(extracted.as_str(), "dragged_song");
-
-    let line1 = LyricLineModel {
-        text: "Line 1".into(),
-        time_ms: 1000,
-    };
-    let line2 = LyricLineModel {
-        text: "Line 2".into(),
-        time_ms: 3000,
-    };
-    let lines = slint::ModelRc::new(slint::VecModel::from(vec![line1, line2]));
-
-    let active_idx_before = callbacks.invoke_get_active_lyric_index(lines.clone(), 500);
-    let active_idx_first = callbacks.invoke_get_active_lyric_index(lines.clone(), 1500);
-    let active_idx_second = callbacks.invoke_get_active_lyric_index(lines, 3500);
-
-    assert_eq!(active_idx_before, -1);
-    assert_eq!(active_idx_first, 0);
-    assert_eq!(active_idx_second, 1);
 }
 
 #[rstest]
@@ -343,7 +325,7 @@ fn test_queue_page_handler_update_ui_lyrics_synced_and_empty(main_window: MainWi
         ..Default::default()
     };
 
-    QueuePageHandler::update_ui_lyrics(&main_window, Some(lyrics));
+    QueuePageHandler::update_ui_lyrics(&main_window, Some(PreparedLyrics::new(lyrics)), -1);
 
     let props = main_window.global::<QueuePageProps>();
     assert!(props.get_has_lyrics());
@@ -351,7 +333,7 @@ fn test_queue_page_handler_update_ui_lyrics_synced_and_empty(main_window: MainWi
     assert_eq!(props.get_lyrics_lines().row_count(), 2);
     assert!(!props.get_lyrics_loading());
 
-    QueuePageHandler::update_ui_lyrics(&main_window, None);
+    QueuePageHandler::update_ui_lyrics(&main_window, None, -1);
     assert!(!props.get_has_lyrics());
     assert_eq!(props.get_lyrics_lines().row_count(), 0);
 }
@@ -447,6 +429,46 @@ async fn test_queue_duplicate_song_active_index(
 }
 
 #[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_queue_page_handler_update_ui_lyrics_sorts_and_resets_index(main_window: MainWindow) {
+    let props = main_window.global::<QueuePageProps>();
+    props.set_active_lyric_index(4);
+    let lyrics = Lyrics {
+        is_synced: true,
+        lines: vec![
+            LyricLine {
+                text: "Second".to_string(),
+                time_ms: 3_000,
+            },
+            LyricLine {
+                text: "First".to_string(),
+                time_ms: 1_000,
+            },
+        ],
+        ..Default::default()
+    };
+
+    QueuePageHandler::update_ui_lyrics(&main_window, Some(PreparedLyrics::new(lyrics)), -1);
+
+    assert_eq!(props.get_active_lyric_index(), -1);
+    assert_eq!(
+        props
+            .get_lyrics_lines()
+            .row_data(0)
+            .map(|l| l.text.to_string()),
+        Some("First".to_string())
+    );
+    assert_eq!(
+        props
+            .get_lyrics_lines()
+            .row_data(1)
+            .map(|l| l.text.to_string()),
+        Some("Second".to_string())
+    );
+}
+
+#[rstest]
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
@@ -480,10 +502,8 @@ async fn test_synced_lyrics_scroll_with_timestamp(
     let props = main_window.global::<QueuePageProps>();
     props.set_show_queue(true);
     props.set_show_lyrics(true);
-    QueuePageHandler::update_ui_lyrics(&main_window, Some(lyrics));
-    main_window
-        .global::<PlayerProps>()
-        .set_current_duration_ms(0);
+    QueuePageHandler::update_ui_lyrics(&main_window, Some(PreparedLyrics::new(lyrics)), -1);
+    props.set_active_lyric_index(0);
 
     let line30_initial: Vec<i_slint_backend_testing::ElementHandle> =
         i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -493,9 +513,7 @@ async fn test_synced_lyrics_scroll_with_timestamp(
         .collect();
     let initial_line30_y = line30_initial.first().map(|h| h.absolute_position().y);
 
-    main_window
-        .global::<PlayerProps>()
-        .set_current_duration_ms(30_000);
+    props.set_active_lyric_index(30);
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(500));
 
@@ -546,7 +564,7 @@ fn test_lyrics_view_width_does_not_overlap_queue(main_window: MainWindow) {
     let props = main_window.global::<QueuePageProps>();
     props.set_show_queue(true);
     props.set_show_lyrics(true);
-    QueuePageHandler::update_ui_lyrics(&main_window, Some(lyrics));
+    QueuePageHandler::update_ui_lyrics(&main_window, Some(PreparedLyrics::new(lyrics)), -1);
 
     let lyrics_heading: Vec<i_slint_backend_testing::ElementHandle> =
         i_slint_backend_testing::ElementHandle::find_by_accessible_label(&main_window, "Lyrics")

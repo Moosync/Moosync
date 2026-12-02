@@ -245,6 +245,24 @@ pub mod integration {
             .set_active_page(SettingsPages::Paths);
         main_window.global::<QueuePageProps>().set_show_queue(false);
         main_window
+            .global::<QueuePageProps>()
+            .set_show_lyrics(false);
+        main_window.global::<QueuePageProps>().set_active_tab(0);
+        main_window
+            .global::<QueuePageProps>()
+            .set_active_lyric_index(-1);
+        main_window.global::<QueuePageProps>().set_has_lyrics(false);
+        main_window.global::<QueuePageProps>().set_is_synced(false);
+        main_window
+            .global::<QueuePageProps>()
+            .set_lyrics_loading(false);
+        main_window
+            .global::<QueuePageProps>()
+            .set_lyrics_offset_ms(0);
+        main_window
+            .global::<QueuePageProps>()
+            .set_lyrics_lines(ModelRc::new(VecModel::default()));
+        main_window
             .global::<OAuthState>()
             .set_show_oauth_modal(false);
         main_window
@@ -332,6 +350,9 @@ pub mod integration {
         main_window
             .global::<AppCallbacks>()
             .invoke_queue_toggled(false);
+        main_window
+            .global::<AppCallbacks>()
+            .invoke_lyrics_visibility_changed(false);
         main_window
             .global::<AppCallbacks>()
             .invoke_active_page_changed(Pages::AllSongs);

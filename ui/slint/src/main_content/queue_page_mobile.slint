@@ -336,6 +336,11 @@ export component QueuePageMobile inherits Rectangle {
     in-out property <length> drag-mouse-y: -Theme.borderWidth;
 
     property <[SongModel]> queue-alias <=> QueuePageProps.queue;
+    property <bool> lyrics_visible: QueuePageProps.show_queue && root.active_tab == 2;
+
+    changed lyrics_visible => {
+        AppCallbacks.lyrics_visibility_changed(self.lyrics_visible);
+    }
 
     changed queue-alias => {
         root.drag-source-idx = -1;

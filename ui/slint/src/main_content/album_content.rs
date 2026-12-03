@@ -121,18 +121,22 @@ impl PageHandler for AlbumContentPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn initialize(&self) {
         let coordinator = self.coordinator.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_toggle_album_content_extension(move |pkg, enabled| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_toggle_album_content_extension,
+            move |pkg, enabled| {
                 coordinator.on_toggle_extension(pkg.to_string(), enabled);
-            });
+            }
+        );
 
         let coordinator = self.coordinator.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_load_more_album_content(move || {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_load_more_album_content,
+            move || {
                 coordinator.on_load_more_songs();
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

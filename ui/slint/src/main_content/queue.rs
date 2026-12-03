@@ -64,9 +64,10 @@ impl QueuePageHandler {
 
         let mw_weak_play = self.main_window.as_weak();
         let sm_play = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_play_queue_index(move |idx| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_play_queue_index,
+            move |idx| {
                 tracing::debug!("Queue action: play_queue_index({})", idx);
                 if let Some(main_window) = mw_weak_play.upgrade() {
                     main_window.global::<QueuePageProps>().set_active_idx(idx);
@@ -77,14 +78,16 @@ impl QueuePageHandler {
                         let player_handler = state_manager.get_player_handler();
                         player_handler.play_index(idx as usize).await;
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_play_queue_index")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
 
         let sm_rem = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_remove_from_queue(move |idx| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_remove_from_queue,
+            move |idx| {
                 tracing::debug!("Queue action: remove_from_queue({})", idx);
                 let state_manager = sm_rem.clone();
                 tokio::spawn(
@@ -92,14 +95,16 @@ impl QueuePageHandler {
                         let player_handler = state_manager.get_player_handler();
                         player_handler.remove_from_queue(idx as usize).await;
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_remove_from_queue")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
 
         let sm_autoplay_play = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_play_autoplay_index(move |idx| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_play_autoplay_index,
+            move |idx| {
                 tracing::debug!("Queue action: play_autoplay_index({})", idx);
                 let state_manager = sm_autoplay_play.clone();
                 tokio::spawn(
@@ -107,25 +112,29 @@ impl QueuePageHandler {
                         let player_handler = state_manager.get_player_handler();
                         player_handler.play_autoplay_index(idx as usize).await;
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_play_autoplay_index")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
 
         let sm_autoplay_rem = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_remove_from_autoplay_queue(move |idx| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_remove_from_autoplay_queue,
+            move |idx| {
                 tracing::debug!("Queue action: remove_from_autoplay_queue({})", idx);
                 let player_handler = sm_autoplay_rem.get_player_handler();
                 player_handler
                     .autoplay
                     .take_at(idx as usize, HashSet::new());
-            });
+            }
+        );
 
         let sm_clear = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_clear_queue(move || {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_clear_queue,
+            move || {
                 tracing::debug!("Queue action: clear_queue");
                 let state_manager = sm_clear.clone();
                 tokio::spawn(
@@ -133,14 +142,16 @@ impl QueuePageHandler {
                         let player_handler = state_manager.get_player_handler();
                         player_handler.clear_queue().await;
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_clear_queue")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
 
         let sm_move = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_move_queue_item(move |from_idx_str, to_idx| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_move_queue_item,
+            move |from_idx_str, to_idx| {
                 let state_manager = sm_move.clone();
                 if let Some(autoplay_str) = from_idx_str.strip_prefix("autoplay:") {
                     match autoplay_str.parse::<usize>() {
@@ -193,16 +204,21 @@ impl QueuePageHandler {
                         tracing::error!("Failed to parse from_idx '{}': {:?}", from_idx_str, e);
                     }
                 }
-            });
+            }
+        );
 
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_is_autoplay_transfer(|data| data.starts_with("autoplay:"));
+        crate::slint_cb!(
+            trace,
+            self.main_window.global::<AppCallbacks>(),
+            on_is_autoplay_transfer,
+            |data| data.starts_with("autoplay:")
+        );
 
         let sm_autoplay_move = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_move_autoplay_item(move |from_idx_str, to_idx| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_move_autoplay_item,
+            move |from_idx_str, to_idx| {
                 let raw = from_idx_str
                     .strip_prefix("autoplay:")
                     .unwrap_or(&from_idx_str);
@@ -224,13 +240,15 @@ impl QueuePageHandler {
                         );
                     }
                 }
-            });
+            }
+        );
 
         let mw_weak_save = self.main_window.as_weak();
         let sm_save = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_save_queue_as_playlist(move |name, desc, cover, song_models| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_save_queue_as_playlist,
+            move |name, desc, cover, song_models| {
                 tracing::debug!(
                     "Queue action: save_queue_as_playlist '{}' ('{}')",
                     name,
@@ -247,31 +265,41 @@ impl QueuePageHandler {
                         save_queue(&state_manager, name_str, desc_str, cover_str, songs).await;
                         PlaylistsPageHandler::refresh_playlists(weak, state_manager).await;
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_save_queue_as_playlist")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
 
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_string_to_transfer(slint::DataTransfer::from);
+        crate::slint_cb!(
+            trace,
+            self.main_window.global::<AppCallbacks>(),
+            on_string_to_transfer,
+            move |s| slint::DataTransfer::from(s)
+        );
 
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_transfer_to_string(move |transfer| transfer.plain_text().unwrap_or_default());
+        crate::slint_cb!(
+            trace,
+            self.main_window.global::<AppCallbacks>(),
+            on_transfer_to_string,
+            move |transfer| transfer.plain_text().unwrap_or_default()
+        );
 
         let lyrics_sync_visibility = self.lyrics_sync.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_lyrics_visibility_changed(move |visible| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_lyrics_visibility_changed,
+            move |visible| {
                 lyrics_sync_visibility.set_visible(visible);
-            });
+            }
+        );
 
         let mw_weak_offset = self.main_window.as_weak();
         let sm_offset = state_manager.clone();
         let lyrics_sync_offset = self.lyrics_sync.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_set_lyrics_offset(move |offset_ms| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_set_lyrics_offset,
+            move |offset_ms| {
                 let active_index = lyrics_sync_offset.set_offset(offset_ms as i64);
                 if let Some(main_window) = mw_weak_offset.upgrade() {
                     let props = main_window.global::<QueuePageProps>();
@@ -306,9 +334,10 @@ impl QueuePageHandler {
                             }
                         }
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_set_lyrics_offset")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -693,9 +722,10 @@ impl QueuePageHandler {
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
 
-        self.main_window
-            .global::<ContextMenuCallbacks>()
-            .on_get_queue_menu_items(move |song_models, idx| {
+        crate::slint_cb!(
+            self.main_window.global::<ContextMenuCallbacks>(),
+            on_get_queue_menu_items,
+            move |song_models, idx| {
                 let Some(main_window) = main_window_weak.upgrade() else {
                     return ModelRc::default();
                 };
@@ -706,13 +736,15 @@ impl QueuePageHandler {
                     &song_models,
                     idx,
                 )
-            });
+            }
+        );
 
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
-        self.main_window
-            .global::<ContextMenuCallbacks>()
-            .on_queue_action(move |song_models, idx, action_id| {
+        crate::slint_cb!(
+            self.main_window.global::<ContextMenuCallbacks>(),
+            on_queue_action,
+            move |song_models, idx, action_id| {
                 if action_id == "play_now" {
                     let queue_idx = idx as usize;
                     let state_manager = state_manager.clone();
@@ -721,7 +753,7 @@ impl QueuePageHandler {
                             let player = state_manager.get_player_handler();
                             player.play_index(queue_idx).await;
                         }
-                        .instrument(tracing::debug_span!("slint_cb_on_queue_action_play_now")),
+                        .in_current_span(),
                     );
                     return;
                 }
@@ -734,9 +766,7 @@ impl QueuePageHandler {
                             let player = state_manager.get_player_handler();
                             player.remove_from_queue(queue_idx).await;
                         }
-                        .instrument(tracing::debug_span!(
-                            "slint_cb_on_queue_action_remove_from_queue"
-                        )),
+                        .in_current_span(),
                     );
                     return;
                 }
@@ -747,7 +777,8 @@ impl QueuePageHandler {
                     &song_models,
                     action_id.as_str(),
                 );
-            });
+            }
+        );
     }
 
     #[cfg(test)]

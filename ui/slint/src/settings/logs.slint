@@ -1,6 +1,7 @@
 import { AppPreferences } from "preferences.slint";
 import { PreferenceList } from "preference_list.slint";
 import { SettingsPageLayout } from "settings_page_layout.slint";
+import { LogViewer } from "log_viewer.slint";
 
 export component LogsPage inherits SettingsPageLayout {
     title: @tr("Settings > Logs");
@@ -8,4 +9,6 @@ export component LogsPage inherits SettingsPageLayout {
     PreferenceList {
         items: AppPreferences.logs_items;
     }
+
+    LogViewer { }
 }

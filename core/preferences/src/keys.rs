@@ -491,6 +491,12 @@ define_preferences! {
         subtitle: "Emit Tracy profiling logs for external Tracy profiler connections",
         default_bool: false,
     };
+    LOG_RECORDING_ENABLED = "log_recording_enabled" => {
+        type: ToggleGroup,
+        title: "Record Live Logs",
+        subtitle: "Capture in-app logs in the background for the Settings Log Viewer",
+        default_bool: false,
+    };
     LOG_COMPONENT_SLINT_APP = "log_component_slint_app" => {
         type: DropdownGroup,
         title: "UI (Slint) Log Level",

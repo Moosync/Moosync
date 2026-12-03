@@ -263,9 +263,10 @@ impl PlaylistsPageHandler {
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
 
-        self.main_window
-            .global::<ContextMenuCallbacks>()
-            .on_get_playlist_menu_items(move |playlist_models| {
+        crate::slint_cb!(
+            self.main_window.global::<ContextMenuCallbacks>(),
+            on_get_playlist_menu_items,
+            move |playlist_models| {
                 let Some(main_window) = main_window_weak.upgrade() else {
                     return ModelRc::default();
                 };
@@ -275,13 +276,15 @@ impl PlaylistsPageHandler {
                     state_manager.clone(),
                     &playlist_models,
                 )
-            });
+            }
+        );
 
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
-        self.main_window
-            .global::<ContextMenuCallbacks>()
-            .on_playlist_action(move |playlist_models, action_id| {
+        crate::slint_cb!(
+            self.main_window.global::<ContextMenuCallbacks>(),
+            on_playlist_action,
+            move |playlist_models, action_id| {
                 let playlist_ids: Vec<String> = playlist_models
                     .into_vec()
                     .into_iter()
@@ -296,9 +299,10 @@ impl PlaylistsPageHandler {
                         Self::handle_playlist_action(weak, state_manager, playlist_ids, action)
                             .await;
                     }
-                    .instrument(tracing::debug_span!("slint_cb_on_playlist_action")),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
     }
 }
 

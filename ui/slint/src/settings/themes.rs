@@ -472,23 +472,23 @@ async fn select_preset_theme(
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_select_preset_theme(main_window: &MainWindow, state_manager: &StateManager) {
-    main_window
-        .global::<crate::AppCallbacks>()
-        .on_select_preset_theme({
-            let main_window_weak = main_window.as_weak();
+    let main_window_weak = main_window.as_weak();
+    let state_manager = state_manager.clone();
+    crate::slint_cb!(
+        main_window.global::<crate::AppCallbacks>(),
+        on_select_preset_theme,
+        move |theme_id| {
             let state_manager = state_manager.clone();
-            move |theme_id| {
-                let state_manager = state_manager.clone();
-                tokio::spawn(
-                    select_preset_theme(
-                        theme_id.to_string(),
-                        main_window_weak.clone(),
-                        state_manager,
-                    )
-                    .instrument(tracing::debug_span!("slint_cb_on_select_preset_theme")),
-                );
-            }
-        });
+            tokio::spawn(
+                select_preset_theme(
+                    theme_id.to_string(),
+                    main_window_weak.clone(),
+                    state_manager,
+                )
+                .in_current_span(),
+            );
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -498,51 +498,50 @@ fn setup_theme_constant_changed(main_window: &MainWindow, state_manager: &StateM
         Option::<tokio::task::JoinHandle<()>>::None,
     )));
 
-    main_window
-        .global::<crate::AppCallbacks>()
-        .on_theme_constant_changed({
-            let main_window_weak = main_window.as_weak();
-            let debounce_state = debounce_state.clone();
-            let state_manager = state_manager.clone();
-            move |constant_name, value| {
-                let constant_name = constant_name.to_string();
-                let value = value.to_string();
-                tracing::info!(
-                    "theme_constant_changed callback: name={}, value={}",
-                    constant_name,
-                    value
-                );
+    let main_window_weak = main_window.as_weak();
+    let state_manager = state_manager.clone();
+    crate::slint_cb!(
+        main_window.global::<crate::AppCallbacks>(),
+        on_theme_constant_changed,
+        move |constant_name, value| {
+            let constant_name = constant_name.to_string();
+            let value = value.to_string();
+            tracing::info!(
+                "theme_constant_changed callback: name={}, value={}",
+                constant_name,
+                value
+            );
 
-                if let Some(main_window) = main_window_weak.upgrade() {
-                    let theme_global = main_window.global::<crate::Theme>();
-                    ThemesPageHandler::apply_single_constant(&theme_global, &constant_name, &value);
-                }
-
-                let mut guard = debounce_state.lock().unwrap();
-                guard.0.insert(constant_name, value);
-                if let Some(handle) = guard.1.take() {
-                    handle.abort();
-                }
-
-                let main_window_weak = main_window_weak.clone();
-                let debounce_state_clone = debounce_state.clone();
-                let sm = state_manager.clone();
-                guard.1 = Some(tokio::spawn(
-                    async move {
-                        tokio::time::sleep(Duration::from_millis(150)).await;
-                        let mut pending = {
-                            let mut guard = debounce_state_clone.lock().unwrap();
-                            guard.1 = None;
-                            mem::take(&mut guard.0)
-                        };
-                        if !pending.is_empty() {
-                            ThemesPageHandler::flush_changes(&sm, &main_window_weak, &mut pending);
-                        }
-                    }
-                    .in_current_span(),
-                ));
+            if let Some(main_window) = main_window_weak.upgrade() {
+                let theme_global = main_window.global::<crate::Theme>();
+                ThemesPageHandler::apply_single_constant(&theme_global, &constant_name, &value);
             }
-        });
+
+            let mut guard = debounce_state.lock().unwrap();
+            guard.0.insert(constant_name, value);
+            if let Some(handle) = guard.1.take() {
+                handle.abort();
+            }
+
+            let main_window_weak = main_window_weak.clone();
+            let debounce_state_clone = debounce_state.clone();
+            let sm = state_manager.clone();
+            guard.1 = Some(tokio::spawn(
+                async move {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    let mut pending = {
+                        let mut guard = debounce_state_clone.lock().unwrap();
+                        guard.1 = None;
+                        mem::take(&mut guard.0)
+                    };
+                    if !pending.is_empty() {
+                        ThemesPageHandler::flush_changes(&sm, &main_window_weak, &mut pending);
+                    }
+                }
+                .in_current_span(),
+            ));
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -610,25 +609,25 @@ async fn save_custom_theme(
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_save_custom_theme(main_window: &MainWindow, state_manager: &StateManager) {
-    main_window
-        .global::<crate::AppCallbacks>()
-        .on_save_custom_theme({
-            let main_window_weak = main_window.as_weak();
+    let main_window_weak = main_window.as_weak();
+    let state_manager = state_manager.clone();
+    crate::slint_cb!(
+        main_window.global::<crate::AppCallbacks>(),
+        on_save_custom_theme,
+        move |name, author, description| {
             let state_manager = state_manager.clone();
-            move |name, author, description| {
-                let state_manager = state_manager.clone();
-                tokio::spawn(
-                    save_custom_theme(
-                        state_manager,
-                        main_window_weak.clone(),
-                        name.to_string(),
-                        author.to_string(),
-                        description.to_string(),
-                    )
-                    .instrument(tracing::debug_span!("slint_cb_on_save_custom_theme")),
-                );
-            }
-        });
+            tokio::spawn(
+                save_custom_theme(
+                    state_manager,
+                    main_window_weak.clone(),
+                    name.to_string(),
+                    author.to_string(),
+                    description.to_string(),
+                )
+                .in_current_span(),
+            );
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

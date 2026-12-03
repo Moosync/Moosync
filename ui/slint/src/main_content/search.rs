@@ -317,9 +317,10 @@ impl SearchPageHandler {
     fn setup_callbacks(&self) {
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_search_term_changed(move |term| {
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_search_term_changed,
+            move |term| {
                 if let Some(window) = main_window_weak.upgrade() {
                     let props = window.global::<SearchPageProps>();
                     if props.get_search_query() != term {
@@ -338,7 +339,8 @@ impl SearchPageHandler {
                     main_window_weak.clone(),
                     term.to_string(),
                 );
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

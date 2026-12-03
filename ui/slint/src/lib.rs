@@ -227,11 +227,16 @@ fn setup_resize(main_window: &MainWindow) {
     WINDOW_EVENTS.with(|we| we.set_last_size(width, height));
 
     let main_window_weak = main_window.as_weak();
-    main_window.global::<AppCallbacks>().on_resize(move || {
-        if let Some(main_window) = main_window_weak.upgrade() {
-            WINDOW_EVENTS.with(|we| we.trigger_resize(main_window.window()));
+    crate::slint_cb!(
+        trace,
+        main_window.global::<AppCallbacks>(),
+        on_resize,
+        move || {
+            if let Some(main_window) = main_window_weak.upgrade() {
+                WINDOW_EVENTS.with(|we| we.trigger_resize(main_window.window()));
+            }
         }
-    });
+    );
 }
 
 #[cfg(not(target_os = "android"))]
@@ -258,7 +263,7 @@ fn setup_tray(main_window: &MainWindow, state_manager: &StateManager) -> Option<
 
     let mw_weak = main_window.as_weak();
     let state_manager = state_manager.clone();
-    main_window.window().on_close_requested(move || {
+    crate::slint_cb!(main_window.window(), on_close_requested, move || {
         let minimize_to_tray = state_manager
             .get_preference_config()
             .load(&MINIMIZE_TO_TRAY)
@@ -321,9 +326,11 @@ where
 fn setup_cover_helper(main_window: &MainWindow, state_manager: &StateManager) {
     let mw_high = main_window.as_weak();
     let cache_dir_high = state_manager.get_cache_dir();
-    main_window
-        .global::<CoverHelper>()
-        .on_fetch_cover_high(move |song_model| {
+    crate::slint_cb!(
+        trace,
+        main_window.global::<CoverHelper>(),
+        on_fetch_cover_high,
+        move |song_model| {
             trace!("Fetching high-res cover for song {}", song_model.title);
             let song_id = song_model.id.to_string();
             let cover_url = song_model.coverPathUrlHigh.to_string();
@@ -339,13 +346,16 @@ fn setup_cover_helper(main_window: &MainWindow, state_manager: &StateManager) {
                     player_props.set_current_song(current);
                 },
             )
-        });
+        }
+    );
 
     let mw_low = main_window.as_weak();
     let cache_dir_low = state_manager.get_cache_dir();
-    main_window
-        .global::<CoverHelper>()
-        .on_fetch_cover_low(move |song_model| {
+    crate::slint_cb!(
+        trace,
+        main_window.global::<CoverHelper>(),
+        on_fetch_cover_low,
+        move |song_model| {
             trace!("Fetching low-res cover for song {}", song_model.title);
             let song_id = song_model.id.to_string();
             let cover_url = song_model.coverPathUrlLow.to_string();
@@ -361,16 +371,18 @@ fn setup_cover_helper(main_window: &MainWindow, state_manager: &StateManager) {
                     player_props.set_current_song(current);
                 },
             )
-        });
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager) {
     let main_window_weak = main_window.as_weak();
     let cache_dir = state_manager.get_cache_dir();
-    main_window
-        .global::<AppCallbacks>()
-        .on_filter_and_sort_songs(move |songs, query, criterion, ascending| {
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_filter_and_sort_songs,
+        move |songs, query, criterion, ascending| {
             let Some(main_window) = main_window_weak.upgrade() else {
                 return songs;
             };
@@ -384,9 +396,12 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
                 theme.get_songListItemWidth() as usize,
                 cache_dir.clone(),
             )
-        });
+        }
+    );
 
-    main_window.global::<UtilCallbacks>().on_update_selection(
+    crate::slint_cb!(
+        main_window.global::<UtilCallbacks>(),
+        on_update_selection,
         move |current, clicked, anchor, is_ctrl, is_shift, is_right, total| {
             let current_vec: Vec<i32> = (0..current.row_count())
                 .filter_map(|i| current.row_data(i))
@@ -401,16 +416,21 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
                 total as usize,
             );
             ModelRc::new(VecModel::from(res))
-        },
+        }
     );
 
-    main_window
-        .global::<UtilCallbacks>()
-        .on_is_index_selected(move |selected, index| {
+    crate::slint_cb!(
+        trace,
+        main_window.global::<UtilCallbacks>(),
+        on_is_index_selected,
+        move |selected, index| {
             (0..selected.row_count()).any(|i| selected.row_data(i) == Some(index))
-        });
+        }
+    );
 
-    main_window.global::<UtilCallbacks>().on_get_selected_songs(
+    crate::slint_cb!(
+        main_window.global::<UtilCallbacks>(),
+        on_get_selected_songs,
         move |display_songs, selected_indices| {
             if selected_indices.row_count() == 0 {
                 return ModelRc::default();
@@ -421,31 +441,39 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
                 .filter_map(|idx| display_songs.row_data(idx as usize))
                 .collect();
             ModelRc::new(VecModel::from(songs))
-        },
+        }
     );
 
-    main_window
-        .global::<UtilCallbacks>()
-        .on_select_all(move |total| {
+    crate::slint_cb!(
+        main_window.global::<UtilCallbacks>(),
+        on_select_all,
+        move |total| {
             let res = utils::select_all(total as usize);
             ModelRc::new(VecModel::from(res))
-        });
+        }
+    );
 
-    main_window
-        .global::<UtilCallbacks>()
-        .on_validate_input(move |value, rule| utils::validate_input(value.as_str(), rule.as_str()));
+    crate::slint_cb!(
+        main_window.global::<UtilCallbacks>(),
+        on_validate_input,
+        move |value, rule| utils::validate_input(value.as_str(), rule.as_str())
+    );
 
-    main_window
-        .global::<UtilCallbacks>()
-        .on_has_active_extension_providers(move |providers| {
+    crate::slint_cb!(
+        trace,
+        main_window.global::<UtilCallbacks>(),
+        on_has_active_extension_providers,
+        move |providers| {
             (0..providers.row_count())
                 .filter_map(|i| providers.row_data(i))
                 .any(|p| p.enabled)
-        });
+        }
+    );
 
-    main_window
-        .global::<UtilCallbacks>()
-        .on_options_to_context_items(move |options| {
+    crate::slint_cb!(
+        main_window.global::<UtilCallbacks>(),
+        on_options_to_context_items,
+        move |options| {
             let items: Vec<ContextMenuItem> = (0..options.row_count())
                 .filter_map(|i| options.row_data(i))
                 .map(|opt| ContextMenuItem {
@@ -463,15 +491,17 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
                 })
                 .collect();
             ModelRc::new(VecModel::from(items))
-        });
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
     let sm = state_manager.clone();
-    main_window
-        .global::<AppCallbacks>()
-        .on_play_song(move |song_model| {
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_play_song,
+        move |song_model| {
             let song = Song::from(song_model);
             let sm = sm.clone();
             tokio::spawn(
@@ -479,14 +509,16 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
                     let queue = sm.get_player_handler();
                     queue.play_now(vec![song]).await;
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_play_song")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let sm = state_manager.clone();
-    main_window
-        .global::<AppCallbacks>()
-        .on_add_song_to_queue(move |song_model| {
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_add_song_to_queue,
+        move |song_model| {
             let song = Song::from(song_model);
             let sm = sm.clone();
             tokio::spawn(
@@ -494,14 +526,16 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
                     let queue = sm.get_player_handler();
                     queue.add_to_queue(vec![song]).await;
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_add_song_to_queue")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let sm = state_manager.clone();
-    main_window
-        .global::<AppCallbacks>()
-        .on_song_detail_action(move |action, song_models| {
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_song_detail_action,
+        move |action, song_models| {
             let songs = (0..song_models.row_count())
                 .filter_map(|i| song_models.row_data(i))
                 .map(Song::from)
@@ -519,15 +553,17 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
                         }
                     }
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_song_detail_action")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let main_window_weak = main_window.as_weak();
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_play_pause_clicked(move || {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_play_pause_clicked,
+        move || {
             let Some(main_window) = main_window_weak.upgrade() else {
                 return;
             };
@@ -542,14 +578,16 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
                         let _ = player_handler.play().await;
                     }
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_play_pause_clicked")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_toggle_repeat(move || {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_toggle_repeat,
+        move || {
             let sm = sm.clone();
             tokio::spawn(
                 async move {
@@ -561,9 +599,10 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
                     };
                     player_handler.player_data.set_repeat_mode(next_mode);
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_toggle_repeat")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -778,66 +817,75 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_player_bottom_bar_callbacks(main_window: &MainWindow, state_manager: &StateManager) {
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_next_song(move || {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_next_song,
+        move || {
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let player_handler = sm.get_player_handler();
                     player_handler.next().await;
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_next_song")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_prev_song(move || {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_prev_song,
+        move || {
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let player_handler = sm.get_player_handler();
                     player_handler.prev().await;
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_prev_song")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_set_volume(move |volume| {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_set_volume,
+        move |volume| {
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let player_handler = sm.get_player_handler();
                     player_handler.set_volume(volume as u8).await;
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_set_volume")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_shuffle(move || {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_shuffle,
+        move || {
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let player_handler = sm.get_player_handler();
                     player_handler.player_data.shuffle();
                 }
-                .instrument(tracing::debug_span!("slint_cb_on_shuffle")),
+                .in_current_span(),
             );
-        });
+        }
+    );
 
     let seek_debounce = DebounceHandle::new();
     let sm = state_manager.clone();
-    main_window
-        .global::<BottomBarCallbacks>()
-        .on_seek(move |pos_ms| {
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_seek,
+        move |pos_ms| {
             let safe_ms = pos_ms.max(0) as u64;
             let target_duration = Duration::from_millis(safe_ms);
             let player_handler = sm.get_player_handler();
@@ -849,7 +897,8 @@ fn setup_player_bottom_bar_callbacks(main_window: &MainWindow, state_manager: &S
                 }
                 .in_current_span(),
             );
-        });
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

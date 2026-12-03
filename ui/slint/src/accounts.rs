@@ -184,9 +184,10 @@ impl AccountsHandler {
     fn setup_login_callback(main_window: &MainWindow, state_manager: &StateManager) {
         let main_window_weak = main_window.as_weak();
         let state_manager = state_manager.clone();
-        main_window
-            .global::<AppCallbacks>()
-            .on_account_login(move |package_name, account_id| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_account_login,
+            move |package_name, account_id| {
                 tracing::debug!(
                     "on_account_login triggered: pkg={}, acc={}",
                     package_name,
@@ -205,15 +206,17 @@ impl AccountsHandler {
                     )
                     .in_current_span(),
                 );
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn setup_logout_callback(main_window: &MainWindow, state_manager: &StateManager) {
         let state_manager = state_manager.clone();
-        main_window
-            .global::<AppCallbacks>()
-            .on_account_logout(move |package_name, account_id| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_account_logout,
+            move |package_name, account_id| {
                 let package_name = package_name.to_string();
                 let account_id = account_id.to_string();
                 let state_manager = state_manager.clone();
@@ -240,7 +243,8 @@ impl AccountsHandler {
                     }
                     .in_current_span(),
                 );
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -459,9 +463,10 @@ impl AccountsHandler {
     fn setup_oauth_code_callback(main_window: &MainWindow, state_manager: &StateManager) {
         let main_window_weak = main_window.as_weak();
         let state_manager = state_manager.clone();
-        main_window
-            .global::<AppCallbacks>()
-            .on_submit_oauth_code(move |code| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_submit_oauth_code,
+            move |code| {
                 let Some(mw) = main_window_weak.upgrade() else {
                     return;
                 };
@@ -482,7 +487,8 @@ impl AccountsHandler {
                     }
                     .in_current_span(),
                 );
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

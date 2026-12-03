@@ -32,28 +32,32 @@ impl AllSongsPageHandler {
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
 
-        self.main_window
-            .global::<ContextMenuCallbacks>()
-            .on_get_song_menu_items(move |song_models| {
+        crate::slint_cb!(
+            self.main_window.global::<ContextMenuCallbacks>(),
+            on_get_song_menu_items,
+            move |song_models| {
                 let Some(main_window) = main_window_weak.upgrade() else {
                     return ModelRc::default();
                 };
 
                 build_song_context_menu_items(&main_window, state_manager.clone(), &song_models)
-            });
+            }
+        );
 
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
-        self.main_window
-            .global::<ContextMenuCallbacks>()
-            .on_song_action(move |song_models, action_id| {
+        crate::slint_cb!(
+            self.main_window.global::<ContextMenuCallbacks>(),
+            on_song_action,
+            move |song_models, action_id| {
                 dispatch_song_context_action(
                     &main_window_weak,
                     &state_manager,
                     &song_models,
                     action_id.as_str(),
                 );
-            });
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

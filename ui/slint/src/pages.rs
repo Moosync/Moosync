@@ -275,9 +275,10 @@ impl NavigationManager {
             });
         }
         let mw_weak_back = main_window.as_weak();
-        main_window
-            .global::<AppCallbacks>()
-            .on_navigate_back(move || {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_navigate_back,
+            move || {
                 let Some(mw) = mw_weak_back.upgrade() else {
                     return;
                 };
@@ -286,14 +287,16 @@ impl NavigationManager {
                         .borrow_mut()
                         .update_all_visibility(&nav_back.borrow());
                 }
-            });
+            }
+        );
 
         let nav_fwd = nav.clone();
         let lifecycle_fwd = lifecycle.clone();
         let mw_weak_fwd = main_window.as_weak();
-        main_window
-            .global::<AppCallbacks>()
-            .on_navigate_forward(move || {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_navigate_forward,
+            move || {
                 let Some(mw) = mw_weak_fwd.upgrade() else {
                     return;
                 };
@@ -302,14 +305,16 @@ impl NavigationManager {
                         .borrow_mut()
                         .update_all_visibility(&nav_fwd.borrow());
                 }
-            });
+            }
+        );
 
         let nav_main = nav.clone();
         let lifecycle_main = lifecycle.clone();
         let mw_weak_main = main_window.as_weak();
-        main_window
-            .global::<AppCallbacks>()
-            .on_active_page_changed(move |new_page| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_active_page_changed,
+            move |new_page| {
                 let Some(mw) = mw_weak_main.upgrade() else {
                     return;
                 };
@@ -317,40 +322,47 @@ impl NavigationManager {
                 lifecycle_main
                     .borrow_mut()
                     .update_all_visibility(&nav_main.borrow());
-            });
+            }
+        );
 
         let nav_settings = nav.clone();
         let lifecycle_settings = lifecycle.clone();
-        main_window
-            .global::<AppCallbacks>()
-            .on_settings_active_page_changed(move |new_page| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_settings_active_page_changed,
+            move |new_page| {
                 nav_settings.borrow_mut().on_settings_page_changed(new_page);
                 lifecycle_settings
                     .borrow_mut()
                     .update_all_visibility(&nav_settings.borrow());
-            });
+            }
+        );
 
         let nav_settings_toggle = nav.clone();
         let lifecycle_settings_toggle = lifecycle.clone();
-        main_window
-            .global::<AppCallbacks>()
-            .on_settings_toggled(move |open| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_settings_toggled,
+            move |open| {
                 nav_settings_toggle.borrow_mut().settings_open = open;
                 lifecycle_settings_toggle
                     .borrow_mut()
                     .update_all_visibility(&nav_settings_toggle.borrow());
-            });
+            }
+        );
 
         let nav_queue_toggle = nav.clone();
         let lifecycle_queue_toggle = lifecycle.clone();
-        main_window
-            .global::<AppCallbacks>()
-            .on_queue_toggled(move |open| {
+        crate::slint_cb!(
+            main_window.global::<AppCallbacks>(),
+            on_queue_toggled,
+            move |open| {
                 nav_queue_toggle.borrow_mut().queue_open = open;
                 lifecycle_queue_toggle
                     .borrow_mut()
                     .update_all_visibility(&nav_queue_toggle.borrow());
-            });
+            }
+        );
     }
 }
 

@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     env,
     path::{Path, PathBuf},
     sync::{
@@ -17,11 +18,16 @@ use types::plugin::{Plugin, PluginContext};
 
 #[cfg(test)]
 mod lib_test;
+mod ui_log;
+
+pub use ui_log::{LogEntry, LogLevel, MAX_UI_LOG_ENTRIES, UiLogLayer};
 
 type BaseRegistry = Registry;
 type BoxedProfilingLayer = Box<dyn Layer<BaseRegistry> + Send + Sync>;
 type ReloadLevelFn = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 type ReloadProfilingFn = Box<dyn Fn(ProfilingMode) -> Result<(), String> + Send + Sync>;
+type ReloadUiLogFn =
+    Box<dyn Fn(Option<Arc<Mutex<VecDeque<LogEntry>>>>) -> Result<(), String> + Send + Sync>;
 
 pub enum ProfilingMode {
     Disabled,
@@ -37,6 +43,8 @@ pub struct TracyToggleOutcome {
 struct TracingReloadHandles {
     reload_level: ReloadLevelFn,
     reload_profiling: ReloadProfilingFn,
+    reload_ui_log: ReloadUiLogFn,
+    ui_log_buffer: Arc<Mutex<VecDeque<LogEntry>>>,
     current_level: Mutex<String>,
     tracy_enabled: AtomicBool,
     tracy_status: Mutex<String>,
@@ -126,6 +134,8 @@ impl LogController {
         let (profiling_filter_layer, profiling_filter_handle) =
             reload::Layer::new(profiling_env_filter);
         let (profiling_layer, profiling_handle) = reload::Layer::new(None::<BoxedProfilingLayer>);
+        let (ui_log_layer, ui_log_handle) = reload::Layer::new(None::<UiLogLayer>);
+        let ui_log_buffer = Arc::new(Mutex::new(VecDeque::with_capacity(MAX_UI_LOG_ENTRIES)));
 
         let console_layer = fmt::layer().pretty().with_target(true).with_ansi(true);
 
@@ -144,13 +154,22 @@ impl LogController {
 
             tracing_subscriber::registry()
                 .with(profiling_layer.with_filter(profiling_filter_layer))
-                .with(console_layer.and_then(file_layer).with_filter(filter_layer))
+                .with(
+                    console_layer
+                        .and_then(file_layer)
+                        .and_then(ui_log_layer)
+                        .with_filter(filter_layer),
+                )
         };
 
         #[cfg(target_os = "android")]
         let subscriber = tracing_subscriber::registry()
             .with(profiling_layer.with_filter(profiling_filter_layer))
-            .with(console_layer.with_filter(filter_layer));
+            .with(
+                console_layer
+                    .and_then(ui_log_layer)
+                    .with_filter(filter_layer),
+            );
 
         let _ = tracing::subscriber::set_global_default(subscriber);
 
@@ -173,6 +192,13 @@ impl LogController {
                     .reload(layer)
                     .map_err(|err| format!("Failed to reload profiling layer: {err}"))
             }),
+            reload_ui_log: Box::new(move |buffer: Option<Arc<Mutex<VecDeque<LogEntry>>>>| {
+                let layer = buffer.map(UiLogLayer::new);
+                ui_log_handle
+                    .reload(layer)
+                    .map_err(|err| format!("Failed to reload UI log layer: {err}"))
+            }),
+            ui_log_buffer,
             current_level: Mutex::new(initial_level),
             tracy_enabled: AtomicBool::new(false),
             tracy_status: Mutex::new("Tracy profiling is disabled".to_string()),
@@ -305,6 +331,51 @@ impl LogController {
         }
         tracing::info!("Tracy profiling toggled: {}", outcome.status_message);
         Ok(outcome)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn enable_ui_log_capture(&self) -> Result<(), String> {
+        let Some(handles) = TRACING_HANDLES.get() else {
+            return Err("Logging controller is not initialized".to_string());
+        };
+        (handles.reload_ui_log)(Some(handles.ui_log_buffer.clone()))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn disable_ui_log_capture(&self) -> Result<(), String> {
+        let Some(handles) = TRACING_HANDLES.get() else {
+            return Err("Logging controller is not initialized".to_string());
+        };
+        (handles.reload_ui_log)(None)?;
+        self.clear_ui_logs();
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn snapshot_ui_logs(&self) -> Vec<LogEntry> {
+        let Some(handles) = TRACING_HANDLES.get() else {
+            return Vec::new();
+        };
+        match handles.ui_log_buffer.lock() {
+            Ok(guard) => guard.iter().cloned().collect(),
+            Err(err) => {
+                tracing::error!("Failed to lock ui_log_buffer: {err}");
+                Vec::new()
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn clear_ui_logs(&self) {
+        let Some(handles) = TRACING_HANDLES.get() else {
+            return;
+        };
+        match handles.ui_log_buffer.lock() {
+            Ok(mut guard) => guard.clear(),
+            Err(err) => {
+                tracing::error!("Failed to clear ui_log_buffer: {err}");
+            }
+        }
     }
 }
 

@@ -98,7 +98,7 @@ fn main() -> Result<(), slint::PlatformError> {
 2. **Elements not visible**: Check `width`, `height` (may be 0 if not in a layout), `visible`, `opacity`, and parent clipping.
 3. **Layout sizing**: Elements outside layouts need explicit `width`/`height`. Inside layouts, they get sized automatically. Use `preferred-width`, `min-width`, `max-width` to constrain.
 4. **Type mismatches**: `length` and `int`/`float` are different types. Use `1px * my_int` to convert, or `my_length / 1px` to get a number.
-5. **Performance**: Use `ListView` (not `for` in `ScrollView`) for long lists because it virtualizes. Use `image-rendering: pixelated` only when needed. Avoid deeply nested opacity or clip layers.
+5. **Performance**: Use `ListView` (not `for` in `ScrollView`, and **never** `Flickable` directly) for long lists because `ListView` virtualizes lazily. Using `Flickable` directly breaks lazy list virtualization. For horizontal swipe gestures inside a `ListView`, wrap item content in `SwipeGestureHandler` with only the needed `handle-swipe-*` direction enabled. Use `image-rendering: pixelated` only when needed. Avoid deeply nested opacity or clip layers.
 
 ### Debug Helpers
 

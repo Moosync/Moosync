@@ -159,199 +159,184 @@ impl ExtensionsPageHandler {
         let main_window_weak = self.main_window.as_weak();
         let prompt_queue = self.prompt_queue.clone();
 
-        let state_manager_refresh = state_manager.clone();
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_refresh_extension_registries(move || {
-                let state_manager = state_manager_refresh.clone();
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_refresh_extension_registries,
+            clone[state_manager],
+            move || {
+                let state_manager = state_manager.clone();
                 tokio::spawn(
                     async move {
                         Self::refresh_extension_registries(&state_manager).await;
                     }
-                    .instrument(tracing::debug_span!(
-                        "slint_cb_on_refresh_extension_registries"
-                    )),
+                    .in_current_span(),
                 );
-            });
+            }
+        );
 
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_toggle_extension({
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_toggle_extension,
+            clone [main_window_weak, state_manager, prompt_queue],
+            move |package_name| {
+                let package_name = package_name.to_string();
                 let main_window_weak = main_window_weak.clone();
                 let state_manager = state_manager.clone();
                 let prompt_queue = prompt_queue.clone();
-                move |package_name| {
-                    let package_name = package_name.to_string();
-                    let main_window_weak = main_window_weak.clone();
+                tokio::spawn(
+                    async move {
+                        Self::handle_toggle_extension(
+                            package_name,
+                            state_manager,
+                            main_window_weak,
+                            prompt_queue,
+                        )
+                        .await;
+                    }
+                    .in_current_span(),
+                );
+            }
+        );
+
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_install_extension,
+            clone [main_window_weak, state_manager, prompt_queue],
+            move |file_path| {
+                let file_path = file_path.to_string();
+                let main_window_weak = main_window_weak.clone();
+                let state_manager = state_manager.clone();
+                let prompt_queue = prompt_queue.clone();
+                tokio::spawn(
+                    async move {
+                        Self::install_local_extension(
+                            file_path,
+                            state_manager,
+                            main_window_weak,
+                            prompt_queue,
+                        )
+                        .await;
+                    }
+                    .in_current_span(),
+                );
+            }
+        );
+
+        crate::slint_cb!(
+            self.main_window.global::<ExtensionDetailsState>(),
+            on_approve,
+            clone [main_window_weak, state_manager, prompt_queue],
+            move || {
+                if let Some(main_window) = main_window_weak.upgrade() {
+                    let details_state = main_window.global::<ExtensionDetailsState>();
+                    let approved_item = details_state.get_item();
+                    let package_name = approved_item.package_name.to_string();
+                    let local_path = details_state.get_local_package_path().to_string();
+                    let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
+                    Self::clear_modal_state(&details_state);
+                    Self::show_next_queued_prompt(&main_window, &prompt_queue);
+
+                    if !is_unsigned_start {
+                        Self::apply_extension_loading(
+                            &main_window,
+                            &package_name,
+                            Some(approved_item),
+                            Some(state_manager.get_cache_dir()),
+                            true,
+                        );
+                    }
+
                     let state_manager = state_manager.clone();
-                    let prompt_queue = prompt_queue.clone();
+                    let main_window_weak = main_window_weak.clone();
                     tokio::spawn(
                         async move {
-                            Self::handle_toggle_extension(
-                                package_name,
-                                state_manager,
-                                main_window_weak,
-                                prompt_queue,
-                            )
-                            .await;
-                        }
-                        .instrument(tracing::debug_span!("slint_cb_on_toggle_extension")),
-                    );
-                }
-            });
-
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_install_extension({
-                let main_window_weak = main_window_weak.clone();
-                let state_manager = state_manager.clone();
-                let prompt_queue = prompt_queue.clone();
-                move |file_path| {
-                    let file_path = file_path.to_string();
-                    let main_window_weak = main_window_weak.clone();
-                    let state_manager = state_manager.clone();
-                    let prompt_queue = prompt_queue.clone();
-                    tokio::spawn(
-                        async move {
-                            Self::install_local_extension(
-                                file_path,
-                                state_manager,
-                                main_window_weak,
-                                prompt_queue,
-                            )
-                            .await;
-                        }
-                        .instrument(tracing::debug_span!("slint_cb_on_install_extension")),
-                    );
-                }
-            });
-
-        self.main_window
-            .global::<ExtensionDetailsState>()
-            .on_approve({
-                let main_window_weak = main_window_weak.clone();
-                let state_manager = state_manager.clone();
-                let prompt_queue = prompt_queue.clone();
-                move || {
-                    if let Some(main_window) = main_window_weak.upgrade() {
-                        let details_state = main_window.global::<ExtensionDetailsState>();
-                        let approved_item = details_state.get_item();
-                        let package_name = approved_item.package_name.to_string();
-                        let local_path = details_state.get_local_package_path().to_string();
-                        let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
-                        Self::clear_modal_state(&details_state);
-                        Self::show_next_queued_prompt(&main_window, &prompt_queue);
-
-                        if !is_unsigned_start {
-                            Self::apply_extension_loading(
-                                &main_window,
-                                &package_name,
-                                Some(approved_item),
-                                Some(state_manager.get_cache_dir()),
-                                true,
-                            );
-                        }
-
-                        let state_manager = state_manager.clone();
-                        let main_window_weak = main_window_weak.clone();
-                        tokio::spawn(
-                            async move {
-                                let handler = state_manager.get_extension_handler();
-                                if is_unsigned_start {
-                                    let manifest_path = PathBuf::from(local_path);
-                                    if let Err(e) = handler.load_extension(&manifest_path, true) {
-                                        tracing::error!("load_extension: Failed: {:?}", e);
-                                    }
-                                    return;
+                            let handler = state_manager.get_extension_handler();
+                            if is_unsigned_start {
+                                let manifest_path = PathBuf::from(local_path);
+                                if let Err(e) = handler.load_extension(&manifest_path, true) {
+                                    tracing::error!("load_extension: Failed: {:?}", e);
                                 }
-                                let info = if !local_path.is_empty() {
-                                    Some(ExtensionInfo::LocalPath(PathBuf::from(local_path)))
-                                } else {
-                                    handler
-                                        .get_all_extensions()
-                                        .await
-                                        .into_iter()
-                                        .find(|ext| ext.package_name() == package_name)
-                                };
-                                if let Some(info) = info {
-                                    if let Err(e) = handler.install_extension(info).await {
-                                        tracing::error!(
-                                            "approve_extension_install: Failed: {:?}",
-                                            e
-                                        );
-                                        Self::refresh_extensions_view(
-                                            main_window_weak,
-                                            state_manager,
-                                        )
-                                        .await;
-                                    }
-                                } else {
+                                return;
+                            }
+                            let info = if !local_path.is_empty() {
+                                Some(ExtensionInfo::LocalPath(PathBuf::from(local_path)))
+                            } else {
+                                handler
+                                    .get_all_extensions()
+                                    .await
+                                    .into_iter()
+                                    .find(|ext| ext.package_name() == package_name)
+                            };
+                            if let Some(info) = info {
+                                if let Err(e) = handler.install_extension(info).await {
+                                    tracing::error!("approve_extension_install: Failed: {:?}", e);
                                     Self::refresh_extensions_view(main_window_weak, state_manager)
                                         .await;
                                 }
-                            }
-                            .instrument(tracing::debug_span!("approve_extension_install")),
-                        );
-                    }
-                }
-            });
-
-        self.main_window
-            .global::<ExtensionDetailsState>()
-            .on_reject({
-                let main_window_weak = main_window_weak.clone();
-                let state_manager = state_manager.clone();
-                let prompt_queue = prompt_queue.clone();
-                move || {
-                    if let Some(main_window) = main_window_weak.upgrade() {
-                        let details_state = main_window.global::<ExtensionDetailsState>();
-                        let package_name = details_state.get_item().package_name.to_string();
-                        let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
-                        Self::clear_modal_state(&details_state);
-                        Self::show_next_queued_prompt(&main_window, &prompt_queue);
-                        if is_unsigned_start {
-                            state_manager
-                                .get_extension_handler()
-                                .reject_unsigned_extension(&package_name);
-                        }
-                    }
-                }
-            });
-
-        self.main_window
-            .global::<AppCallbacks>()
-            .on_update_all_extensions({
-                let main_window_weak = self.main_window.as_weak();
-                let state_manager = state_manager.clone();
-                move || {
-                    let main_window_weak = main_window_weak.clone();
-                    if let Some(main_window) = main_window_weak.upgrade() {
-                        main_window
-                            .global::<ExtensionsPageProps>()
-                            .set_has_updates(false);
-                    }
-                    let state_manager = state_manager.clone();
-                    tokio::spawn(
-                        async move {
-                            tracing::info!("on_update_all_extensions");
-                            let handler = state_manager.get_extension_handler();
-                            if let Err(e) = handler.update_all_extensions().await {
-                                tracing::error!("on_update_all_extensions: Failed: {:?}", e);
-                                handler.check_for_updates();
-                                let has_updates = handler.has_updates();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(main_window) = main_window_weak.upgrade() {
-                                        main_window
-                                            .global::<ExtensionsPageProps>()
-                                            .set_has_updates(has_updates);
-                                    }
-                                });
+                            } else {
+                                Self::refresh_extensions_view(main_window_weak, state_manager)
+                                    .await;
                             }
                         }
-                        .instrument(tracing::debug_span!("slint_cb_on_update_all_extensions")),
+                        .in_current_span(),
                     );
                 }
-            });
+            }
+        );
+
+        crate::slint_cb!(
+            self.main_window.global::<ExtensionDetailsState>(),
+            on_reject,
+            clone [main_window_weak, state_manager, prompt_queue],
+            move || {
+                if let Some(main_window) = main_window_weak.upgrade() {
+                    let details_state = main_window.global::<ExtensionDetailsState>();
+                    let package_name = details_state.get_item().package_name.to_string();
+                    let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
+                    Self::clear_modal_state(&details_state);
+                    Self::show_next_queued_prompt(&main_window, &prompt_queue);
+                    if is_unsigned_start {
+                        state_manager
+                            .get_extension_handler()
+                            .reject_unsigned_extension(&package_name);
+                    }
+                }
+            }
+        );
+
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_update_all_extensions,
+            clone [main_window_weak, state_manager],
+            move || {
+                let main_window_weak = main_window_weak.clone();
+                if let Some(main_window) = main_window_weak.upgrade() {
+                    main_window
+                        .global::<ExtensionsPageProps>()
+                        .set_has_updates(false);
+                }
+                let state_manager = state_manager.clone();
+                tokio::spawn(
+                    async move {
+                        tracing::info!("on_update_all_extensions");
+                        let handler = state_manager.get_extension_handler();
+                        if let Err(e) = handler.update_all_extensions().await {
+                            tracing::error!("on_update_all_extensions: Failed: {:?}", e);
+                            handler.check_for_updates();
+                            let has_updates = handler.has_updates();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(main_window) = main_window_weak.upgrade() {
+                                    main_window
+                                        .global::<ExtensionsPageProps>()
+                                        .set_has_updates(has_updates);
+                                }
+                            });
+                        }
+                    }
+                    .in_current_span(),
+                );
+            }
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

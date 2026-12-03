@@ -1,0 +1,198 @@
+import { Theme } from "../constants_mobile.slint";
+import { LineEdit, ListView } from "std-widgets.slint";
+import { PillButtonMobile } from "../common/pill_button_mobile.slint";
+import {
+    LogEntryLevel,
+    LogEntryModel,
+    LogFilterLevel,
+    LogViewerState,
+} from "log_viewer_props.slint";
+
+component LevelFilterButtonMobile inherits PillButtonMobile {
+    in property <LogFilterLevel> level_value;
+    in property <bool> is_active: LogViewerState.filter_level == root.level_value;
+
+    filled: root.is_active;
+    is_neutral: !root.is_active;
+    clicked => {
+        LogViewerState.filter_level = root.level_value;
+        LogViewerState.filters_changed();
+    }
+}
+
+export component LogViewerMobile inherits VerticalLayout {
+    spacing: Theme.spacingSm;
+    width: 100%;
+
+    HorizontalLayout {
+        spacing: Theme.spacingSm;
+        alignment: space-between;
+
+        Text {
+            text: @tr("Live Logs") + " (" + LogViewerState.filtered_count + "/" + LogViewerState.total_count + ")";
+            font-size: Theme.body;
+            font-weight: 600;
+            color: Theme.textPrimary;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacingXs;
+
+            PillButtonMobile {
+                text: @tr("Refresh");
+                clicked => {
+                    LogViewerState.refresh_logs();
+                }
+            }
+
+            PillButtonMobile {
+                text: LogViewerState.paused ? @tr("Resume") : @tr("Pause");
+                filled: LogViewerState.paused;
+                is_neutral: !LogViewerState.paused;
+                clicked => {
+                    LogViewerState.toggle_pause();
+                }
+            }
+
+            PillButtonMobile {
+                text: @tr("Clear");
+                filled: false;
+                is_destructive: true;
+                clicked => {
+                    LogViewerState.clear_logs();
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacingXs;
+        alignment: start;
+
+        LevelFilterButtonMobile {
+            text: "All";
+            level_value: LogFilterLevel.All;
+        }
+
+        LevelFilterButtonMobile {
+            text: "Err";
+            level_value: LogFilterLevel.Error;
+        }
+
+        LevelFilterButtonMobile {
+            text: "Warn";
+            level_value: LogFilterLevel.Warn;
+        }
+
+        LevelFilterButtonMobile {
+            text: "Info";
+            level_value: LogFilterLevel.Info;
+        }
+
+        LevelFilterButtonMobile {
+            text: "Dbg";
+            level_value: LogFilterLevel.Debug;
+        }
+
+        LevelFilterButtonMobile {
+            text: "Trc";
+            level_value: LogFilterLevel.Trace;
+        }
+    }
+
+    LineEdit {
+        text <=> LogViewerState.filter_text;
+        placeholder-text: @tr("Filter text...");
+        edited => {
+            LogViewerState.filters_changed();
+        }
+    }
+
+    LineEdit {
+        text <=> LogViewerState.filter_source;
+        placeholder-text: @tr("Filter source / span / crate...");
+        edited => {
+            LogViewerState.filters_changed();
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacingXs;
+
+        LineEdit {
+            horizontal-stretch: 1;
+            text <=> LogViewerState.filter_time_from;
+            placeholder-text: @tr("From HH:MM:SS");
+            edited => {
+                LogViewerState.filters_changed();
+            }
+        }
+
+        LineEdit {
+            horizontal-stretch: 1;
+            text <=> LogViewerState.filter_time_to;
+            placeholder-text: @tr("To HH:MM:SS");
+            edited => {
+                LogViewerState.filters_changed();
+            }
+        }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 360px;
+        border-radius: Theme.borderRadiusMd;
+        border-width: Theme.borderWidth;
+        border-color: Theme.textSecondary.with-alpha(0.35);
+        background: Theme.primary;
+        clip: true;
+
+        ListView {
+            width: 100%;
+            height: 100%;
+
+            for entry in LogViewerState.entries: Rectangle {
+                width: parent.width;
+                height: mobile_entry_layout.preferred-height + Theme.paddingXs * 2;
+
+                mobile_entry_layout := VerticalLayout {
+                    padding: Theme.paddingXs;
+                    spacing: 2px;
+
+                    HorizontalLayout {
+                        spacing: Theme.spacingXs;
+
+                        Text {
+                            text: entry.timestamp;
+                            color: Theme.textSecondary;
+                            font-size: Theme.caption;
+                        }
+
+                        Text {
+                            text: entry.level_text;
+                            font-size: Theme.caption;
+                            font-weight: 700;
+                            color: entry.level == LogEntryLevel.Error ? Theme.danger :
+                                entry.level == LogEntryLevel.Warn ? Theme.accent :
+                                Theme.textPrimary;
+                        }
+
+                        Text {
+                            text: entry.crate_name;
+                            color: Theme.accent;
+                            font-size: Theme.caption;
+                        }
+                    }
+
+                    Text {
+                        text: entry.message;
+                        color: Theme.textPrimary;
+                        font-size: Theme.caption;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

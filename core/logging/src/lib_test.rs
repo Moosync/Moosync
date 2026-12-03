@@ -146,3 +146,46 @@ fn test_reload_layer_with_filter_receives_debug_spans_and_events_after_reload() 
         "expected event after reload"
     );
 }
+
+#[rstest]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_ui_log_layer_captures_structured_entries_only_when_reloaded() {
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex},
+    };
+
+    use tracing_subscriber::{EnvFilter, Layer, Registry, layer::SubscriberExt, reload};
+
+    use crate::{LogLevel, UiLogLayer};
+
+    let buffer = Arc::new(Mutex::new(VecDeque::new()));
+    let (ui_layer, ui_handle) = reload::Layer::new(None::<Box<dyn Layer<Registry> + Send + Sync>>);
+    let subscriber =
+        tracing_subscriber::registry().with(ui_layer.with_filter(EnvFilter::new("debug")));
+
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info!("before_enable");
+        assert!(buffer.lock().unwrap().is_empty());
+
+        let layer: Box<dyn Layer<Registry> + Send + Sync> =
+            Box::new(UiLogLayer::new(buffer.clone()));
+        ui_handle.reload(Some(layer)).unwrap();
+
+        let span = tracing::debug_span!("slint_cb_play_song");
+        let _guard = span.enter();
+        tracing::warn!(package_name = "spotify", "Playback started");
+
+        ui_handle.reload(None).unwrap();
+        tracing::error!("after_disable");
+    });
+
+    let captured = buffer.lock().unwrap();
+    assert_eq!(captured.len(), 1);
+    let entry = &captured[0];
+    assert_eq!(entry.level, LogLevel::Warn);
+    assert_eq!(entry.span, "slint_cb_play_song");
+    assert_eq!(entry.origin, "Extension (spotify)");
+    assert_eq!(entry.crate_name, "logging");
+    assert!(entry.message.contains("Playback started"));
+}

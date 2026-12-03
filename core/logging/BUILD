@@ -7,6 +7,7 @@ rust_library(
     srcs = [
         "src/lib.rs",
         "src/lib_test.rs",
+        "src/ui_log.rs",
     ],
     crate_root = "src/lib.rs",
     proc_macro_deps = [

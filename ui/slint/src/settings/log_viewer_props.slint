@@ -1,0 +1,48 @@
+export enum LogFilterLevel {
+    All,
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+export enum LogEntryLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+export struct LogEntryModel {
+    id: int,
+    timestamp: string,
+    level: LogEntryLevel,
+    level_text: string,
+    origin: string,
+    crate_name: string,
+    target: string,
+    source: string,
+    span: string,
+    message: string,
+}
+
+export global LogViewerState {
+    in-out property <[LogEntryModel]> entries: [];
+    in-out property <[string]> available_crates: ["All"];
+    in-out property <LogFilterLevel> filter_level: LogFilterLevel.All;
+    in-out property <string> filter_crate: "All";
+    in-out property <string> filter_source: "";
+    in-out property <string> filter_text: "";
+    in-out property <string> filter_time_from: "";
+    in-out property <string> filter_time_to: "";
+    in-out property <bool> paused: false;
+    in-out property <int> total_count: 0;
+    in-out property <int> filtered_count: 0;
+
+    callback refresh_logs();
+    callback filters_changed();
+    callback clear_logs();
+    callback toggle_pause();
+}

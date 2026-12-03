@@ -1,3 +1,63 @@
+#[macro_export]
+macro_rules! slint_cb {
+    (trace, $global:expr, $method:ident, clone [$($cap:ident),+ $(,)?], $($rest:tt)+) => {{
+        $(let $cap = $cap.clone();)+
+        $crate::slint_cb!(trace, $global, $method, $($rest)+)
+    }};
+    ($global:expr, $method:ident, clone [$($cap:ident),+ $(,)?], $($rest:tt)+) => {{
+        $(let $cap = $cap.clone();)+
+        $crate::slint_cb!($global, $method, $($rest)+)
+    }};
+    ($global:expr, $method:ident, move || $body:expr) => {
+        $global.$method(move || {
+            let _span = tracing::debug_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    ($global:expr, $method:ident, || $body:expr) => {
+        $global.$method(|| {
+            let _span = tracing::debug_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    ($global:expr, $method:ident, move |$($arg:ident),+ $(,)?| $body:expr) => {
+        $global.$method(move |$($arg),+| {
+            let _span = tracing::debug_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    ($global:expr, $method:ident, |$($arg:ident),+ $(,)?| $body:expr) => {
+        $global.$method(|$($arg),+| {
+            let _span = tracing::debug_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    (trace, $global:expr, $method:ident, move || $body:expr) => {
+        $global.$method(move || {
+            let _span = tracing::trace_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    (trace, $global:expr, $method:ident, || $body:expr) => {
+        $global.$method(|| {
+            let _span = tracing::trace_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    (trace, $global:expr, $method:ident, move |$($arg:ident),+ $(,)?| $body:expr) => {
+        $global.$method(move |$($arg),+| {
+            let _span = tracing::trace_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+    (trace, $global:expr, $method:ident, |$($arg:ident),+ $(,)?| $body:expr) => {
+        $global.$method(|$($arg),+| {
+            let _span = tracing::trace_span!(concat!("slint_", stringify!($method))).entered();
+            $body
+        })
+    };
+}
+
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod autostart;

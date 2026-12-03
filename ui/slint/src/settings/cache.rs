@@ -100,7 +100,7 @@ impl CachePageHandler {
 
         let weak = main_window.as_weak();
         let sm_refresh = state_manager.clone();
-        cache_state.on_refresh_cache(move || {
+        crate::slint_cb!(cache_state, on_refresh_cache, move || {
             let weak = weak.clone();
             let sm_clone = sm_refresh.clone();
             tokio::spawn(
@@ -113,7 +113,7 @@ impl CachePageHandler {
 
         let weak = main_window.as_weak();
         let sm_app = state_manager.clone();
-        cache_state.on_clear_cache_category(move |category| {
+        crate::slint_cb!(cache_state, on_clear_cache_category, move |category| {
             let weak = weak.clone();
             let sm_clone = sm_app.clone();
             let category: CacheCategory = category.into();
@@ -131,7 +131,7 @@ impl CachePageHandler {
 
         let weak = main_window.as_weak();
         let sm_ext = state_manager.clone();
-        cache_state.on_clear_extension_cache(move |package_name| {
+        crate::slint_cb!(cache_state, on_clear_extension_cache, move |package_name| {
             let weak = weak.clone();
             let sm_clone = sm_ext.clone();
             let pkg = package_name.to_string();
@@ -149,27 +149,35 @@ impl CachePageHandler {
 
         let weak = main_window.as_weak();
         let sm_orphan = state_manager.clone();
-        cache_state.on_clear_orphan_cache(move |kind, package_name| {
-            let weak = weak.clone();
-            let sm_clone = sm_orphan.clone();
-            let core_kind: CoreOrphanKind =
-                OrphanCacheTarget(kind, package_name.to_string()).into();
-            tokio::spawn(
-                async move {
-                    let installed = get_installed_extensions(&sm_clone);
-                    let manager = CacheManager::new(sm_clone.get_cache_dir());
-                    if let Err(err) = manager.clear_orphan_cache(&core_kind, &installed).await {
-                        tracing::error!("Failed to clear orphan cache {:?}: {:?}", core_kind, err);
+        crate::slint_cb!(
+            cache_state,
+            on_clear_orphan_cache,
+            move |kind, package_name| {
+                let weak = weak.clone();
+                let sm_clone = sm_orphan.clone();
+                let core_kind: CoreOrphanKind =
+                    OrphanCacheTarget(kind, package_name.to_string()).into();
+                tokio::spawn(
+                    async move {
+                        let installed = get_installed_extensions(&sm_clone);
+                        let manager = CacheManager::new(sm_clone.get_cache_dir());
+                        if let Err(err) = manager.clear_orphan_cache(&core_kind, &installed).await {
+                            tracing::error!(
+                                "Failed to clear orphan cache {:?}: {:?}",
+                                core_kind,
+                                err
+                            );
+                        }
+                        refresh_cache_report(weak, sm_clone).await;
                     }
-                    refresh_cache_report(weak, sm_clone).await;
-                }
-                .in_current_span(),
-            );
-        });
+                    .in_current_span(),
+                );
+            }
+        );
 
         let weak = main_window.as_weak();
         let sm_orphans = state_manager.clone();
-        cache_state.on_clear_all_orphans(move || {
+        crate::slint_cb!(cache_state, on_clear_all_orphans, move || {
             let weak = weak.clone();
             let sm_clone = sm_orphans.clone();
             tokio::spawn(
@@ -187,7 +195,7 @@ impl CachePageHandler {
 
         let weak = main_window.as_weak();
         let sm_all = state_manager.clone();
-        cache_state.on_clear_all_cache(move || {
+        crate::slint_cb!(cache_state, on_clear_all_cache, move || {
             let weak = weak.clone();
             let sm_clone = sm_all.clone();
             tokio::spawn(

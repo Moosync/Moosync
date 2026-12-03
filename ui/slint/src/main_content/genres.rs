@@ -45,27 +45,31 @@ impl GenresPageHandler {
     pub fn new(main_window: &MainWindow, state_manager: &StateManager) -> Self {
         let main_window_weak = main_window.as_weak();
         let state_manager_menu = state_manager.clone();
-        main_window
-            .global::<ContextMenuCallbacks>()
-            .on_get_genre_menu_items(move |genre_models| {
+        crate::slint_cb!(
+            main_window.global::<ContextMenuCallbacks>(),
+            on_get_genre_menu_items,
+            move |genre_models| {
                 let Some(main_window) = main_window_weak.upgrade() else {
                     return slint::ModelRc::default();
                 };
                 build_genre_context_menu_items(&main_window, &state_manager_menu, &genre_models)
-            });
+            }
+        );
 
         let main_window_weak = main_window.as_weak();
         let state_manager_action = state_manager.clone();
-        main_window
-            .global::<ContextMenuCallbacks>()
-            .on_genre_action(move |genre_models, action_id| {
+        crate::slint_cb!(
+            main_window.global::<ContextMenuCallbacks>(),
+            on_genre_action,
+            move |genre_models, action_id| {
                 dispatch_genre_context_action(
                     &main_window_weak,
                     &state_manager_action,
                     &genre_models,
                     &action_id,
                 );
-            });
+            }
+        );
 
         Self {
             _main_window: main_window.clone_strong(),

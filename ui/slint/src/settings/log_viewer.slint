@@ -1,0 +1,364 @@
+import { Theme } from "../constants.slint";
+import { LineEdit, ListView } from "std-widgets.slint";
+import { PillButton } from "../common/pill_button.slint";
+import {
+    LogEntryLevel,
+    LogEntryModel,
+    LogFilterLevel,
+    LogViewerState,
+} from "log_viewer_props.slint";
+
+component LevelFilterButton inherits PillButton {
+    in property <LogFilterLevel> level_value;
+    in property <bool> is_active: LogViewerState.filter_level == root.level_value;
+
+    filled: root.is_active;
+    is_neutral: !root.is_active;
+    clicked => {
+        LogViewerState.filter_level = root.level_value;
+        LogViewerState.filters_changed();
+    }
+}
+
+component FilterInputBox inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> value;
+    callback edited();
+
+    height: Theme.textInputHeight;
+    border-radius: Theme.borderRadiusMd;
+    border-color: input.has-focus ? Theme.accent : Theme.textSecondary;
+    border-width: Theme.borderWidth;
+    background: Theme.secondary;
+
+    HorizontalLayout {
+        padding-left: Theme.paddingSm;
+        padding-right: Theme.paddingSm;
+        spacing: Theme.spacingXs;
+
+        if (root.label != ""): Text {
+            text: root.label;
+            color: Theme.textSecondary;
+            font-size: Theme.caption;
+            vertical-alignment: center;
+        }
+
+        input := LineEdit {
+            text <=> root.value;
+            placeholder-text: root.placeholder;
+            font-size: Theme.caption;
+            horizontal-stretch: 1;
+            edited => {
+                root.edited();
+            }
+        }
+    }
+}
+
+export component LogViewer inherits VerticalLayout {
+    spacing: Theme.spacingMd;
+    width: 100%;
+
+    HorizontalLayout {
+        spacing: Theme.spacingMd;
+        alignment: space-between;
+
+        VerticalLayout {
+            spacing: Theme.spacingXs;
+
+            Text {
+                text: @tr("Live Logs");
+                font-size: Theme.modelTitle;
+                font-weight: 600;
+                color: Theme.textPrimary;
+            }
+
+            Text {
+                text: LogViewerState.filtered_count + " / " + LogViewerState.total_count + " entries (auto-refresh 10s)";
+                font-size: Theme.caption;
+                color: Theme.textSecondary;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+            alignment: end;
+
+            PillButton {
+                text: @tr("Refresh");
+                clicked => {
+                    LogViewerState.refresh_logs();
+                }
+            }
+
+            PillButton {
+                text: LogViewerState.paused ? @tr("Resume") : @tr("Pause");
+                filled: LogViewerState.paused;
+                is_neutral: !LogViewerState.paused;
+                clicked => {
+                    LogViewerState.toggle_pause();
+                }
+            }
+
+            PillButton {
+                text: @tr("Clear");
+                filled: false;
+                is_destructive: true;
+                clicked => {
+                    LogViewerState.clear_logs();
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacingXs;
+        alignment: start;
+
+        LevelFilterButton {
+            text: "All";
+            level_value: LogFilterLevel.All;
+        }
+
+        LevelFilterButton {
+            text: "Error";
+            level_value: LogFilterLevel.Error;
+        }
+
+        LevelFilterButton {
+            text: "Warn";
+            level_value: LogFilterLevel.Warn;
+        }
+
+        LevelFilterButton {
+            text: "Info";
+            level_value: LogFilterLevel.Info;
+        }
+
+        LevelFilterButton {
+            text: "Debug";
+            level_value: LogFilterLevel.Debug;
+        }
+
+        LevelFilterButton {
+            text: "Trace";
+            level_value: LogFilterLevel.Trace;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacingSm;
+
+        FilterInputBox {
+            horizontal-stretch: 1;
+            label: @tr("Text");
+            placeholder: @tr("Search message...");
+            value <=> LogViewerState.filter_text;
+            edited => {
+                LogViewerState.filters_changed();
+            }
+        }
+
+        FilterInputBox {
+            horizontal-stretch: 1;
+            label: @tr("Source");
+            placeholder: @tr("Origin, target, file:line, span...");
+            value <=> LogViewerState.filter_source;
+            edited => {
+                LogViewerState.filters_changed();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacingSm;
+
+        crate_trigger := TouchArea {
+            horizontal-stretch: 1;
+            height: Theme.textInputHeight;
+            mouse-cursor: pointer;
+            clicked => {
+                crate_popup.show();
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                border-radius: Theme.borderRadiusMd;
+                border-color: crate_trigger.has-hover ? Theme.accent : Theme.textSecondary;
+                border-width: Theme.borderWidth;
+                background: Theme.secondary;
+
+                HorizontalLayout {
+                    padding-left: Theme.paddingSm;
+                    padding-right: Theme.paddingSm;
+                    spacing: Theme.spacingXs;
+
+                    Text {
+                        text: @tr("Crate:");
+                        color: Theme.textSecondary;
+                        font-size: Theme.caption;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: LogViewerState.filter_crate;
+                        color: Theme.textPrimary;
+                        font-size: Theme.caption;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: "▾";
+                        color: Theme.textSecondary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            crate_popup := PopupWindow {
+                y: crate_trigger.height + Theme.spacingXs;
+                width: crate_trigger.width;
+
+                Rectangle {
+                    background: Theme.secondary;
+                    border-radius: Theme.borderRadiusMd;
+                    border-width: Theme.borderWidth;
+                    border-color: Theme.accent;
+
+                    VerticalLayout {
+                        padding: Theme.paddingXs;
+                        spacing: Theme.spacingXs;
+
+                        for crate_item in LogViewerState.available_crates: TouchArea {
+                            height: Theme.dropdownOptionHeight;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                LogViewerState.filter_crate = crate_item;
+                                LogViewerState.filters_changed();
+                                crate_popup.close();
+                            }
+
+                            Rectangle {
+                                background: parent.has-hover ? Theme.accent.with-alpha(0.2) : transparent;
+                                border-radius: Theme.borderRadiusSm;
+
+                                Text {
+                                    x: Theme.paddingSm;
+                                    text: crate_item;
+                                    color: crate_item == LogViewerState.filter_crate ? Theme.accent : Theme.textPrimary;
+                                    font-size: Theme.caption;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FilterInputBox {
+            width: 150px;
+            label: @tr("From");
+            placeholder: "HH:MM:SS";
+            value <=> LogViewerState.filter_time_from;
+            edited => {
+                LogViewerState.filters_changed();
+            }
+        }
+
+        FilterInputBox {
+            width: 150px;
+            label: @tr("To");
+            placeholder: "HH:MM:SS";
+            value <=> LogViewerState.filter_time_to;
+            edited => {
+                LogViewerState.filters_changed();
+            }
+        }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 420px;
+        border-radius: Theme.borderRadiusMd;
+        border-width: Theme.borderWidth;
+        border-color: Theme.textSecondary.with-alpha(0.35);
+        background: Theme.primary;
+        clip: true;
+
+        if (LogViewerState.entries.length == 0): Text {
+            text: @tr("No log entries match the current filters.");
+            color: Theme.textSecondary;
+            font-size: Theme.caption;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if (LogViewerState.entries.length > 0): ListView {
+            width: 100%;
+            height: 100%;
+
+            for entry in LogViewerState.entries: Rectangle {
+                width: parent.width;
+                height: entry_layout.preferred-height + Theme.paddingSm * 2;
+                border-width: 0px;
+
+                entry_layout := VerticalLayout {
+                    padding: Theme.paddingSm;
+                    spacing: Theme.spacingXs;
+
+                    HorizontalLayout {
+                        spacing: Theme.spacingSm;
+
+                        Text {
+                            text: entry.timestamp;
+                            color: Theme.textSecondary;
+                            font-size: Theme.caption;
+                        }
+
+                        Text {
+                            text: entry.level_text;
+                            font-size: Theme.caption;
+                            font-weight: 700;
+                            color: entry.level == LogEntryLevel.Error ? Theme.danger :
+                                entry.level == LogEntryLevel.Warn ? Theme.accent :
+                                entry.level == LogEntryLevel.Info ? Theme.textPrimary :
+                                Theme.textSecondary;
+                        }
+
+                        Text {
+                            text: "[" + entry.origin + " | " + entry.crate_name + "]";
+                            color: Theme.accent;
+                            font-size: Theme.caption;
+                        }
+
+                        if (entry.span != ""): Text {
+                            text: "span:" + entry.span;
+                            color: Theme.textSecondary;
+                            font-size: Theme.caption;
+                        }
+
+                        Text {
+                            text: entry.source;
+                            color: Theme.textSecondary;
+                            font-size: Theme.caption;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        text: entry.message;
+                        color: Theme.textPrimary;
+                        font-size: Theme.caption;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

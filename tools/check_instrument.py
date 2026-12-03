@@ -11,6 +11,9 @@ FN_RE = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:const\s+)?fn\s
 ASYNC_BLOCK_RE = re.compile(r'\basync\b(?:\s+move)?(?:\s*\|[^|]*\|)?\s*\{')
 FS_WRITE_RE = re.compile(r'\bfs::write\s*\(')
 ALLOW_FS_WRITE_RE = re.compile(r'//\s*instrument:\s*ignore\b')
+SLINT_CALLBACK_DECL_RE = re.compile(r'\bcallback\s+([a-zA-Z0-9_-]+)\s*(?:\(|;)')
+GLOBAL_BIND_RE = re.compile(r'\blet\s+(?:mut\s+)?(\w+)\s*=\s*[^;]*\.(?:global::<[^>]+>|window)\s*\(\s*\)\s*;')
+SLINT_ON_CALL_RE = re.compile(r'(\w+|\))\s*(?:\n\s*)?\.on_(\w+)\s*\(')
 
 try:
     from tools.instrument_common import is_valid_rs_file, get_all_rs_files, IGNORE_DIRECTIVE_RE
@@ -221,7 +224,70 @@ def check_fs_write(rel_path, lines):
             ))
     return errors
 
-def check_file(filepath, rel_path=""):
+def collect_slint_callbacks(project_root):
+    callbacks = {"close_requested"}
+    slint_root = os.path.join(project_root, "ui", "slint", "src")
+    if not os.path.isdir(slint_root):
+        return callbacks
+    for root, _, files in os.walk(slint_root):
+        for fname in files:
+            if not fname.endswith(".slint"):
+                continue
+            fpath = os.path.join(root, fname)
+            try:
+                with open(fpath, "r") as f:
+                    text = f.read()
+                for m in SLINT_CALLBACK_DECL_RE.finditer(text):
+                    callbacks.add(m.group(1).replace("-", "_"))
+            except OSError:
+                pass
+    return callbacks
+
+
+def check_slint_callbacks(rel_path, content, lines, slint_callbacks):
+    normalized = rel_path.replace(os.sep, "/")
+    if not normalized.startswith("ui/slint/src/") or normalized.endswith("_test.rs") or "/integration_tests/" in normalized or normalized == "ui/slint/src/test_utils.rs":
+        return []
+
+    bound_globals = {m.group(1) for m in GLOBAL_BIND_RE.finditer(content)}
+    errors = []
+    length = len(content)
+
+    for match in SLINT_ON_CALL_RE.finditer(content):
+        receiver = match.group(1)
+        cb_name = match.group(2)
+        if cb_name not in slint_callbacks:
+            continue
+
+        # Must be chained off .global::<...>() / .window() (receiver == ')') or a bound global/window var
+        is_slint_receiver = False
+        if receiver == ')':
+            prefix = content[max(0, match.start() - 120):match.start() + 1]
+            if ".global::<" in prefix or ".window()" in prefix:
+                is_slint_receiver = True
+        elif receiver in bound_globals:
+            is_slint_receiver = True
+
+        if not is_slint_receiver:
+            continue
+
+        line_num = content[:match.start()].count('\n') + 1
+        prev_line = lines[line_num - 2] if line_num >= 2 else ""
+        curr_line = lines[line_num - 1] if line_num >= 1 else ""
+        if "moosync::no_instrument" in prev_line or "moosync::no_instrument" in curr_line:
+            continue
+
+        errors.append((
+            line_num,
+            f"Slint callback 'on_{cb_name}'",
+            curr_line.strip(),
+            f"Direct '.on_{cb_name}(...)' is disallowed; use crate::slint_cb!(<global>, on_{cb_name}, ...)",
+        ))
+
+    return errors
+
+
+def check_file(filepath, rel_path="", slint_callbacks=None):
     if not os.path.exists(filepath):
         return []
 
@@ -241,19 +307,22 @@ def check_file(filepath, rel_path=""):
 
     missing.extend(check_async_blocks(content, lines))
     missing.extend(check_fs_write(rel_path, lines))
+    if slint_callbacks is not None:
+        missing.extend(check_slint_callbacks(rel_path, content, lines, slint_callbacks))
     missing.sort(key=lambda x: x[0])
     return missing
 
 def main():
     has_errors = False
     project_root = os.environ.get("BUILD_WORKSPACE_DIRECTORY", os.getcwd())
+    slint_callbacks = collect_slint_callbacks(project_root)
     
-    print("Checking recursively all .rs files for #[tracing::instrument], .in_current_span(), and .instrument()...")
+    print("Checking recursively all .rs files for #[tracing::instrument], .in_current_span(), .instrument(), and slint_cb!()...")
     target_files = get_all_rs_files(project_root)
     
     for rel_path in target_files:
         full_path = os.path.join(project_root, rel_path)
-        missing = check_file(full_path, rel_path)
+        missing = check_file(full_path, rel_path, slint_callbacks)
         if missing:
             has_errors = True
             for line_num, item_name, decl, reason in missing:

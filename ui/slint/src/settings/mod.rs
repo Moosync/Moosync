@@ -1,7 +1,7 @@
 use extensions_proto::moosync::types::{PreferenceArgs, PreferenceChangedRequest};
 use preferences::keys::{
-    AUTO_STARTUP, I18N_LANGUAGE, LOG_CUSTOM_FILTER, LOG_LEVEL, PreferenceItemExt, THEME_REGISTRIES,
-    TRACY_PROFILING,
+    AUTO_STARTUP, I18N_LANGUAGE, LOG_CUSTOM_FILTER, LOG_LEVEL, LOG_RECORDING_ENABLED,
+    PreferenceItemExt, THEME_REGISTRIES, TRACY_PROFILING,
 };
 use preferences_proto::moosync::types::{
     PreferenceItem as ProtoPreferenceItem, PreferenceType, PreferenceValue,
@@ -337,6 +337,16 @@ pub async fn handle_preference_change(
         {
             tracing::error!("Failed to toggle Tracy profiling: {}", err);
         }
+    } else if key == LOG_RECORDING_ENABLED.id {
+        let controller = state_manager.get_log_controller();
+        let res = if value_bool {
+            controller.enable_ui_log_capture()
+        } else {
+            controller.disable_ui_log_capture()
+        };
+        if let Err(err) = res {
+            tracing::error!("Failed to toggle log recording: {}", err);
+        }
     }
 
     if pref_type != PreferenceType::TextInputGroup && pref_type != PreferenceType::NumberInputGroup
@@ -380,9 +390,10 @@ pub fn setup_settings(main_window: &MainWindow, state_manager: &StateManager) {
 
     let main_window_weak = main_window.as_weak();
     let sm = state_manager.clone();
-    main_window
-        .global::<AppCallbacks>()
-        .on_preference_changed(move |change| {
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_preference_changed,
+        move |change| {
             let main_window_weak = main_window_weak.clone();
             let key = change.id.to_string();
             let value_string = change.value_string.to_string();
@@ -406,13 +417,18 @@ pub fn setup_settings(main_window: &MainWindow, state_manager: &StateManager) {
                 }
                 .in_current_span(),
             );
-        });
+        }
+    );
 
-    main_window
-        .global::<AppCallbacks>()
-        .on_open_directory_picker(move || select_directory().into());
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_open_directory_picker,
+        move || select_directory().into()
+    );
 
-    main_window
-        .global::<AppCallbacks>()
-        .on_open_file_picker(move |filter| select_file(filter.into()).into());
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_open_file_picker,
+        move |filter| select_file(filter.into()).into()
+    );
 }

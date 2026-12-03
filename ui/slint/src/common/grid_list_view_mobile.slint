@@ -32,6 +32,19 @@ export component GridListViewMobile inherits Rectangle {
     callback context-menu-action(int, string);
 
     property <int> context_menu_idx: -1;
+    property <int> long_press_idx: -1;
+    property <bool> did_long_press: false;
+
+    long_press_timer := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.did_long_press = true;
+            root.context_menu_idx = root.long_press_idx;
+            context_menu.show();
+        }
+    }
 
     scroll_activity := ScrollActivity {
         position: list_view.content-y;
@@ -57,7 +70,6 @@ export component GridListViewMobile inherits Rectangle {
                     height: root.item-height;
 
                     if (row-index < root.real_rows && self.item-idx < root.total-items): cell := Rectangle {
-                        property <bool> is_long_press: false;
                         property <bool> is_pressed: false;
 
                         width: 100%;
@@ -92,7 +104,8 @@ export component GridListViewMobile inherits Rectangle {
                             }
                             pointer-event(event) => {
                                 if (event.kind == PointerEventKind.down) {
-                                    cell.is_long_press = false;
+                                    root.did_long_press = false;
+                                    root.long_press_idx = col.item-idx;
                                     long_press_timer.running = true;
                                 } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
                                     long_press_timer.running = false;
@@ -106,21 +119,10 @@ export component GridListViewMobile inherits Rectangle {
                                 }
                             }
                             clicked => {
-                                if (!cell.is_long_press) {
+                                if (!root.did_long_press) {
                                     root.item-clicked(col.item-idx);
                                 }
-                                cell.is_long_press = false;
-                            }
-
-                            long_press_timer := Timer {
-                                interval: 400ms;
-                                running: false;
-                                triggered => {
-                                    self.running = false;
-                                    cell.is_long_press = true;
-                                    root.context_menu_idx = col.item-idx;
-                                    context_menu.show();
-                                }
+                                root.did_long_press = false;
                             }
                         }
                     }

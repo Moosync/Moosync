@@ -10,21 +10,10 @@ export component SongListItemMobile inherits Rectangle {
     in property <SongModel> song: Constants.defaultSong;
     in property <bool> is_selected: false;
     in property <bool> selection_mode: false;
+    in property <bool> suppress_click: false;
     callback clicked();
-    callback long_pressed();
+    callback pointer_moved();
     callback item_pressed(PointerEvent);
-
-    property <bool> is_long_press: false;
-
-    long_press_timer := Timer {
-        interval: 400ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            root.is_long_press = true;
-            root.long_pressed();
-        }
-    }
 
     accessible-role: list-item;
     accessible-label: root.song.title;
@@ -38,26 +27,19 @@ export component SongListItemMobile inherits Rectangle {
         width: 100%;
         height: 100%;
         pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                root.is_long_press = false;
-                long_press_timer.running = true;
-            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                long_press_timer.running = false;
-            }
             root.item_pressed(event);
         }
         moved => {
             if (self.pressed) {
                 if (Math.abs(self.mouse-x - self.pressed-x) > 10px || Math.abs(self.mouse-y - self.pressed-y) > 10px) {
-                    long_press_timer.running = false;
+                    root.pointer_moved();
                 }
             }
         }
         clicked => {
-            if (!root.is_long_press) {
+            if (!root.suppress_click) {
                 root.clicked();
             }
-            root.is_long_press = false;
         }
     }
 

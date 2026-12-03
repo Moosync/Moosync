@@ -34,6 +34,20 @@ export component SongListViewMobile inherits Rectangle {
     out property <bool> is_scrollable: list_view.content-height > list_view.height;
     property <bool> has_header: root.default-song.title != "";
     property <int> header_offset: root.has_header ? 1 : 0;
+    property <int> long_press_idx: -1;
+    property <bool> did_long_press: false;
+
+    long_press_timer := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.did_long_press = true;
+            if (root.long_press_idx >= 0) {
+                root.toggle_selection_mode(root.long_press_idx);
+            }
+        }
+    }
 
     property <bool> select_all_trigger: SongSelectionState.select_all_trigger;
     property <bool> clear_selection_trigger: SongSelectionState.clear_selection_trigger;
@@ -204,10 +218,12 @@ export component SongListViewMobile inherits Rectangle {
                     song: row_song;
                     is_selected: root.selected-indices.length > 0 && UtilCallbacks.is_index_selected(root.selected-indices, idx);
                     selection_mode: root.selection_mode;
-                    long_pressed => {
-                        root.toggle_selection_mode(idx);
+                    suppress_click: root.did_long_press;
+                    pointer_moved => {
+                        long_press_timer.running = false;
                     }
                     clicked => {
+                        root.did_long_press = false;
                         if (root.selection_mode) {
                             root.selected-indices = UtilCallbacks.update_selection(
                                 root.selected-indices,
@@ -224,6 +240,13 @@ export component SongListViewMobile inherits Rectangle {
                         }
                     }
                     item_pressed(event) => {
+                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                            root.did_long_press = false;
+                            root.long_press_idx = idx;
+                            long_press_timer.running = true;
+                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            long_press_timer.running = false;
+                        }
                         if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                             root.toggle_selection_mode(idx);
                         }

@@ -270,6 +270,14 @@ export component LyricsView inherits HorizontalLayout {
                         opacity: root.get_line_opacity(idx, root.active_index);
                         wrap: word-wrap;
 
+                        animate color {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
+                        }
+                        animate font-size {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
+                        }
                         animate opacity {
                             duration: Theme.durationMedium;
                             easing: ease-in-out;

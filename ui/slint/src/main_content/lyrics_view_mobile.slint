@@ -169,6 +169,11 @@ export component LyricsViewMobile inherits Rectangle {
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: scroll_activity.active ? as-needed : always-off;
 
+                animate content-y {
+                    duration: Theme.durationMedium;
+                    easing: ease-out;
+                }
+
                 changed height => {
                     root.last_scrolled_index = -1;
                     root.scroll_to_active_lyric();
@@ -224,6 +229,10 @@ export component LyricsViewMobile inherits Rectangle {
                         wrap: word-wrap;
 
                         animate color {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
+                        }
+                        animate font-size {
                             duration: Theme.durationMedium;
                             easing: ease-in-out;
                         }

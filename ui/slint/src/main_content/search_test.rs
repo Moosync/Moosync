@@ -265,3 +265,26 @@ async fn test_search_page_handler_auto_switches_tab(
 
     assert_eq!(main_window.global::<SearchPageProps>().get_active_tab(), 3);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_search_page_handler_submitted_updates_query(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = SearchPageHandler::new(&main_window, &sm);
+    handler.initialize();
+
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_search_submitted("final query".into());
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+
+    assert_eq!(
+        main_window.global::<SearchPageProps>().get_search_query(),
+        "final query"
+    );
+}

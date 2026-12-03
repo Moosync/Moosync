@@ -1,10 +1,14 @@
 use std::{
     collections::HashSet,
     path::Path,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
-static SEARCH_ID: AtomicU64 = AtomicU64::new(0);
+static LOCAL_SEARCH_ID: AtomicU64 = AtomicU64::new(0);
+static EXT_SEARCH_ID: AtomicU64 = AtomicU64::new(0);
 
 use extensions::ExtensionGroupExt;
 use extensions_proto::moosync::types::{
@@ -14,6 +18,7 @@ use futures::StreamExt;
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use songs_proto::moosync::types::SearchResult as ProtoSearchResult;
 use state_manager::StateManager;
+use tokio::task::JoinHandle;
 use tracing::Instrument;
 use types::prelude::{ScopeListExt, SearchResultExt};
 
@@ -27,6 +32,8 @@ use crate::{
 pub struct SearchPageHandler {
     main_window: MainWindow,
     state_manager: StateManager,
+    ext_search_task: Arc<Mutex<Option<JoinHandle<()>>>>,
+    last_ext_query: Arc<Mutex<Option<String>>>,
 }
 
 impl SearchPageHandler {
@@ -35,6 +42,8 @@ impl SearchPageHandler {
         Self {
             main_window: main_window.clone_strong(),
             state_manager: state_manager.clone(),
+            ext_search_task: Arc::new(Mutex::new(None)),
+            last_ext_query: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -185,7 +194,22 @@ impl SearchPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn update_provider_result_if_current(
+    fn update_local_result_if_current(
+        main_window_weak: &Weak<MainWindow>,
+        cache_dir: &Path,
+        search_id: u64,
+        res: ProtoSearchResult,
+    ) {
+        let cache_dir = cache_dir.to_path_buf();
+        let _ = main_window_weak.upgrade_in_event_loop(move |window| {
+            if search_id == LOCAL_SEARCH_ID.load(Ordering::SeqCst) {
+                Self::update_provider_result(&window, &cache_dir, res, None, false, false);
+            }
+        });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn update_extension_result_if_current(
         main_window_weak: &Weak<MainWindow>,
         cache_dir: &Path,
         search_id: u64,
@@ -195,19 +219,19 @@ impl SearchPageHandler {
     ) {
         let cache_dir = cache_dir.to_path_buf();
         let _ = main_window_weak.upgrade_in_event_loop(move |window| {
-            if search_id == SEARCH_ID.load(Ordering::SeqCst) {
+            if search_id == EXT_SEARCH_ID.load(Ordering::SeqCst) {
                 Self::update_provider_result(&window, &cache_dir, res, detail, has_account, false);
             }
         });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn perform_search(
+    fn perform_local_search(
         state_manager: StateManager,
         main_window_weak: Weak<MainWindow>,
         term: String,
     ) {
-        let search_id = SEARCH_ID.fetch_add(1, Ordering::SeqCst) + 1;
+        let search_id = LOCAL_SEARCH_ID.fetch_add(1, Ordering::SeqCst) + 1;
         tokio::spawn(
             async move {
                 let term = term.trim().to_string();
@@ -219,15 +243,7 @@ impl SearchPageHandler {
                     return;
                 }
 
-                tracing::debug!("Performing search for '{}' (id: {})", term, search_id);
-
-                let sm_ui = state_manager.clone();
-                let _ = main_window_weak.upgrade_in_event_loop(move |window| {
-                    if search_id == SEARCH_ID.load(Ordering::SeqCst) {
-                        Self::reset_providers(&window, &sm_ui, true);
-                    }
-                });
-
+                tracing::debug!("Performing local search for '{}' (id: {})", term, search_id);
                 let cache_dir = state_manager.get_cache_dir();
                 let local_res = Self::search_local(&state_manager, &term)
                     .await
@@ -235,22 +251,76 @@ impl SearchPageHandler {
                         tracing::error!("Local search failed for query '{}': {:?}", term, e);
                         ProtoSearchResult::default()
                     });
-                Self::update_provider_result_if_current(
+                Self::update_local_result_if_current(
                     &main_window_weak,
                     &cache_dir,
                     search_id,
                     local_res,
-                    None,
-                    false,
+                );
+            }
+            .instrument(tracing::debug_span!("slint_cb_perform_local_search")),
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn cancel_extension_search(
+        ext_search_task: &Arc<Mutex<Option<JoinHandle<()>>>>,
+        last_ext_query: &Arc<Mutex<Option<String>>>,
+    ) {
+        EXT_SEARCH_ID.fetch_add(1, Ordering::SeqCst);
+        if let Some(handle) = ext_search_task.lock().unwrap().take() {
+            handle.abort();
+        }
+        *last_ext_query.lock().unwrap() = None;
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn perform_extension_search(
+        state_manager: StateManager,
+        main_window_weak: Weak<MainWindow>,
+        ext_search_task: Arc<Mutex<Option<JoinHandle<()>>>>,
+        last_ext_query: Arc<Mutex<Option<String>>>,
+        term: String,
+    ) {
+        let trimmed = term.trim().to_string();
+        Self::cancel_extension_search(&ext_search_task, &last_ext_query);
+        if trimmed.is_empty() {
+            return;
+        }
+        *last_ext_query.lock().unwrap() = Some(trimmed.clone());
+
+        let search_id = EXT_SEARCH_ID.fetch_add(1, Ordering::SeqCst) + 1;
+        let handle = tokio::spawn(
+            async move {
+                tracing::debug!(
+                    "Performing extension search for '{}' (id: {})",
+                    trimmed,
+                    search_id
                 );
 
+                let sm_ui = state_manager.clone();
+                let _ = main_window_weak.upgrade_in_event_loop(move |window| {
+                    if search_id == EXT_SEARCH_ID.load(Ordering::SeqCst) {
+                        Self::init_providers(&window, &sm_ui);
+                        let props = window.global::<SearchPageProps>();
+                        let mut list = props.get_provider_results().into_vec();
+                        for item in &mut list {
+                            if !item.extension.is_empty() {
+                                item.loading = true;
+                            }
+                        }
+                        props.set_provider_results(ModelRc::new(VecModel::from(list)));
+                    }
+                });
+
+                let cache_dir = state_manager.get_cache_dir();
                 let extension_handler = state_manager.get_extension_handler();
                 let active_extensions = extension_handler
                     .get_extensions_with_scope(ExtensionProviderScope::Search)
                     .await;
 
                 let req = RequestedSearchResultRequest {
-                    query: term.clone(),
+                    query: trimmed.clone(),
                 };
                 let mut active_packages = HashSet::new();
                 let mut stream = active_extensions.with(|ext| {
@@ -278,13 +348,13 @@ impl SearchPageHandler {
                             tracing::error!(
                                 "Extension search failed for '{}' ({:?}): {:?}",
                                 detail.package_name,
-                                term,
+                                trimmed,
                                 e
                             );
                             ProtoSearchResult::default()
                         }
                     };
-                    Self::update_provider_result_if_current(
+                    Self::update_extension_result_if_current(
                         &main_window_weak,
                         &cache_dir,
                         search_id,
@@ -298,7 +368,7 @@ impl SearchPageHandler {
                     let is_search = detail.contains_scope(ExtensionProviderScope::Search);
                     if is_search && !active_packages.contains(&detail.package_name) {
                         let has_account = Self::has_account(&state_manager, &detail);
-                        Self::update_provider_result_if_current(
+                        Self::update_extension_result_if_current(
                             &main_window_weak,
                             &cache_dir,
                             search_id,
@@ -309,14 +379,17 @@ impl SearchPageHandler {
                     }
                 }
             }
-            .instrument(tracing::debug_span!("slint_cb_perform_search")),
+            .instrument(tracing::debug_span!("slint_cb_perform_extension_search")),
         );
+        *ext_search_task.lock().unwrap() = Some(handle);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn setup_callbacks(&self) {
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
+        let ext_search_task = self.ext_search_task.clone();
+        let last_ext_query = self.last_ext_query.clone();
         crate::slint_cb!(
             self.main_window.global::<AppCallbacks>(),
             on_search_term_changed,
@@ -328,15 +401,45 @@ impl SearchPageHandler {
                     }
                 }
                 if term.trim().is_empty() {
-                    SEARCH_ID.fetch_add(1, Ordering::SeqCst);
+                    LOCAL_SEARCH_ID.fetch_add(1, Ordering::SeqCst);
+                    Self::cancel_extension_search(&ext_search_task, &last_ext_query);
                     if let Some(window) = main_window_weak.upgrade() {
                         Self::reset_providers(&window, &state_manager, false);
                     }
                     return;
                 }
-                Self::perform_search(
+                Self::perform_local_search(
                     state_manager.clone(),
                     main_window_weak.clone(),
+                    term.to_string(),
+                );
+            }
+        );
+
+        let state_manager = self.state_manager.clone();
+        let main_window_weak = self.main_window.as_weak();
+        let ext_search_task = self.ext_search_task.clone();
+        let last_ext_query = self.last_ext_query.clone();
+        crate::slint_cb!(
+            self.main_window.global::<AppCallbacks>(),
+            on_search_submitted,
+            move |term| {
+                if let Some(window) = main_window_weak.upgrade() {
+                    let props = window.global::<SearchPageProps>();
+                    if props.get_search_query() != term {
+                        props.set_search_query(term.clone());
+                    }
+                }
+                Self::perform_local_search(
+                    state_manager.clone(),
+                    main_window_weak.clone(),
+                    term.to_string(),
+                );
+                Self::perform_extension_search(
+                    state_manager.clone(),
+                    main_window_weak.clone(),
+                    ext_search_task.clone(),
+                    last_ext_query.clone(),
                     term.to_string(),
                 );
             }
@@ -347,6 +450,8 @@ impl SearchPageHandler {
     fn setup_accounts_listener(&self) {
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
+        let ext_search_task = self.ext_search_task.clone();
+        let last_ext_query = self.last_ext_query.clone();
         tokio::spawn(
             async move {
                 let extension_handler = state_manager.get_extension_handler();
@@ -355,10 +460,18 @@ impl SearchPageHandler {
                     let sm = state_manager.clone();
                     move |_| {
                         let sm = sm.clone();
+                        let ext_search_task = ext_search_task.clone();
+                        let last_ext_query = last_ext_query.clone();
                         let _ = main_window_weak.upgrade_in_event_loop(move |window| {
                             let query = window.global::<SearchPageProps>().get_search_query();
                             if !query.trim().is_empty() {
-                                Self::perform_search(sm, window.as_weak(), query.to_string());
+                                Self::perform_extension_search(
+                                    sm,
+                                    window.as_weak(),
+                                    ext_search_task,
+                                    last_ext_query,
+                                    query.to_string(),
+                                );
                             }
                         });
                     }
@@ -401,5 +514,22 @@ impl PageHandler for SearchPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_show(&self) { Self::init_providers(&self.main_window, &self.state_manager); }
+    fn on_show(&self) {
+        Self::init_providers(&self.main_window, &self.state_manager);
+        let query = self
+            .main_window
+            .global::<SearchPageProps>()
+            .get_search_query()
+            .trim()
+            .to_string();
+        if !query.is_empty() && self.last_ext_query.lock().unwrap().as_deref() != Some(&query) {
+            Self::perform_extension_search(
+                self.state_manager.clone(),
+                self.main_window.as_weak(),
+                self.ext_search_task.clone(),
+                self.last_ext_query.clone(),
+                query,
+            );
+        }
+    }
 }

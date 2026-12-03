@@ -1,6 +1,7 @@
 import { NavButtons } from "nav_buttons.slint";
 import { SearchBar } from "search_bar.slint";
 import { Theme, Pages } from "../constants.slint";
+import { AppCallbacks } from "../callbacks.slint";
 import { IconButton } from "../common/icon_button.slint";
 import { AccountsPopup } from "../common/accounts_popup.slint";
 import { AccountsProps } from "../common/accounts_props.slint";
@@ -52,6 +53,7 @@ export component TopBar inherits Rectangle {
                         accepted(txt) => {
                             SearchPageProps.search_query = txt;
                             AppProps.active_page = Pages.Search;
+                            AppCallbacks.search_submitted(txt);
                         }
                     }
                 }

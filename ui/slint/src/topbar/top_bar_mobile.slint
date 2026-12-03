@@ -1,4 +1,5 @@
 import { Theme, Pages } from "../constants_mobile.slint";
+import { AppCallbacks } from "../callbacks.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
 import { AppProps } from "../app_props.slint";
 import { AccountsProps } from "../common/accounts_props.slint";
@@ -211,8 +212,12 @@ export component TopBarMobile inherits Rectangle {
 
             SearchBarMobile {
                 text <=> SearchPageProps.search_query;
+                edited(text) => {
+                    AppCallbacks.search_term_changed(text);
+                }
                 accepted(text) => {
                     AppProps.active_page = Pages.Search;
+                    AppCallbacks.search_submitted(text);
                 }
             }
         }

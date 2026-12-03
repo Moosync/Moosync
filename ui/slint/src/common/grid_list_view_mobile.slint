@@ -31,6 +31,8 @@ export component GridListViewMobile inherits Rectangle {
     pure callback get-context-menu-items(int) -> [ContextMenuItem];
     callback context-menu-action(int, string);
 
+    property <int> context_menu_idx: -1;
+
     scroll_activity := ScrollActivity {
         position: list_view.content-y;
     }
@@ -55,9 +57,12 @@ export component GridListViewMobile inherits Rectangle {
                     height: root.item-height;
 
                     if (row-index < root.real_rows && self.item-idx < root.total-items): cell := Rectangle {
+                        property <bool> is_long_press: false;
+                        property <bool> is_pressed: false;
+
                         width: 100%;
                         height: 100%;
-                        background: Theme.secondary;
+                        background: cell.is_pressed ? Theme.tertiary : Theme.secondary;
                         border-radius: Theme.borderRadiusMd;
                         clip: true;
 
@@ -68,24 +73,54 @@ export component GridListViewMobile inherits Rectangle {
                             extension_icon: root.item_extension_icon(col.item-idx);
                         }
 
-                        TouchArea {
+                        if (!root.enable-context-menu): TouchArea {
                             width: 100%;
                             height: 100%;
+                            changed pressed => {
+                                cell.is_pressed = self.pressed;
+                            }
                             clicked => {
                                 root.item-clicked(col.item-idx);
                             }
                         }
 
-                        if root.enable-context-menu: context_menu := ContextMenuMobile {
-                            lazy: true;
-                            get_items => {
-                                root.get-context-menu-items(col.item-idx)
+                        if (root.enable-context-menu): TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            changed pressed => {
+                                cell.is_pressed = self.pressed;
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    cell.is_long_press = false;
+                                    long_press_timer.running = true;
+                                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                    long_press_timer.running = false;
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    if (Math.abs(self.mouse-x - self.pressed-x) > 10px || Math.abs(self.mouse-y - self.pressed-y) > 10px) {
+                                        long_press_timer.running = false;
+                                    }
+                                }
                             }
                             clicked => {
-                                root.item-clicked(col.item-idx);
+                                if (!cell.is_long_press) {
+                                    root.item-clicked(col.item-idx);
+                                }
+                                cell.is_long_press = false;
                             }
-                            selected(action_id) => {
-                                root.context-menu-action(col.item-idx, action_id);
+
+                            long_press_timer := Timer {
+                                interval: 400ms;
+                                running: false;
+                                triggered => {
+                                    self.running = false;
+                                    cell.is_long_press = true;
+                                    root.context_menu_idx = col.item-idx;
+                                    context_menu.show();
+                                }
                             }
                         }
                     }
@@ -102,6 +137,23 @@ export component GridListViewMobile inherits Rectangle {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    context_menu := ContextMenuMobile {
+        lazy: true;
+        get_items => {
+            root.context_menu_idx >= 0 ? root.get-context-menu-items(root.context_menu_idx) : []
+        }
+        clicked => {
+            if (root.context_menu_idx >= 0) {
+                root.item-clicked(root.context_menu_idx);
+            }
+        }
+        selected(action_id) => {
+            if (root.context_menu_idx >= 0) {
+                root.context-menu-action(root.context_menu_idx, action_id);
             }
         }
     }

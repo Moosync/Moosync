@@ -2157,6 +2157,60 @@ async fn do_mobile_lyrics_consistent_line_margin_across_multiline_text(
     assert!((gaps[2] - gaps[3]).abs() <= 1.0);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_playlist_long_press_context_menu(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let db = state_manager.get_database();
+    let song = create_test_song("pl_ctx_s1", "Playlist Context Song", "Alb", "Art");
+    db.insert_songs(vec![song.clone()]).await.unwrap();
+    let playlist = Playlist {
+        playlist_id: Some("pl_ctx_1".to_string()),
+        playlist_name: "Long Press Playlist".to_string(),
+        ..Default::default()
+    };
+    let pid = db.create_playlist(playlist).await.unwrap();
+    db.add_to_playlist(&pid, &[song]).await.unwrap();
+
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::Playlists);
+
+    let loaded = wait_until_timeout(Duration::from_secs(3), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Long Press Playlist").count() > 0
+    })
+    .await;
+    assert!(loaded);
+
+    let card = ElementHandle::find_by_accessible_label(&main_window, "Long Press Playlist")
+        .next()
+        .unwrap();
+    let pos = card.absolute_position();
+    let size = card.size();
+    let center = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+    let window = main_window.window();
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: center,
+        button: slint::platform::PointerEventButton::Left,
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: center,
+        button: slint::platform::PointerEventButton::Left,
+    });
+
+    let menu_opened = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Delete Playlist").count() > 0
+    })
+    .await;
+    assert!(menu_opened);
+    assert_eq!(
+        main_window.global::<AppProps>().get_active_page(),
+        Pages::Playlists
+    );
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -2193,4 +2247,5 @@ integration_test!(
     test_mobile_oauth_modal_input_bounds => do_mobile_oauth_modal_input_bounds,
     test_mobile_sort_indicator => do_mobile_sort_indicator,
     test_mobile_oauth_modal_submitting_shows_spinner => do_mobile_oauth_modal_submitting_shows_spinner,
+    test_mobile_playlist_long_press_context_menu => do_mobile_playlist_long_press_context_menu,
 );

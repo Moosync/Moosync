@@ -1520,3 +1520,130 @@ async fn test_autoplay_queue_persisted_and_restored_across_restart() {
         .collect();
     assert_eq!(restored_ids, vec!["rec2", "rec3", "rec1"]);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_next_triggers_prequeued_crossfade() {
+    struct PrequeueCrossfadePlayer {
+        triggered: std::sync::atomic::AtomicBool,
+        cancelled: std::sync::atomic::AtomicBool,
+        state: std::sync::RwLock<extensions_proto::moosync::types::PlayerState>,
+    }
+
+    #[async_trait::async_trait]
+    impl AudioPlayerContext for PrequeueCrossfadePlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "prequeue_test" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = extensions_proto::moosync::types::PlayerState::Playing;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = extensions_proto::moosync::types::PlayerState::Paused;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = extensions_proto::moosync::types::PlayerState::Stopped;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, _pos: Duration) -> Result<(), crate::PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, crate::PlayerError> { Ok(Duration::ZERO) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_player_state(
+            &self,
+        ) -> Result<extensions_proto::moosync::types::PlayerState, crate::PlayerError> {
+            Ok(*self.state.read().unwrap())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            _src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), crate::PlayerError> {
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn supports_crossfade(&self) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn queue_next_src<'a>(
+            &self,
+            _src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<bool, crate::PlayerError> {
+            Ok(true)
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn trigger_queued_crossfade(
+            &self,
+            _duration: Duration,
+        ) -> Result<bool, crate::PlayerError> {
+            self.triggered
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(true)
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn cancel_queued_next(&self) -> Result<(), crate::PlayerError> {
+            self.cancelled
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let player = Arc::new(PrequeueCrossfadePlayer {
+        triggered: std::sync::atomic::AtomicBool::new(false),
+        cancelled: std::sync::atomic::AtomicBool::new(false),
+        state: std::sync::RwLock::new(extensions_proto::moosync::types::PlayerState::Stopped),
+    });
+    let (ended_tx, _ended_rx) = unbounded_channel();
+    let player_handler = PlayerHandler::new_with_contexts(
+        ended_tx,
+        vec![player.clone()],
+        Box::new(DummyPersistContext {}),
+    );
+    player_handler.set_config(types::player::PlaybackAudioConfig {
+        gapless_enabled: false,
+        crossfade_duration: Duration::from_secs(2),
+        volume_normalization: false,
+        target_lufs: -14.0,
+    });
+    let song1 = create_mock_song("1", "Song 1");
+    let song2 = create_mock_song("2", "Song 2");
+    player_handler.play_now(vec![song1, song2]).await;
+    player_handler.resolve_and_prequeue_next().await;
+
+    player_handler.next().await;
+
+    assert!(player.triggered.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!player.cancelled.load(std::sync::atomic::Ordering::SeqCst));
+}

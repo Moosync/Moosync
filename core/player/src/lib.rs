@@ -326,6 +326,21 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    async fn try_prequeued_crossfade_on_skip(&self) -> bool {
+        if !self.should_crossfade_on_skip() || self.prequeued_song_id.lock().unwrap().is_none() {
+            return false;
+        }
+        let duration = self.player.get_config().crossfade_duration;
+        match self.player.trigger_queued_crossfade(duration).await {
+            Ok(triggered) => triggered,
+            Err(err) => {
+                tracing::error!("Failed to trigger prequeued crossfade on skip: {:?}", err);
+                false
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn transition_to_current_song(&self, try_crossfade: bool) {
         if try_crossfade && let Some(song) = self.player_data.current_song() {
             // Update now-playing UI and state immediately on user click/skip,
@@ -379,6 +394,9 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
+        if self.try_prequeued_crossfade_on_skip().await {
+            return;
+        }
         self.cancel_prequeued_next().await;
         let should_crossfade = self.should_crossfade_on_skip();
         let at_queue_end = self.player_data.is_queue_empty()

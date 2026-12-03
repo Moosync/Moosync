@@ -23,6 +23,7 @@ export component GridListView inherits Rectangle {
     property <int> ghost_rows: root.is_loading ? 2 : 0;
     property <int> total-rows: root.real_rows + root.ghost_rows;
     property <length> scroll-y: 0px;
+    property <int> context_menu_idx: -1;
 
     pure callback item-title(int) -> string;
     pure callback item-cover(int) -> image;
@@ -57,7 +58,7 @@ export component GridListView inherits Rectangle {
                     if (self.visible && row-index < root.real_rows && self.item-idx < root.total-items): cell := Rectangle {
                         width: root.item-width;
                         height: root.item-height;
-                        background: context_menu.has-hover ? Theme.secondary : transparent;
+                        background: cell_touch.has-hover ? Theme.secondary : transparent;
                         border-radius: Theme.borderRadiusLg;
                         clip: true;
 
@@ -68,17 +69,18 @@ export component GridListView inherits Rectangle {
                             extension_icon: root.item_extension_icon(col.item-idx);
                         }
 
-                        context_menu := ContextMenu {
+                        cell_touch := TouchArea {
                             mouse-cursor: pointer;
-                            lazy: root.enable-context-menu;
-                            get_items => {
-                                root.enable-context-menu ? root.get-context-menu-items(col.item-idx) : []
-                            }
                             clicked => {
                                 root.item-clicked(col.item-idx);
                             }
-                            selected(action_id) => {
-                                root.context-menu-action(col.item-idx, action_id);
+                            pointer-event(event) => {
+                                if (root.enable-context-menu && event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                                    root.context_menu_idx = col.item-idx;
+                                    context_menu.show_at(
+                                        self.absolute-position.x + self.mouse-x - context_menu.absolute-position.x,
+                                        self.absolute-position.y + self.mouse-y - context_menu.absolute-position.y);
+                                }
                             }
                         }
                     }
@@ -94,6 +96,20 @@ export component GridListView inherits Rectangle {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    context_menu := ContextMenu {
+        width: 0px;
+        height: 0px;
+        lazy: true;
+        get_items => {
+            (root.enable-context-menu && root.context_menu_idx >= 0) ? root.get-context-menu-items(root.context_menu_idx) : []
+        }
+        selected(action_id) => {
+            if (root.enable-context-menu && root.context_menu_idx >= 0) {
+                root.context-menu-action(root.context_menu_idx, action_id);
             }
         }
     }

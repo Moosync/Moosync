@@ -10,8 +10,10 @@ import { GhostSongListItem } from "ghost_items.slint";
 import { Theme, Constants } from "../constants.slint";
 import {
     AppCallbacks,
+    ContextMenuCallbacks,
     UtilCallbacks,
 } from "../callbacks.slint";
+import { ContextMenu } from "context_menu.slint";
 import { SearchBar } from "../topbar/search_bar.slint";
 import { PopupMenu } from "popup_menu.slint";
 import { IconButton } from "icon_button.slint";
@@ -25,6 +27,7 @@ export component SongListView inherits Rectangle {
     in-out property <int> active-idx: -1;
     in-out property <[int]> selected-indices: [];
     property <int> anchor-idx: 0;
+    property <SongModel> context_menu_song;
     in property <bool> show-controls: true;
     in property <bool> is_loading: false;
     out property <bool> is_scrollable: list_view.content-height > list_view.height;
@@ -170,8 +173,9 @@ export component SongListView inherits Rectangle {
                                 border-width: (is_selected || root.active-idx == index || self.has-hover) ? Theme.borderWidth * 2 : 0px;
                                 border-color: (is_selected || root.active-idx == index) ? Theme.accent : Theme.accent.darker(0.2);
 
-                                get_selected_songs => {
-                                    return root.selected-songs.length > 0 ? root.selected-songs : [row_song];
+                                open_context_menu(gx, gy) => {
+                                    root.context_menu_song = row_song;
+                                    context_menu.show_at(gx - context_menu.absolute-position.x, gy - context_menu.absolute-position.y);
                                 }
 
                                 item_pressed(event) => {
@@ -215,6 +219,18 @@ export component SongListView inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    context_menu := ContextMenu {
+        width: 0px;
+        height: 0px;
+        lazy: true;
+        get_items => {
+            ContextMenuCallbacks.get_song_menu_items(root.selected-songs.length > 0 ? root.selected-songs : [root.context_menu_song])
+        }
+        selected(id) => {
+            ContextMenuCallbacks.song_action(root.selected-songs.length > 0 ? root.selected-songs : [root.context_menu_song], id);
         }
     }
 }

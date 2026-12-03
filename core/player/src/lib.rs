@@ -24,6 +24,7 @@ mod player_data_state_test;
 mod source_test;
 
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -40,8 +41,8 @@ pub use player_data_ext::PlayerDataExt;
 pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
 use songs_proto::moosync::types::{PlaybackUrl, Song};
-pub use source::SourceResolver;
 use source::get_valid_src;
+pub use source::{FallbackResolution, SourceResolver};
 use tokio::{
     sync::mpsc::{UnboundedSender, unbounded_channel},
     time::interval,
@@ -59,6 +60,47 @@ use crate::{
     error::PlayerError,
 };
 
+#[derive(Default)]
+struct FallbackStateInner {
+    song_id: Option<String>,
+    blacklist: HashSet<String>,
+    active_extension: Option<String>,
+}
+
+#[derive(Default)]
+struct FallbackState {
+    inner: Mutex<FallbackStateInner>,
+}
+
+impl FallbackState {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn prepare_for_song(&self, song: &Song) -> HashSet<String> {
+        let song_id = song.get_id().map(|id| id.into_owned());
+        let mut inner = self.inner.lock().unwrap();
+        if inner.song_id != song_id {
+            inner.song_id = song_id;
+            inner.blacklist.clear();
+            inner.active_extension = None;
+        }
+        if let Some(ext) = inner.active_extension.take() {
+            inner.blacklist.insert(ext);
+        }
+        inner.blacklist.clone()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn record_success(&self, blacklist: HashSet<String>, active_extension: Option<String>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.blacklist = blacklist;
+        inner.active_extension = active_extension;
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn record_failure(&self, blacklist: HashSet<String>) {
+        self.inner.lock().unwrap().blacklist = blacklist;
+    }
+}
+
 pub struct PlayerHandler {
     pub player_data: PlayerDataState,
     pub(crate) player: MuxPlayer,
@@ -72,14 +114,32 @@ pub struct PlayerHandler {
     /// `play()`.
     resolve_next_tx: UnboundedSender<()>,
     resolve_next_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>,
+    fallback_state: FallbackState,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn is_stale_ended_track(ended_track_id: &str, player_data: &PlayerDataState) -> bool {
+    if ended_track_id.is_empty() {
+        return false;
+    }
+    let matches_current = player_data
+        .current_song()
+        .is_some_and(|song| song.get_id().as_deref() == Some(ended_track_id));
+    if !matches_current {
+        tracing::debug!(
+            "Ignoring Ended event for non-current track: {}",
+            ended_track_id
+        );
+        return true;
+    }
+    false
 }
 
 #[plugin_macro::generate]
 impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(ended_tx: UnboundedSender<()>, data_dir: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf) -> Self {
         Self::new_with_contexts(
-            ended_tx,
             vec![
                 Arc::new(RodioPlayerContext::new()),
                 #[cfg(any(test, feature = "test"))]
@@ -91,7 +151,6 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new_with_contexts(
-        ended_tx: UnboundedSender<()>,
         contexts: Vec<Arc<dyn AudioPlayerContext>>,
         persist_context: Box<dyn PersistContext>,
     ) -> Self {
@@ -103,9 +162,11 @@ impl PlayerHandler {
         });
         let player = MuxPlayer::new_with_contexts(SubscriberList::new(), contexts);
         let on_player_event_clone = player_data.on_player_event.clone();
+        let player_data_for_events = player_data.clone();
         player.on_player_event.listen(move |event| {
-            if let Some(Event::Ended(_)) = event.event {
-                let _ = ended_tx.send(());
+            if let Some(Event::Ended(ref ended_track_id)) = event.event
+                && is_stale_ended_track(ended_track_id, &player_data_for_events)
+            {
                 return;
             }
             on_player_event_clone.emit(event);
@@ -123,14 +184,14 @@ impl PlayerHandler {
             transition_rx: Mutex::new(Some(transition_rx)),
             resolve_next_tx,
             resolve_next_rx: Mutex::new(Some(resolve_next_rx)),
+            fallback_state: FallbackState::default(),
         }
     }
 
     #[cfg(any(test, feature = "test"))]
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new_dummy(ended_tx: UnboundedSender<()>) -> Self {
+    pub fn new_dummy() -> Self {
         Self::new_with_contexts(
-            ended_tx,
             vec![Arc::new(DummyAudioPlayerContext::new())],
             Box::new(DummyPersistContext {}),
         )
@@ -146,6 +207,9 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_player_ids(&self) -> Vec<String> { self.player.get_player_ids() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_active_player_id(&self) -> Option<String> { self.player.get_active_player_id() }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_player_state(&self) -> i32 { self.player.get_player_state() as i32 }
@@ -210,6 +274,7 @@ impl PlayerHandler {
         }
 
         debug!("Playing songs now: {:?}", songs);
+        self.player.invalidate_pending_ended();
         if self.player_data.current_song().is_none() {
             self.player_data.clear_and_set(songs);
             self.trigger_song_changed().await;
@@ -342,6 +407,7 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn transition_to_current_song(&self, try_crossfade: bool) {
+        self.player.invalidate_pending_ended();
         if try_crossfade && let Some(song) = self.player_data.current_song() {
             // Update now-playing UI and state immediately on user click/skip,
             // before awaiting URL resolution or crossfade decoding.
@@ -512,7 +578,8 @@ impl PlayerHandler {
     /// instead so `set_src()` is not called on an already-playing successor.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn on_song_ended(&self) {
-        self.player_data.emit_player_event(Event::Ended(true));
+        self.player_data
+            .emit_player_event(Event::Ended(String::new()));
 
         match self.player_data.get_repeat_mode() {
             RepeatMode::RepeatOnce => {
@@ -543,7 +610,8 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn on_prequeued_transition(&self) {
         *self.prequeued_song_id.lock().unwrap() = None;
-        self.player_data.emit_player_event(Event::Ended(true));
+        self.player_data
+            .emit_player_event(Event::Ended(String::new()));
 
         match self.player_data.get_repeat_mode() {
             RepeatMode::RepeatOnce => {
@@ -644,14 +712,12 @@ impl PlayerHandler {
 impl Plugin for PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn init(context: &PluginContext) -> Arc<Self> {
-        let (ended_tx, ended_rx) = unbounded_channel();
         #[cfg(target_os = "android")]
         let rodio_ctx = RodioPlayerContext::new_with_android(context.android_context.clone());
         #[cfg(not(target_os = "android"))]
         let rodio_ctx = RodioPlayerContext::new();
 
         let ph = Arc::new(PlayerHandler::new_with_contexts(
-            ended_tx,
             vec![
                 Arc::new(rodio_ctx),
                 #[cfg(any(test, feature = "test"))]
@@ -660,10 +726,34 @@ impl Plugin for PlayerHandler {
             Box::new(FilePersist::new(context.data_dir.clone())),
         ));
 
+        // Subscribe to backend events directly (not player_data), because
+        // on_song_ended() emits Ended("") onto player_data and would re-trigger
+        // itself.
+        let ph_events = ph.clone();
+        ph.player.on_player_event.listen(move |event| {
+            let ph_task = ph_events.clone();
+            tokio::spawn(
+                async move {
+                    match event.event {
+                        Some(Event::Ended(track_id))
+                            if !is_stale_ended_track(&track_id, &ph_task.player_data) =>
+                        {
+                            ph_task.on_song_ended().await;
+                        }
+                        Some(Event::Error(err)) => {
+                            ph_task.on_player_error(err).await;
+                        }
+                        _ => {}
+                    }
+                }
+                .in_current_span(),
+            );
+        });
+
         let ph_worker = ph.clone();
         tokio::spawn(
             async move {
-                ph_worker.run_worker_loop(ended_rx).await;
+                ph_worker.run_worker_loop().await;
             }
             .in_current_span(),
         );
@@ -674,7 +764,7 @@ impl Plugin for PlayerHandler {
 
 impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn run_worker_loop(&self, mut ended_rx: tokio::sync::mpsc::UnboundedReceiver<()>) {
+    async fn run_worker_loop(&self) {
         let mut transition_rx = self
             .transition_rx
             .lock()
@@ -691,12 +781,6 @@ impl PlayerHandler {
         let mut prefetch_ticker = interval(Duration::from_secs(2));
         loop {
             tokio::select! {
-                ended = ended_rx.recv() => {
-                    if ended.is_none() {
-                        break;
-                    }
-                    self.on_song_ended().await;
-                }
                 transition = transition_rx.recv() => {
                     if transition.is_none() {
                         break;
@@ -718,6 +802,54 @@ impl PlayerHandler {
                         self.prefetch_song(&song).await;
                     }
                 }
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn try_fallback_and_play(
+        &self,
+        song: &Song,
+        resume_pos: Duration,
+        blacklist: &mut HashSet<String>,
+    ) -> Result<Option<String>, PlayerError> {
+        loop {
+            let loaded = self.player.load_song_fallback(song, blacklist).await?;
+            if resume_pos > Duration::ZERO
+                && let Err(seek_err) = self.player.seek(resume_pos).await
+            {
+                tracing::warn!("Fallback seek to {:?} failed: {:?}", resume_pos, seek_err);
+            }
+            match self.player.play().await {
+                Ok(()) => return Ok(loaded.extension),
+                Err(play_err) => {
+                    tracing::error!("Fallback play failed: {:?}", play_err);
+                    let Some(failed_ext) = loaded.extension else {
+                        return Err(play_err);
+                    };
+                    blacklist.insert(failed_ext);
+                }
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn on_player_error(&self, err: String) {
+        tracing::warn!("Active player reported error, attempting fallback: {}", err);
+        let Some(song) = self.player_data.current_song() else {
+            return;
+        };
+        let mut blacklist = self.fallback_state.prepare_for_song(&song);
+        let resume_pos = self.player.get_current_pos().unwrap_or(Duration::ZERO);
+        match self
+            .try_fallback_and_play(&song, resume_pos, &mut blacklist)
+            .await
+        {
+            Ok(active_ext) => self.fallback_state.record_success(blacklist, active_ext),
+            Err(fallback_err) => {
+                tracing::error!("All fallback audio resolutions failed: {:?}", fallback_err);
+                self.fallback_state.record_failure(blacklist);
+                self.next().await;
             }
         }
     }

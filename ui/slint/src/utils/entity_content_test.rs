@@ -6,7 +6,7 @@ use state_manager::StateManager;
 use tracing_test::traced_test;
 
 use crate::{
-    AlbumContentPageProps, ExtensionProviderItem, MainWindow, SongModel,
+    AlbumContentPageProps, ExtensionProviderItem, MainWindow, SongDetailAction, SongModel,
     error::UiError,
     main_content::album_content::AlbumSongProvider,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
@@ -413,4 +413,49 @@ async fn test_entity_song_provider_update_extensions_enabled(main_window: MainWi
         .get_extension_providers();
     assert_eq!(providers.row_count(), 1);
     assert!(providers.row_data(0).unwrap().enabled);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_entity_content_coordinator_play_or_queue_all(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let state_manager = sm;
+    let s1 = Song {
+        song: Some(InnerSong {
+            id: Some("entity_q1".into()),
+            title: Some("Entity Queue 1".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let s2 = Song {
+        song: Some(InnerSong {
+            id: Some("entity_q2".into()),
+            title: Some("Entity Queue 2".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    main_window.global::<AlbumContentPageProps>().set_songs(ModelRc::new(VecModel::from(vec![
+        SongModel::from(s1.clone()),
+        SongModel::from(s2.clone()),
+    ])));
+    let coordinator =
+        EntityContentCoordinator::<MockEntitySongProvider>::new(&main_window, &state_manager);
+
+    let rejected_empty = coordinator.play_or_queue_all(SongDetailAction::AddToQueue, vec![]);
+    let rejected_partial =
+        coordinator.play_or_queue_all(SongDetailAction::AddToQueue, vec![s1.clone()]);
+    let queued_all = coordinator.play_or_queue_all(SongDetailAction::AddToQueue, vec![s1, s2]);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    assert!(!rejected_empty);
+    assert!(!rejected_partial);
+    assert!(queued_all);
+    assert_eq!(state_manager.get_player_handler().player_data.get_queue().len(), 2);
 }

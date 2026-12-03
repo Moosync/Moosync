@@ -149,11 +149,11 @@ export component ButtonGroupMobile inherits VerticalLayout {
 
                         HorizontalLayout {
                             spacing: Theme.spacingMd;
+                            alignment: end;
 
                             PillButton {
                                 text: @tr("Cancel");
-                                height: Theme.size4Xl;
-                                horizontal-stretch: 1;
+                                is_neutral: true;
                                 clicked => {
                                     modal_popup.close();
                                 }
@@ -161,8 +161,7 @@ export component ButtonGroupMobile inherits VerticalLayout {
 
                             PillButton {
                                 text: @tr("Confirm");
-                                height: Theme.size4Xl;
-                                horizontal-stretch: 1;
+                                is_destructive: true;
                                 clicked => {
                                     root.clicked(root.pending_action_id);
                                     modal_popup.close();

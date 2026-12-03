@@ -754,7 +754,7 @@ fn test_dispatch_process_and_playback_ended_lifecycle() {
 
     let cmd_ended = main_command::Command::NotifyPlayerEvent(NotifyPlayerEventRequest {
         event: Some(ProtoPlayerEvent {
-            event: Some(PlayerEvent::Ended(true)),
+            event: Some(PlayerEvent::Ended(String::new())),
         }),
     });
     let res_ended = cmd_ended.dispatch(&ctx);

@@ -36,7 +36,6 @@ export component CachePageMobile inherits SettingsPageLayoutMobile {
                 alignment: start;
 
                 PillButton {
-                    width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingLg);
                     text: @tr("Refresh");
                     is_neutral: true;
                     clicked => {
@@ -45,7 +44,6 @@ export component CachePageMobile inherits SettingsPageLayoutMobile {
                 }
 
                 if CacheState.orphan_caches.length > 0: PillButton {
-                    width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingLg);
                     text: @tr("Clear Orphans");
                     filled: false;
                     is_destructive: true;
@@ -55,7 +53,6 @@ export component CachePageMobile inherits SettingsPageLayoutMobile {
                 }
 
                 PillButton {
-                    width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingLg);
                     text: @tr("Clear All");
                     filled: false;
                     is_destructive: true;

@@ -2211,6 +2211,64 @@ async fn do_mobile_playlist_long_press_context_menu(
     );
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_extension_details_modal_floating_and_pill_buttons(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let item = slint_app::ExtensionItem {
+        package_name: "app.test.floating".into(),
+        name: "Floating Extension".into(),
+        version: "1.0.0".into(),
+        author: "Moosync".into(),
+        description: "Floating modal layout check".into(),
+        ..Default::default()
+    };
+    main_window.global::<ExtensionDetailsState>().set_item(item);
+    main_window
+        .global::<ExtensionDetailsState>()
+        .set_show_install_prompt(true);
+    main_window
+        .global::<ExtensionDetailsState>()
+        .set_show_modal(true);
+
+    let opened = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Reject Extension Installation")
+            .count()
+            > 0
+            && ElementHandle::find_by_accessible_label(
+                &main_window,
+                "Approve Extension Installation",
+            )
+            .count()
+                > 0
+    })
+    .await;
+    assert!(opened);
+
+    let win_size = main_window.window().size();
+    let scale = main_window.window().scale_factor();
+    let win_logical_w = win_size.width as f32 / scale;
+    let win_logical_h = win_size.height as f32 / scale;
+
+    let reject_btn =
+        ElementHandle::find_by_accessible_label(&main_window, "Reject Extension Installation")
+            .next()
+            .unwrap();
+    let approve_btn =
+        ElementHandle::find_by_accessible_label(&main_window, "Approve Extension Installation")
+            .next()
+            .unwrap();
+    let reject_size = reject_btn.size();
+    let approve_size = approve_btn.size();
+    let approve_pos = approve_btn.absolute_position();
+
+    assert!(approve_size.width > reject_size.width);
+    assert!(approve_size.width < win_logical_w * 0.7);
+    assert!(approve_pos.y > 0.0 && approve_pos.y + approve_size.height < win_logical_h);
+    assert!(approve_pos.x + approve_size.width < win_logical_w);
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -2248,4 +2306,5 @@ integration_test!(
     test_mobile_sort_indicator => do_mobile_sort_indicator,
     test_mobile_oauth_modal_submitting_shows_spinner => do_mobile_oauth_modal_submitting_shows_spinner,
     test_mobile_playlist_long_press_context_menu => do_mobile_playlist_long_press_context_menu,
+    test_mobile_extension_details_modal_floating_and_pill_buttons => do_mobile_extension_details_modal_floating_and_pill_buttons,
 );

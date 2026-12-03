@@ -1,10 +1,12 @@
 use std::{cell::RefCell, rc::Rc};
 
 use slint::ComponentHandle;
+use songs_proto::moosync::types::Song;
 use state_manager::StateManager;
 
 use crate::{
-    AppCallbacks, AppProps, MainWindow, Pages, SettingsPages, TopBarProps, main_content, settings,
+    AppCallbacks, AppProps, MainWindow, Pages, SettingsPages, SongDetailAction, TopBarProps,
+    main_content, settings,
 };
 
 pub(crate) trait PageHandler {
@@ -14,6 +16,8 @@ pub(crate) trait PageHandler {
     fn on_show(&self) {}
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) {}
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn on_song_detail_action(&self, _action: SongDetailAction, _songs: &[Song]) -> bool { false }
 }
 
 #[cfg(target_os = "android")]
@@ -568,6 +572,19 @@ impl PageLifecycleManager {
     #[allow(dead_code)]
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn queue_page(&self) -> &dyn PageHandler { self.queue_page.as_ref() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn handle_song_detail_action(
+        &self,
+        active_page: Pages,
+        action: SongDetailAction,
+        songs: &[Song],
+    ) -> bool {
+        let Some((_, handler)) = self.main_pages.iter().find(|(p, _)| *p == active_page) else {
+            return false;
+        };
+        handler.on_song_detail_action(action, songs)
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn update_all_visibility(&mut self, nav: &NavigationManager) {

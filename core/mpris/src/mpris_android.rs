@@ -79,18 +79,23 @@ impl MprisContext for AndroidMprisContext {
     #[tracing::instrument(level = "debug", skip_all)]
     fn attach(&mut self, sender: Sender<MediaControlEvent>) -> Result<(), MprisError> {
         register_mpris_sender(sender);
-        self.start_service()
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_metadata(&mut self, song: &Song) -> Result<(), MprisError> {
-        update_metadata(&self.context, song)
+        update_metadata(&self.context, song)?;
+        self.start_service()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_playback_state(&mut self, state: PlayerState, duration: u64) -> Result<(), MprisError> {
+        if state == PlayerState::Stopped {
+            return clear_notification(&self.context);
+        }
         let is_playing = state == PlayerState::Playing;
-        update_player_state(&self.context, is_playing, duration)
+        update_player_state(&self.context, is_playing, duration)?;
+        self.start_service()
     }
 }
 
@@ -161,6 +166,19 @@ fn update_player_state(
             (is_playing, duration as i64),
         )
         .map_err(|e| MprisError::SetPlaybackFailed(format!("updatePlayerState JNI: {e:?}")))?;
+
+    Ok(())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn clear_notification(context: &AndroidJNIContext) -> Result<(), MprisError> {
+    context
+        .call_static::<_, ()>(
+            "app.moosync.android.services.MoosyncService",
+            "clearNotification",
+            (),
+        )
+        .map_err(|e| MprisError::SetPlaybackFailed(format!("clearNotification JNI: {e:?}")))?;
 
     Ok(())
 }

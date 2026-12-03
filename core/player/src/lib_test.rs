@@ -1,12 +1,15 @@
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
 use assertables::{assert_is_empty, assert_len_eq_x, assert_none, assert_some_eq_x};
 use async_trait::async_trait;
-use extensions_proto::moosync::types::PlayerState;
+use extensions_proto::moosync::types::{PlayerEvent, PlayerState, player_event::Event};
 use player_proto::moosync::types::PlayerData;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
@@ -57,9 +60,7 @@ fn create_unplayable_mock_song(id: &str, title: &str) -> Song {
 #[fixture]
 #[tracing::instrument(level = "debug", skip_all)]
 fn player_handler() -> PlayerHandler {
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(DummyPersistContext {}),
     )
@@ -774,9 +775,7 @@ async fn test_restore_player_data_sets_current_song() {
         repeat_mode: RepeatMode::RepeatInfinite.into(),
         ..Default::default()
     };
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let player_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(MockPersistContext { data: player_data }),
     );
@@ -809,9 +808,7 @@ async fn test_restore_player_data_play_loads_and_plays() {
         repeat_mode: RepeatMode::RepeatNone.into(),
         ..Default::default()
     };
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let player_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(MockPersistContext { data: player_data }),
     );
@@ -836,9 +833,7 @@ async fn test_restore_player_data_out_of_bounds_idx_resets_to_zero() {
         repeat_mode: RepeatMode::RepeatNone.into(),
         ..Default::default()
     };
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let player_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(MockPersistContext { data: player_data }),
     );
@@ -860,9 +855,7 @@ async fn test_restore_player_data_out_of_bounds_idx_resets_to_zero() {
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_repeat_persists_player_data() {
     let persisted = Arc::new(Mutex::new(None));
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let player_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(TrackingPersistContext {
             persisted: persisted.clone(),
@@ -900,8 +893,7 @@ impl PersistContext for FailingPersistContext {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_player_handler_new_dummy_and_methods() {
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
-    let handler = PlayerHandler::new_dummy(ended_tx);
+    let handler = PlayerHandler::new_dummy();
 
     let vol = handler.get_volume();
     assert_eq!(vol, 100);
@@ -968,9 +960,7 @@ async fn test_player_handler_new_dummy_and_methods() {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_player_handler_failing_persist() {
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(FailingPersistContext),
     );
@@ -1038,9 +1028,7 @@ impl AudioPlayerContext for FailingSeekAndVolumePlayer {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_player_handler_seek_volume_errors() {
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(FailingSeekAndVolumePlayer)],
         Box::new(DummyPersistContext {}),
     );
@@ -1246,9 +1234,7 @@ async fn test_load_initial_song_remains_paused_when_not_resuming(
         repeat_mode: RepeatMode::RepeatNone.into(),
         ..Default::default()
     };
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let player_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(MockPersistContext { data: player_data }),
     );
@@ -1384,8 +1370,7 @@ async fn test_autoplay_play_index_remove_disable_and_clear_preserves(
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_on_prequeued_transition_advances_without_resetting_src() {
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
-    let player_handler = PlayerHandler::new_dummy(ended_tx);
+    let player_handler = PlayerHandler::new_dummy();
     let song1 = create_mock_song("1", "Song 1");
     let song2 = create_mock_song("2", "Song 2");
     player_handler.player_data.clear_and_set(vec![song1, song2]);
@@ -1452,8 +1437,7 @@ async fn test_playback_details_updates_missing_song_duration() {
         }
     }
 
-    let (ended_tx, _ended_rx) = tokio::sync::mpsc::unbounded_channel();
-    let player_handler = PlayerHandler::new_dummy(ended_tx);
+    let player_handler = PlayerHandler::new_dummy();
     player_handler.set_resolver(Arc::new(DurationResolver));
 
     let mut song = create_mock_song("yt_dur_1", "YouTube Track");
@@ -1487,9 +1471,7 @@ async fn test_autoplay_queue_persisted_and_restored_across_restart() {
     let rec3 = create_mock_song("rec3", "Recommended 3");
 
     {
-        let (ended_tx, _ended_rx) = unbounded_channel();
         let player_handler = PlayerHandler::new_with_contexts(
-            ended_tx,
             vec![Arc::new(DummyAudioPlayerContext::new())],
             Box::new(FilePersist::new(data_dir.clone())),
         );
@@ -1505,9 +1487,7 @@ async fn test_autoplay_queue_persisted_and_restored_across_restart() {
         assert!(player_handler.autoplay.move_item(0, 2));
     }
 
-    let (ended_tx, _ended_rx) = unbounded_channel();
     let restored_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(FilePersist::new(data_dir)),
     );
@@ -1625,12 +1605,8 @@ async fn test_next_triggers_prequeued_crossfade() {
         cancelled: std::sync::atomic::AtomicBool::new(false),
         state: std::sync::RwLock::new(extensions_proto::moosync::types::PlayerState::Stopped),
     });
-    let (ended_tx, _ended_rx) = unbounded_channel();
-    let player_handler = PlayerHandler::new_with_contexts(
-        ended_tx,
-        vec![player.clone()],
-        Box::new(DummyPersistContext {}),
-    );
+    let player_handler =
+        PlayerHandler::new_with_contexts(vec![player.clone()], Box::new(DummyPersistContext {}));
     player_handler.set_config(types::player::PlaybackAudioConfig {
         gapless_enabled: false,
         crossfade_duration: Duration::from_secs(2),
@@ -1646,4 +1622,392 @@ async fn test_next_triggers_prequeued_crossfade() {
 
     assert!(player.triggered.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!player.cancelled.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_ended_event_validates_track_id() {
+    let player_handler = PlayerHandler::new_dummy();
+    let (ended_tx, mut ended_rx) = unbounded_channel();
+    player_handler
+        .player_data
+        .on_player_event
+        .listen(move |event| {
+            if matches!(
+                event.event,
+                Some(extensions_proto::moosync::types::player_event::Event::Ended(_))
+            ) {
+                let _ = ended_tx.send(());
+            }
+        });
+    let song = create_mock_song("spotify:track:current", "Current Song");
+    player_handler.play_now(vec![song]).await;
+
+    player_handler
+        .player
+        .on_player_event
+        .emit(extensions_proto::moosync::types::PlayerEvent {
+            event: Some(
+                extensions_proto::moosync::types::player_event::Event::Ended(
+                    "spotify:track:stale".to_string(),
+                ),
+            ),
+        });
+    assert!(ended_rx.try_recv().is_err());
+
+    player_handler
+        .player
+        .on_player_event
+        .emit(extensions_proto::moosync::types::PlayerEvent {
+            event: Some(
+                extensions_proto::moosync::types::player_event::Event::Ended(
+                    "spotify:track:current".to_string(),
+                ),
+            ),
+        });
+    assert!(ended_rx.try_recv().is_ok());
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_on_player_error_falls_back_and_seeks() {
+    struct FallbackPlayer {
+        id: &'static str,
+        pos: Arc<std::sync::Mutex<Duration>>,
+        played: Arc<std::sync::atomic::AtomicBool>,
+        loaded_src: Arc<std::sync::Mutex<Option<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl AudioPlayerContext for FallbackPlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { self.id }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, src: &crate::source::ValidSrc<'_>) -> bool {
+            matches!(src, crate::source::ValidSrc::Url { url, .. } if url.starts_with("https://"))
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), PlayerError> {
+            if let crate::source::ValidSrc::Url { url, .. } = src {
+                *self.loaded_src.lock().unwrap() = Some(url.to_string());
+            }
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), PlayerError> {
+            self.played.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, pos: Duration) -> Result<(), PlayerError> {
+            *self.pos.lock().unwrap() = pos;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(*self.pos.lock().unwrap()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Playing) }
+    }
+
+    struct FallbackResolver;
+
+    #[async_trait]
+    impl SourceResolver for FallbackResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Err("primary failed".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Ok(
+                extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                    url: "https://fallback.example/audio.mp3".to_string(),
+                    ..Default::default()
+                },
+            )
+        }
+    }
+
+    let pos = Arc::new(std::sync::Mutex::new(Duration::from_secs(42)));
+    let played = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let loaded_src = Arc::new(std::sync::Mutex::new(None));
+    let fallback_player = Arc::new(FallbackPlayer {
+        id: "rodio",
+        pos: Arc::clone(&pos),
+        played: Arc::clone(&played),
+        loaded_src: Arc::clone(&loaded_src),
+    });
+    let handler = PlayerHandler::new_with_contexts(
+        vec![fallback_player],
+        Box::new(MockPersistContext {
+            data: PlayerData::default(),
+        }),
+    );
+    handler.set_resolver(Arc::new(FallbackResolver));
+    let mut song = create_mock_song("spotify:track:err", "Err Song");
+    song.song.as_mut().unwrap().extension = Some("spotify".to_string());
+    handler.play_now(vec![song]).await;
+
+    handler.on_player_error("soloist exited".to_string()).await;
+
+    assert_eq!(
+        loaded_src.lock().unwrap().as_deref(),
+        Some("https://fallback.example/audio.mp3")
+    );
+    assert_eq!(*pos.lock().unwrap(), Duration::from_secs(42));
+    assert!(played.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_on_player_error_blacklists_failed_and_skips_when_exhausted() {
+    struct MultiFallbackPlayer {
+        loaded_urls: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl AudioPlayerContext for MultiFallbackPlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "rodio" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, src: &crate::source::ValidSrc<'_>) -> bool {
+            matches!(src, crate::source::ValidSrc::Url { url, .. } if url.starts_with("https://"))
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), PlayerError> {
+            if let crate::source::ValidSrc::Url { url, .. } = src {
+                self.loaded_urls.lock().unwrap().push(url.to_string());
+                if url.contains("bad") {
+                    return Err(PlayerError::IoError(std::io::Error::other("bad stream")));
+                }
+            }
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Playing) }
+    }
+
+    struct MultiFallbackResolver;
+
+    #[async_trait]
+    impl SourceResolver for MultiFallbackResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            if song.get_id().as_deref() == Some("spotify:track:next2") {
+                return Ok(
+                    extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                        url: "https://next2.example/audio.mp3".to_string(),
+                        ..Default::default()
+                    },
+                );
+            }
+            Err("primary failed".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Err("unused".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback_excluding(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+            excluded_extensions: &[String],
+        ) -> Result<crate::FallbackResolution, Box<dyn std::error::Error + Send + Sync>> {
+            if !excluded_extensions.iter().any(|e| e == "ext_bad") {
+                return Ok(crate::FallbackResolution {
+                    extension: Some("ext_bad".to_string()),
+                    response: extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                        url: "https://bad.example/audio.mp3".to_string(),
+                        ..Default::default()
+                    },
+                });
+            }
+            if !excluded_extensions.iter().any(|e| e == "ext_good") {
+                return Ok(crate::FallbackResolution {
+                    extension: Some("ext_good".to_string()),
+                    response: extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                        url: "https://good.example/audio.mp3".to_string(),
+                        ..Default::default()
+                    },
+                });
+            }
+            Err("no fallbacks left".into())
+        }
+    }
+
+    let loaded_urls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let player = Arc::new(MultiFallbackPlayer {
+        loaded_urls: Arc::clone(&loaded_urls),
+    });
+    let handler = PlayerHandler::new_with_contexts(
+        vec![player],
+        Box::new(MockPersistContext {
+            data: PlayerData::default(),
+        }),
+    );
+    handler.set_resolver(Arc::new(MultiFallbackResolver));
+    let mut song1 = create_mock_song("spotify:track:err1", "Err Song");
+    song1.song.as_mut().unwrap().extension = Some("spotify".to_string());
+    let song2 = create_mock_song("spotify:track:next2", "Next Song");
+    handler.play_now(vec![song1, song2]).await;
+
+    handler.on_player_error("spotify failed".to_string()).await;
+    assert_eq!(
+        *loaded_urls.lock().unwrap(),
+        vec![
+            "https://example.com/spotify:track:err1".to_string(),
+            "https://bad.example/audio.mp3".to_string(),
+            "https://good.example/audio.mp3".to_string(),
+        ]
+    );
+    assert_eq!(handler.player_data.get_current_idx(), 0);
+
+    handler.on_player_error("ext_good failed".to_string()).await;
+    assert_eq!(handler.player_data.get_current_idx(), 1);
+    assert_eq!(
+        loaded_urls.lock().unwrap().last().map(String::as_str),
+        Some("https://example.com/spotify:track:next2")
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_ended_event_does_not_loop_infinitely() {
+    let tmp = TempDir::new("test_ended_no_loop").unwrap();
+    let ctx = PluginContext {
+        data_dir: tmp.path().to_path_buf(),
+        cache_dir: tmp.path().join("cache"),
+        tmp_dir: tmp.path().join("tmp"),
+    };
+    let ph = <PlayerHandler as Plugin>::init(&ctx);
+    let ended_count = Arc::new(AtomicUsize::new(0));
+    let ended_count_clone = Arc::clone(&ended_count);
+    ph.player_data.on_player_event.listen(move |event| {
+        if matches!(event.event, Some(Event::Ended(_))) {
+            ended_count_clone.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let song1 = create_mock_song("song1", "Song 1");
+    let song2 = create_mock_song("song2", "Song 2");
+    ph.play_now(vec![song1, song2]).await;
+
+    ph.player.on_player_event.emit(PlayerEvent {
+        event: Some(Event::Ended("song1".to_string())),
+    });
+    sleep(Duration::from_millis(100)).await;
+
+    assert_eq!(ended_count.load(Ordering::SeqCst), 2);
+    assert_eq!(ph.player_data.get_current_idx(), 1);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_error_event_handled_from_backend_subscriber() {
+    let tmp = TempDir::new("test_error_backend_subscriber").unwrap();
+    let ctx = PluginContext {
+        data_dir: tmp.path().to_path_buf(),
+        cache_dir: tmp.path().join("cache"),
+        tmp_dir: tmp.path().join("tmp"),
+    };
+    let ph = <PlayerHandler as Plugin>::init(&ctx);
+    let song1 = create_mock_song("song1", "Song 1");
+    let song2 = create_mock_song("song2", "Song 2");
+    ph.play_now(vec![song1, song2]).await;
+
+    ph.player.on_player_event.emit(PlayerEvent {
+        event: Some(Event::Error("backend stream failed".to_string())),
+    });
+    sleep(Duration::from_millis(100)).await;
+
+    assert_eq!(ph.player_data.get_current_idx(), 1);
 }

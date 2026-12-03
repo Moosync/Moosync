@@ -351,7 +351,7 @@ impl ExtensionHandler {
             all_keys.clone()
         };
 
-        let staged = tokio::task::spawn_blocking(move || {
+        let stage_res = tokio::task::spawn_blocking(move || {
             Extension::stage_package(
                 &stage_path,
                 tmp_dir,
@@ -362,11 +362,13 @@ impl ExtensionHandler {
             )
         })
         .await
-        .map_err(|e| ExtensionError::Io(std::io::Error::other(e)))??;
+        .map_err(|e| ExtensionError::Io(std::io::Error::other(e)));
 
         if should_cleanup_ext_path && ext_path.exists() {
             let _ = tokio::fs::remove_file(&ext_path).await;
         }
+
+        let staged = stage_res??;
 
         if let Some((expected_pkg, expected_ver)) = expected_remote
             && (staged.package_manifest.package_name != expected_pkg

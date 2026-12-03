@@ -111,7 +111,7 @@ export global CacheState {
 
     public pure function orphan_description(kind: OrphanCacheKind, package_name: string) -> string {
         if (kind == OrphanCacheKind.UntrackedDiskFile) {
-            return @tr("Files on disk in image_cache or thumbnails not recorded in the cache database");
+            return @tr("Files on disk in the cache directory not recorded in the cache database");
         }
         if (kind == OrphanCacheKind.StaleDbRecord) {
             return @tr("Database entries referencing cache files that no longer exist on disk");

@@ -2,8 +2,10 @@ import { Theme } from "../constants.slint";
 import { ScrollView } from "std-widgets.slint";
 import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks } from "../callbacks.slint";
+import { SettingsState } from "settings_props.slint";
 import { PillButton } from "../common/pill_button.slint";
 import { IconButton } from "../common/icon_button.slint";
+import { Spinner } from "../common/spinner.slint";
 
 export component PathSelector {
     in property <PreferenceItem> preference;
@@ -35,6 +37,12 @@ export component PathSelector {
                     wrap: word-wrap;
                     color: Theme.textSecondary;
                 }
+            }
+
+            if (root.preference.id == "music_paths" && SettingsState.is_scanning): VerticalLayout {
+                alignment: center;
+
+                Spinner { }
             }
 
             PillButton {

@@ -15,11 +15,21 @@ use crate::{PlayerDataExt, context::PersistContext};
 pub struct PlayerDataState {
     data: Arc<RwLock<PlayerData>>,
     persist_context: Arc<Box<dyn PersistContext>>,
+    /// Fires when the active track changes (e.g., `Some(next_song)` on skip or
+    /// `None` when cleared).
     pub on_song_changed: SubscriberList<Option<Song>>,
+    /// Fires when queue items are added, removed, or reordered (e.g.,
+    /// `play_now` or `shuffle`).
     pub on_queue_updated: SubscriberList<Vec<Song>>,
+    /// Fires when repeat mode changes (e.g., `RepeatNone` -> `RepeatInfinite`).
     pub on_repeat_changed: SubscriberList<RepeatMode>,
+    /// Broadcasts final player events to UI and external consumers (e.g.,
+    /// playbar updates); do not listen here for backend triggers.
     pub on_player_event: SubscriberList<PlayerEvent>,
+    /// Fires when volume changes in `0..=100` (e.g., slider moved to `75`).
     pub on_volume_changed: SubscriberList<u8>,
+    /// Fires when playback seeks to a new timestamp (e.g.,
+    /// `Duration::from_secs(30)`).
     pub on_seeked: SubscriberList<Duration>,
 }
 

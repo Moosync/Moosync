@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowInsets
+import java.lang.ref.WeakReference
 
 class MainActivity : NativeActivity() {
     val deepLinkHandler = DeepLinkHandler()
@@ -19,16 +20,11 @@ class MainActivity : NativeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         hasRunBefore = true
         isActivityAlive = true
+        instance = WeakReference(this)
         app.moosync.android.services.MoosyncService.isTaskRemoved = false
         super.onCreate(savedInstanceState)
         Log.d("MoosyncAndroid", "MainActivity onCreate - Slint app starting via NativeActivity")
         setupWindowInsetsListener()
-        val serviceIntent = Intent(this, app.moosync.android.services.MoosyncService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
-        }
         deepLinkHandler.handleIntent(intent)
     }
 
@@ -115,6 +111,9 @@ class MainActivity : NativeActivity() {
 
     override fun onDestroy() {
         isActivityAlive = false
+        if (instance?.get() === this) {
+            instance = null
+        }
         super.onDestroy()
         Log.d("MoosyncAndroid", "MainActivity onDestroy")
     }
@@ -122,6 +121,7 @@ class MainActivity : NativeActivity() {
     companion object {
         @Volatile var isActivityAlive: Boolean = false
         @Volatile var hasRunBefore: Boolean = false
+        @Volatile var instance: WeakReference<MainActivity>? = null
 
         init {
             NativeBridge.init()

@@ -805,6 +805,7 @@ enum PlayerState {
   PLAYING = 1;
   PAUSED = 2;
   LOADING = 3;
+  ENDED = 4;
 }
 
 message LoadingEvent {}
@@ -813,7 +814,7 @@ message PlayerEvent {
   oneof event {
     bool play = 1;
     bool pause = 2;
-    bool ended = 3;
+    string ended = 3;
     LoadingEvent loading = 4;
     google.protobuf.Duration time_update = 5;
     string error = 6;

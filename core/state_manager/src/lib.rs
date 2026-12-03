@@ -1,10 +1,14 @@
 use std::sync::Arc;
 
 use database::Database;
+use file_scanner::ScannerHolder;
 use tokio::runtime::Handle;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
-use types::plugin::{PluginContext, PluginRegistry};
+use types::{
+    ScanProgress,
+    plugin::{PluginContext, PluginRegistry},
+};
 
 pub mod error;
 pub use crate::error::StateManagerError;
@@ -49,6 +53,14 @@ pub struct StateManager {
 impl StateManager {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_cache_dir(&self) -> std::path::PathBuf { self.context.cache_dir.clone() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_scanning(&self) -> bool { self.plugins.get::<ScannerHolder>().is_scanning() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn subscribe_scan_progress(&self) -> tokio::sync::mpsc::UnboundedReceiver<ScanProgress> {
+        self.plugins.get::<ScannerHolder>().add_subscriber()
+    }
 
     #[cfg(target_os = "android")]
     #[tracing::instrument(level = "debug", skip_all)]

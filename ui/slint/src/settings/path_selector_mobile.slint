@@ -4,6 +4,7 @@ import { AppCallbacks } from "../callbacks.slint";
 import { SettingsState } from "settings_props.slint";
 import { PillButton } from "../common/pill_button_mobile.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
+import { Spinner } from "../common/spinner.slint";
 
 export component PathSelectorMobile inherits VerticalLayout {
     in property <PreferenceItem> preference;
@@ -39,6 +40,13 @@ export component PathSelectorMobile inherits VerticalLayout {
 
         HorizontalLayout {
             alignment: end;
+            spacing: Theme.spacingSm;
+
+            if (root.preference.id == "music_paths" && SettingsState.is_scanning): VerticalLayout {
+                alignment: center;
+
+                Spinner { }
+            }
 
             PillButton {
                 text: @tr("Add folder");

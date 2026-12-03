@@ -808,6 +808,9 @@ impl Extension {
     delegate_command!(app_exit, AppExit, AppExitRequest, AppExitResponse);
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_player_id(&self) -> &str { &self.player_data.player_id }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn notify_player_event(
         &self,
         req: NotifyPlayerEventRequest,

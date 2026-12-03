@@ -1,15 +1,10 @@
 import { Theme } from "../constants_mobile.slint";
 import { IconButtonMobile } from "icon_button_mobile.slint";
-import { Button } from "button_mobile.slint";
-import { TextButton } from "text_button.slint";
+import { PillButton } from "pill_button_mobile.slint";
 import { ScrollView } from "std-widgets.slint";
 import {
     ExtensionItem,
     ProviderScope,
-    ExtensionBinaryPermission,
-    ExtensionHostPermission,
-    ExtensionPathPermission,
-    ExtensionScopePermission,
 } from "../types/extension_view.slint";
 import { ExtensionDetailsState } from "extension_details_modal_props.slint";
 
@@ -17,10 +12,6 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
     in property <ExtensionItem> item: ExtensionDetailsState.item;
     in property <bool> show_install_prompt: ExtensionDetailsState.show_install_prompt;
     callback close();
-
-    width: 100%;
-    height: 100%;
-    background: Theme.primary;
 
     pure function scope_to_display_string(scope: ProviderScope) -> string {
         if scope == ProviderScope.search { return @tr("Search"); }
@@ -44,228 +35,356 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
         return @tr("Provider");
     }
 
-    VerticalLayout {
-        padding-top: Theme.mobileTopBarPaddingTop;
-        padding-left: Theme.paddingMd;
-        padding-right: Theme.paddingMd;
-        padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
-        spacing: Theme.spacingLg;
+    pure function display_justification(justification: string) -> string {
+        return justification != "" ? justification : @tr("No justification provided");
+    }
 
-        // Top App Bar with back navigation
-        HorizontalLayout {
-            spacing: Theme.spacingSm;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    Rectangle {
+        background: Theme.modalBackdrop;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+
+    dialog_card := Rectangle {
+        property <length> max_card_height: parent.height - (Theme.mobileTopBarPaddingTop + Theme.spacingMd) - (Theme.paddingXl + Theme.spacingMd + Theme.mobileBottomBarPaddingBottom);
+
+        x: Theme.paddingLg;
+        y: (Theme.mobileTopBarPaddingTop + Theme.spacingMd);
+        width: parent.width - (Theme.paddingLg * 2);
+        height: Math.min(self.max_card_height, card_layout.preferred-height);
+        background: Theme.secondary;
+        border-radius: Theme.mobileBottomSheetRadius;
+        clip: true;
+
+        TouchArea { }
+
+        card_layout := VerticalLayout {
+            height: 100%;
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
             alignment: start;
 
-            IconButtonMobile {
-                accessible-label: @tr("Back");
-                icon_source: @image-url("../icons/nav_button.svg");
-                icon_size: Theme.playbackControlsIconSize;
-                width: Theme.searchBarHeight;
-                height: Theme.searchBarHeight;
-                clicked => { root.close(); }
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: start;
+
+                Rectangle {
+                    width: Theme.mobileButtonSize;
+                    height: Theme.mobileButtonSize;
+                    border-radius: Theme.borderRadiusMd;
+                    clip: true;
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.item.icon.width > 0 ? root.item.icon : @image-url("../icons/extensions.svg");
+                        image-fit: contain;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+
+                    Text {
+                        text: root.item.name;
+                        font-size: Theme.modelTitle;
+                        font-weight: 700;
+                        color: Theme.textPrimary;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: "v" + root.item.version + (root.item.author != "" ? (" • " + root.item.author) : "");
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                        overflow: elide;
+                    }
+                }
+
+                IconButtonMobile {
+                    accessible-label: @tr("Back");
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeSm;
+                    width: Theme.searchBarHeight;
+                    height: Theme.searchBarHeight;
+                    clicked => {
+                        root.close();
+                    }
+                }
             }
 
             Rectangle {
-                width: Theme.mobileButtonSize;
-                height: Theme.mobileButtonSize;
-                border-radius: Theme.borderRadiusMd;
+                vertical-stretch: 1;
+                min-height: 0px;
+                background: Theme.primary;
+                border-radius: Theme.borderRadiusXl;
                 clip: true;
 
-                Image {
-                    width: 100%;
-                    height: 100%;
-                    source: root.item.icon.width > 0 ? root.item.icon : @image-url("../icons/extensions.svg");
-                    image-fit: contain;
-                }
-            }
+                ScrollView {
+                    preferred-height: details_layout.preferred-height;
+                    horizontal-scrollbar-policy: always-off;
 
-            VerticalLayout {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                alignment: center;
+                    details_layout := VerticalLayout {
+                        width: parent.visible-width;
+                        padding: Theme.paddingMd;
+                        spacing: Theme.spacingMd;
+                        alignment: start;
 
-                Text {
-                    text: root.item.name;
-                    font-size: Theme.modelTitle;
-                    font-weight: 700;
-                    color: Theme.textPrimary;
-                    overflow: elide;
-                }
+                        if root.show_install_prompt: Rectangle {
+                            background: Theme.accent.transparentize(0.88);
+                            border-radius: Theme.borderRadiusMd;
+                            border-width: Theme.borderWidth;
+                            border-color: Theme.accent;
 
-                Text {
-                    text: "v" + root.item.version + (root.item.author != "" ? (" • " + root.item.author) : "");
-                    font-size: Theme.caption;
-                    color: Theme.textSecondary;
-                    overflow: elide;
-                }
-            }
-        }
-
-        // Details Container
-        Rectangle {
-            vertical-stretch: 1;
-            min-height: 0px;
-            background: Theme.secondary;
-            border-radius: Theme.borderRadiusXl;
-            clip: true;
-
-            ScrollView {
-                horizontal-scrollbar-policy: always-off;
-
-                VerticalLayout {
-                    width: parent.visible-width;
-                    padding: Theme.paddingMd;
-                    spacing: Theme.spacingMd;
-                    alignment: start;
-
-                    if root.item.description != "": Text {
-                        text: root.item.description;
-                        font-size: Theme.body;
-                        color: Theme.textPrimary;
-                        wrap: word-wrap;
-                        min-width: 0px;
-                    }
-
-                    if root.item.is_unsigned: Rectangle {
-                        background: Theme.danger.transparentize(0.88);
-                        border-radius: Theme.borderRadiusMd;
-                        border-width: Theme.borderWidthXl;
-                        border-color: Theme.danger;
-
-                        VerticalLayout {
-                            padding: Theme.paddingMd;
-                            spacing: Theme.spacingSm;
-
-                            Text {
-                                text: @tr("SECURITY WARNING: UNSIGNED EXTENSION");
-                                font-size: Theme.body;
-                                font-weight: 800;
-                                color: Theme.danger;
-                                wrap: word-wrap;
-                            }
-
-                            Text {
-                                text: @tr("This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source.");
-                                font-size: Theme.caption;
-                                color: Theme.textPrimary;
-                                wrap: word-wrap;
-                            }
-                        }
-                    }
-
-                    // Native Binaries Warning
-                    if root.item.binaries_permissions.length > 0: Rectangle {
-                        background: Theme.danger.transparentize(0.88);
-                        border-radius: Theme.borderRadiusMd;
-                        border-width: Theme.borderWidthXl;
-                        border-color: Theme.danger;
-
-                        VerticalLayout {
-                            padding: Theme.paddingMd;
-                            spacing: Theme.spacingSm;
-
-                            Text {
-                                text: @tr("SECURITY WARNING: NATIVE BINARIES");
-                                font-size: Theme.body;
-                                font-weight: 800;
-                                color: Theme.danger;
-                                wrap: word-wrap;
-                            }
-
-                            for bin in root.item.binaries_permissions: VerticalLayout {
-                                spacing: Theme.spacingTiny;
+                            VerticalLayout {
+                                padding: Theme.paddingSm;
 
                                 Text {
-                                    text: "• " + bin.name;
+                                    text: @tr("Extension Installation Request: Review permissions and justifications below before approving.");
                                     font-size: Theme.caption;
-                                    font-weight: 700;
                                     color: Theme.textPrimary;
                                     wrap: word-wrap;
                                 }
+                            }
+                        }
+
+                        if root.item.description != "": Text {
+                            text: root.item.description;
+                            font-size: Theme.body;
+                            color: Theme.textPrimary;
+                            wrap: word-wrap;
+                            min-width: 0px;
+                        }
+
+                        if root.item.error != "": Rectangle {
+                            background: Theme.danger.transparentize(0.88);
+                            border-radius: Theme.borderRadiusMd;
+                            border-width: Theme.borderWidth;
+                            border-color: Theme.danger;
+
+                            VerticalLayout {
+                                padding: Theme.paddingSm;
 
                                 Text {
-                                    text: bin.justification != "" ? bin.justification : @tr("No justification provided");
+                                    text: root.item.error;
                                     font-size: Theme.caption;
-                                    color: Theme.textSecondary;
+                                    color: Theme.danger;
                                     wrap: word-wrap;
                                 }
                             }
                         }
-                    }
 
-                    // Provider scopes
-                    if root.item.scopes.length > 0: VerticalLayout {
-                        spacing: Theme.spacingSm;
-
-                        Text {
-                            text: @tr("Capabilities");
-                            font-size: Theme.caption;
-                            font-weight: 700;
-                            color: Theme.textSecondary;
-                        }
-
-                        for scope_item in root.item.scopes: HorizontalLayout {
-                            spacing: Theme.spacingSm;
-                            alignment: start;
-
-                            Rectangle {
-                                width: Theme.borderRadiusMd;
-                                height: Theme.borderRadiusMd;
-                                border-radius: Theme.borderWidthXxl;
-                                background: Theme.accent;
-                                y: Theme.sizeXs;
-                            }
+                        if root.item.is_unsigned: Rectangle {
+                            background: Theme.danger.transparentize(0.88);
+                            border-radius: Theme.borderRadiusMd;
+                            border-width: Theme.borderWidthXl;
+                            border-color: Theme.danger;
 
                             VerticalLayout {
-                                horizontal-stretch: 1;
-                                min-width: 0px;
+                                padding: Theme.paddingMd;
+                                spacing: Theme.spacingSm;
 
                                 Text {
-                                    text: root.scope_to_display_string(scope_item.scope);
+                                    text: @tr("SECURITY WARNING: UNSIGNED EXTENSION");
+                                    font-size: Theme.body;
+                                    font-weight: 800;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: @tr("This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source.");
+                                    font-size: Theme.caption;
+                                    color: Theme.textPrimary;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+
+                        if root.item.binaries_permissions.length > 0: Rectangle {
+                            background: Theme.danger.transparentize(0.88);
+                            border-radius: Theme.borderRadiusMd;
+                            border-width: Theme.borderWidthXl;
+                            border-color: Theme.danger;
+
+                            VerticalLayout {
+                                padding: Theme.paddingMd;
+                                spacing: Theme.spacingSm;
+
+                                Text {
+                                    text: @tr("SECURITY WARNING: NATIVE BINARIES");
+                                    font-size: Theme.body;
+                                    font-weight: 800;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+
+                                for bin in root.item.binaries_permissions: VerticalLayout {
+                                    spacing: Theme.spacingTiny;
+
+                                    Text {
+                                        text: "• " + bin.name;
+                                        font-size: Theme.caption;
+                                        font-weight: 700;
+                                        color: Theme.textPrimary;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: root.display_justification(bin.justification);
+                                        font-size: Theme.caption;
+                                        color: Theme.textSecondary;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.item.network_permissions.length > 0: VerticalLayout {
+                            spacing: Theme.spacingSm;
+
+                            Text {
+                                text: @tr("Network Permissions");
+                                font-size: Theme.caption;
+                                font-weight: 700;
+                                color: Theme.textSecondary;
+                            }
+
+                            for host_item in root.item.network_permissions: VerticalLayout {
+                                spacing: Theme.spacingTiny;
+
+                                Text {
+                                    text: "• " + host_item.host;
                                     font-size: Theme.body;
                                     color: Theme.textPrimary;
                                     wrap: word-wrap;
                                 }
 
                                 Text {
-                                    text: scope_item.justification != "" ? scope_item.justification : @tr("No justification provided");
+                                    text: "  — " + root.display_justification(host_item.justification);
                                     font-size: Theme.caption;
                                     color: Theme.textSecondary;
                                     wrap: word-wrap;
                                 }
                             }
                         }
+
+                        if root.item.filesystem_permissions.length > 0: VerticalLayout {
+                            spacing: Theme.spacingSm;
+
+                            Text {
+                                text: @tr("Filesystem Permissions");
+                                font-size: Theme.caption;
+                                font-weight: 700;
+                                color: Theme.textSecondary;
+                            }
+
+                            for path_item in root.item.filesystem_permissions: VerticalLayout {
+                                spacing: Theme.spacingTiny;
+
+                                Text {
+                                    text: "• " + path_item.source + " -> " + path_item.target;
+                                    font-size: Theme.body;
+                                    color: Theme.textPrimary;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: "  — " + root.display_justification(path_item.justification);
+                                    font-size: Theme.caption;
+                                    color: Theme.textSecondary;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+
+                        if root.item.scopes.length > 0: VerticalLayout {
+                            spacing: Theme.spacingSm;
+
+                            Text {
+                                text: @tr("Capabilities");
+                                font-size: Theme.caption;
+                                font-weight: 700;
+                                color: Theme.textSecondary;
+                            }
+
+                            for scope_item in root.item.scopes: HorizontalLayout {
+                                spacing: Theme.spacingSm;
+                                alignment: start;
+
+                                Rectangle {
+                                    width: Theme.borderRadiusMd;
+                                    height: Theme.borderRadiusMd;
+                                    border-radius: Theme.borderWidthXxl;
+                                    background: Theme.accent;
+                                    y: Theme.sizeXs;
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+
+                                    Text {
+                                        text: root.scope_to_display_string(scope_item.scope);
+                                        font-size: Theme.body;
+                                        color: Theme.textPrimary;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: root.display_justification(scope_item.justification);
+                                        font-size: Theme.caption;
+                                        color: Theme.textSecondary;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Action Buttons
-        HorizontalLayout {
-            alignment: end;
-            spacing: Theme.spacingMd;
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacingMd;
 
-            if root.show_install_prompt: TextButton {
-                text: @tr("Reject");
-                accessible-label: @tr("Reject Extension Installation");
-                text_color: Theme.danger;
-                clicked => {
-                    ExtensionDetailsState.reject();
+                if root.show_install_prompt: PillButton {
+                    text: @tr("Reject");
+                    accessible-label: @tr("Reject Extension Installation");
+                    filled: false;
+                    is_destructive: true;
+                    clicked => {
+                        ExtensionDetailsState.reject();
+                    }
                 }
-            }
 
-            if root.show_install_prompt: Button {
-                text: @tr("Approve & Install");
-                accessible-label: @tr("Approve Extension Installation");
-                clicked => {
-                    ExtensionDetailsState.approve();
+                if root.show_install_prompt: PillButton {
+                    text: @tr("Approve & Install");
+                    accessible-label: @tr("Approve Extension Installation");
+                    clicked => {
+                        ExtensionDetailsState.approve();
+                    }
                 }
-            }
 
-            if !root.show_install_prompt: Button {
-                text: @tr("Close");
-                accessible-label: @tr("Close Extension Details");
-                clicked => { root.close(); }
+                if !root.show_install_prompt: PillButton {
+                    text: @tr("Close");
+                    accessible-label: @tr("Close Extension Details");
+                    clicked => {
+                        root.close();
+                    }
+                }
             }
         }
     }

@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use android_scanner_proto::moosync::types::{ScanRequest, ScanResult, ScannedPlaylist};
 use async_trait::async_trait;
+use cache::{CacheCategory, CacheManager};
 use jni::{Env, EnvUnowned, NativeMethod, jni_str, objects::JClass, sys::jboolean};
 use prost::Message;
 use songs_proto::moosync::types::{Playlist, Song};
@@ -122,13 +123,39 @@ fn update_progress(total: usize, current: usize, on_progress: &OnProgressUpdated
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+fn track_scanned_thumbnails(song: &Song, thumbnail_dir: &Path) {
+    let Some(inner) = song.song.as_ref() else {
+        return;
+    };
+    let cache_dir = thumbnail_dir
+        .parent()
+        .unwrap_or(thumbnail_dir)
+        .to_path_buf();
+    let cache_manager = CacheManager::new(cache_dir);
+    for cover in [
+        inner.song_cover_path_high.as_deref(),
+        inner.song_cover_path_low.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let path = Path::new(cover);
+        if !cover.starts_with("content://") && path.starts_with(thumbnail_dir) {
+            cache_manager.sync_file_record(CacheCategory::Thumbnails, "app", path);
+        }
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 async fn dispatch_scanned_songs(
     songs: Vec<Song>,
+    thumbnail_dir: &Path,
     on_song: &OnSongScanned,
     on_progress: &OnProgressUpdated,
 ) {
     let total = songs.len();
     for (idx, song) in songs.into_iter().enumerate() {
+        track_scanned_thumbnails(&song, thumbnail_dir);
         on_song(None, vec![song]).await;
         update_progress(total, idx + 1, on_progress);
     }
@@ -173,6 +200,7 @@ impl ScannerContext for AndroidScannerContext {
             thumbnail_dir: params.thumbnail_dir.to_string_lossy().to_string(),
             artist_split: params.artist_split,
         };
+        let thumbnail_dir = params.thumbnail_dir;
         let request_bytes = encode_request(&request);
         let jni_context = self.context.clone();
 
@@ -183,7 +211,7 @@ impl ScannerContext for AndroidScannerContext {
 
         let scan_result = ScanResult::decode(response_bytes.as_slice())?;
 
-        dispatch_scanned_songs(scan_result.songs, on_song, on_progress).await;
+        dispatch_scanned_songs(scan_result.songs, &thumbnail_dir, on_song, on_progress).await;
 
         let playlists = convert_scanned_playlists(scan_result.playlists);
         if !playlists.is_empty() {

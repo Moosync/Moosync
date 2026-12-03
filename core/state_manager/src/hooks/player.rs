@@ -11,8 +11,8 @@ use extensions_proto::moosync::types::{
 };
 use futures::StreamExt;
 use player::{
-    AutoplayResolver, DiskAudioCacheContext, NoopAudioCacheContext, PlayerHandler, SourceResolver,
-    error::PlayerError,
+    AutoplayResolver, DiskAudioCacheContext, FallbackResolution, NoopAudioCacheContext,
+    PlayerHandler, SourceResolver, error::PlayerError,
 };
 use preferences::keys::{
     AUTOPLAY_WEIGHT, CACHE_MAX_SIZE_AUDIO_MB, CACHE_MAX_SIZE_BLURRED_COVER_MB,
@@ -125,7 +125,7 @@ impl PlayerHook {
                 let state = match event {
                     ProtoPlayerEvent::Play(_) => PlayerState::Playing,
                     ProtoPlayerEvent::Pause(_) => PlayerState::Paused,
-                    ProtoPlayerEvent::Ended(_) => PlayerState::Stopped,
+                    ProtoPlayerEvent::Ended(_) => PlayerState::Ended,
                     ProtoPlayerEvent::Loading(_) => PlayerState::Loading,
                     ProtoPlayerEvent::TimeUpdate(_) | ProtoPlayerEvent::Error(_) => return,
                 };
@@ -596,6 +596,18 @@ impl SourceResolver for ExtensionSourceResolver {
         song: &Song,
         is_prefetch: bool,
     ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+        self.resolve_fallback_excluding(song, is_prefetch, &[])
+            .await
+            .map(|res| res.response)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve_fallback_excluding(
+        &self,
+        song: &Song,
+        is_prefetch: bool,
+        excluded_extensions: &[String],
+    ) -> Result<FallbackResolution, Box<dyn Error + Send + Sync>> {
         let extension_handler = self.state_manager.get_extension_handler();
         let ext_name = song.song.as_ref().and_then(|s| s.extension.as_deref());
 
@@ -604,8 +616,10 @@ impl SourceResolver for ExtensionSourceResolver {
             .await;
         let mut stream = extensions.with(|ext| {
             let song = song.clone();
+            let excluded = excluded_extensions.to_vec();
             async move {
-                if ext_name == Some(ext.get_package_name()) {
+                let pkg = ext.get_package_name().to_string();
+                if ext_name == Some(pkg.as_str()) || excluded.iter().any(|e| e == &pkg) {
                     return None;
                 }
                 match ext
@@ -615,13 +629,13 @@ impl SourceResolver for ExtensionSourceResolver {
                     })
                     .await
                 {
-                    Ok(resp) if !resp.url.is_empty() => Some(resp),
+                    Ok(resp) if !resp.url.is_empty() => Some((pkg, resp)),
                     Ok(_) => None,
                     Err(err) => {
                         error!(
                             error = %err,
                             "Failed to fetch playback details from fallback extension {}",
-                            ext.get_package_name()
+                            pkg
                         );
                         None
                     }
@@ -630,9 +644,12 @@ impl SourceResolver for ExtensionSourceResolver {
             .in_current_span()
         });
         while let Some(res) = stream.next().await {
-            if let Some(mut resp) = res {
-                sync_secure_decryption_key(&self.state_manager, &mut resp);
-                return Ok(resp);
+            if let Some((pkg, mut response)) = res {
+                sync_secure_decryption_key(&self.state_manager, &mut response);
+                return Ok(FallbackResolution {
+                    extension: Some(pkg),
+                    response,
+                });
             }
         }
         Err(Box::new(PlayerError::NoSrcFound(Box::new(song.clone()))))

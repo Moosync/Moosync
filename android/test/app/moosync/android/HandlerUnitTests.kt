@@ -74,6 +74,17 @@ class HandlerUnitTests {
     }
 
     @Test
+    fun testDeepLinkHandlerRoutesManageSpaceToCacheSettings() {
+        val handler = DeepLinkHandler()
+        val intent = Mockito.mock(Intent::class.java)
+        Mockito.`when`(intent.action).thenReturn(Intent.ACTION_MANAGE_PACKAGE_STORAGE)
+
+        handler.handleIntent(intent)
+
+        assertEquals("moosync://settings/cache", handler.pendingDeepLink)
+    }
+
+    @Test
     fun testDeepLinkHandlerIgnoresNonViewIntent() {
         val handler = DeepLinkHandler()
         val intent = Mockito.mock(Intent::class.java)

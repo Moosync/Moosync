@@ -1,4 +1,3 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../constants_mobile.slint";
 import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks, UtilCallbacks } from "../callbacks.slint";
@@ -112,54 +111,48 @@ export component TextArrayInputMobile inherits VerticalLayout {
         }
     }
 
-    ScrollView {
-        height: Math.min(items_layout.preferred-height, Theme.size7Xl);
-        horizontal-scrollbar-policy: always-off;
+    items_layout := VerticalLayout {
+        spacing: Theme.spacingSm;
 
-        items_layout := VerticalLayout {
-            width: parent.visible-width;
-            spacing: Theme.spacingSm;
+        for item in root.items: Rectangle {
+            height: Theme.size4Xl;
+            border-radius: Theme.borderRadiusLg;
+            border-width: Theme.borderWidth;
+            border-color: Theme.textSecondary.transparentize(Theme.percent60);
+            background: Theme.secondary.transparentize(Theme.percent50);
 
-            for item in root.items: Rectangle {
-                height: Theme.size4Xl;
-                border-radius: Theme.borderRadiusLg;
-                border-width: Theme.borderWidth;
-                border-color: Theme.textSecondary.transparentize(Theme.percent60);
-                background: Theme.secondary.transparentize(Theme.percent50);
+            HorizontalLayout {
+                padding-top: Theme.paddingSm;
+                padding-bottom: Theme.paddingSm;
+                padding-left: Theme.paddingMd;
+                padding-right: Theme.paddingSm;
+                spacing: Theme.spacingMd;
 
-                HorizontalLayout {
-                    padding-top: Theme.paddingSm;
-                    padding-bottom: Theme.paddingSm;
-                    padding-left: Theme.paddingMd;
-                    padding-right: Theme.paddingSm;
-                    spacing: Theme.spacingMd;
+                Text {
+                    text: item;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    color: Theme.textPrimary;
+                    font-size: Theme.body;
+                    overflow: elide;
+                }
 
-                    Text {
-                        text: item;
-                        horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        color: Theme.textPrimary;
-                        font-size: Theme.body;
-                        overflow: elide;
-                    }
-
-                    IconButton {
-                        icon_source: @image-url("../icons/cross.svg");
-                        icon_size: Theme.iconSizeMd;
-                        width: Theme.mobileButtonSize;
-                        height: Theme.mobileButtonSize;
-                        clicked => {
-                            if (root.preference.id != "") {
-                                AppCallbacks.preference_changed({
-                                    id: root.preference.id,
-                                    value_string: item,
-                                    value_bool: false,
-                                    value_number: 0.0,
-                                    value_list: []
-                                });
-                            }
-                            root.removed(item);
+                IconButton {
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeMd;
+                    width: Theme.mobileButtonSize;
+                    height: Theme.mobileButtonSize;
+                    clicked => {
+                        if (root.preference.id != "") {
+                            AppCallbacks.preference_changed({
+                                id: root.preference.id,
+                                value_string: item,
+                                value_bool: false,
+                                value_number: 0.0,
+                                value_list: []
+                            });
                         }
+                        root.removed(item);
                     }
                 }
             }

@@ -70,15 +70,18 @@ impl<S: Source> Iterator for OnEnded<S> {
 
 impl<S: Source> Source for OnEnded<S> {
     #[inline]
-    #[tracing::instrument(level = "debug", skip_all)]
+    // moosync::no_instrument(reason = "trivial getter called frequently on
+    // audio rendering thread")
     fn current_span_len(&self) -> Option<usize> { self.source.current_span_len() }
 
     #[inline]
-    #[tracing::instrument(level = "debug", skip_all)]
+    // moosync::no_instrument(reason = "trivial getter called frequently on
+    // audio rendering thread")
     fn channels(&self) -> ChannelCount { self.source.channels() }
 
     #[inline]
-    #[tracing::instrument(level = "debug", skip_all)]
+    // moosync::no_instrument(reason = "trivial getter called frequently on
+    // audio rendering thread")
     fn sample_rate(&self) -> SampleRate { self.source.sample_rate() }
 
     #[inline]
@@ -306,7 +309,7 @@ impl RodioPlayerContext {
                 on_transition.emit(());
                 return;
             }
-            let _ = events_tx.send(PlayerEvent::Ended(true));
+            let _ = events_tx.send(PlayerEvent::Ended(String::new()));
         })
     }
 

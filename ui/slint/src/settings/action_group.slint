@@ -70,7 +70,6 @@ export component ActionGroup inherits Rectangle {
                 alignment: center;
 
                 PillButton {
-                    width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXl);
                     text: option.label;
                     filled: !root.is_destructive;
                     is_destructive: root.is_destructive;

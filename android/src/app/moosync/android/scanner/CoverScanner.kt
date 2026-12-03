@@ -26,6 +26,11 @@ object CoverScanner {
         thumbnailDir: String,
         embeddedBytes: ByteArray? = null
     ): CoverPaths? {
+        if (embeddedBytes == null && hasMediaStoreAlbumArt(context, albumId)) {
+            val uri = mediaStoreArtUri(albumId!!)
+            return CoverPaths(uri, uri)
+        }
+
         val bytes = embeddedBytes
             ?: extractEmbeddedPicture(songPath)
             ?: loadMediaStoreAlbumArt(context, albumId)
@@ -160,6 +165,20 @@ object CoverScanner {
             }
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    private fun mediaStoreArtUri(albumId: Long): String {
+        return ContentUris.withAppendedId(Uri.parse(ALBUM_ART_URI_STR), albumId).toString()
+    }
+
+    private fun hasMediaStoreAlbumArt(context: Context?, albumId: Long?): Boolean {
+        if (context == null || albumId == null || albumId <= 0L) return false
+        return try {
+            val uri = ContentUris.withAppendedId(Uri.parse(ALBUM_ART_URI_STR), albumId)
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        } catch (_: Throwable) {
+            false
         }
     }
 

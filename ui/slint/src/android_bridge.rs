@@ -7,7 +7,7 @@ use jni::{
 };
 use slint::{ComponentHandle, Weak};
 
-use crate::{MainWindow, Theme};
+use crate::{MainWindow, SettingsPages, SettingsState, Theme};
 
 static PENDING_WINDOW_INSETS: Mutex<Option<(f32, f32)>> = Mutex::new(None);
 
@@ -104,6 +104,14 @@ pub extern "system" fn native_on_back_pressed(_env: EnvUnowned, _class: JClass) 
 pub extern "system" fn native_on_deep_link(mut env: EnvUnowned, _class: JClass, url: JString) {
     let outcome = env.with_env(|env| -> Result<(), jni::errors::Error> {
         let url_str = url.try_to_string(env)?;
+        if url_str == "moosync://settings/cache" {
+            with_main_window(|main_window| {
+                let settings = main_window.global::<SettingsState>();
+                settings.set_show_settings(true);
+                settings.set_active_page(SettingsPages::Cache);
+            });
+            return Ok(());
+        }
         crate::accounts::on_deep_link(url_str);
         Ok(())
     });

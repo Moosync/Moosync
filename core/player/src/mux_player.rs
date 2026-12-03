@@ -1,7 +1,8 @@
 use std::{
+    collections::HashSet,
     sync::{
         Arc, RwLock,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -39,14 +40,26 @@ struct TransitionState {
     fading_out_player: Option<Arc<dyn AudioPlayerContext>>,
 }
 
+pub struct FallbackLoadResult {
+    pub extension: Option<String>,
+    pub duration: Option<Duration>,
+}
+
 pub struct MuxPlayer {
     players: RwLock<Vec<Arc<dyn AudioPlayerContext>>>,
     active_idx: AtomicUsize,
     transition: AsyncMutex<TransitionState>,
     audio_config: RwLock<PlaybackAudioConfig>,
     events_tx: RwLock<UnboundedSender<PlayerEvent>>,
+    playback_epoch: Arc<AtomicU64>,
+    /// Fires when the active backend track reaches EOF (e.g., rodio sink
+    /// empties).
     pub on_ended_callback: SubscriberList<()>,
+    /// Fires when a pre-queued gapless/crossfade track takes over on the audio
+    /// thread (e.g., rodio advances to next sink).
     pub on_transition: SubscriberList<()>,
+    /// Emits raw events from active audio backends (e.g., extension players
+    /// firing `Ended("track_id")` or `Error(...)`).
     pub on_player_event: SubscriberList<ProtoPlayerEvent>,
     source_resolver: Arc<SourceResolverHolder>,
 }
@@ -55,6 +68,8 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     fn spawn_events_listener(
         mut events_rx: UnboundedReceiver<PlayerEvent>,
+        epoch: u64,
+        playback_epoch: Arc<AtomicU64>,
         on_ended_callback: SubscriberList<()>,
         on_player_event: SubscriberList<ProtoPlayerEvent>,
     ) -> AbortHandle {
@@ -62,6 +77,9 @@ impl MuxPlayer {
             async move {
                 while let Some(event) = events_rx.recv().await {
                     if let Ended(_) = event {
+                        if playback_epoch.load(Ordering::SeqCst) != epoch {
+                            continue;
+                        }
                         on_ended_callback.emit(());
                     }
                     on_player_event.emit(ProtoPlayerEvent { event: Some(event) });
@@ -70,6 +88,26 @@ impl MuxPlayer {
             .in_current_span(),
         )
         .abort_handle()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn replace_events_listener(
+        &self,
+        transition: &mut TransitionState,
+        new_events_tx: UnboundedSender<PlayerEvent>,
+        new_events_rx: UnboundedReceiver<PlayerEvent>,
+    ) {
+        let epoch = self.playback_epoch.load(Ordering::SeqCst);
+        let new_handle = Self::spawn_events_listener(
+            new_events_rx,
+            epoch,
+            Arc::clone(&self.playback_epoch),
+            self.on_ended_callback.clone(),
+            self.on_player_event.clone(),
+        );
+        *self.events_tx.write().unwrap() = new_events_tx;
+        transition.active.listener_handle.abort();
+        transition.active.listener_handle = new_handle;
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -83,8 +121,11 @@ impl MuxPlayer {
         );
         let (events_tx, events_rx) = unbounded_channel();
         let on_player_event = SubscriberList::new();
+        let playback_epoch = Arc::new(AtomicU64::new(0));
         let listener_handle = Self::spawn_events_listener(
             events_rx,
+            0,
+            Arc::clone(&playback_epoch),
             on_ended_callback.clone(),
             on_player_event.clone(),
         );
@@ -109,6 +150,7 @@ impl MuxPlayer {
             }),
             audio_config: RwLock::new(PlaybackAudioConfig::default()),
             events_tx: RwLock::new(events_tx),
+            playback_epoch,
             on_ended_callback,
             on_transition,
             on_player_event,
@@ -142,6 +184,9 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn invalidate_pending_ended(&self) { self.playback_epoch.fetch_add(1, Ordering::SeqCst); }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_config(&self) -> PlaybackAudioConfig { *self.audio_config.read().unwrap() }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -171,6 +216,11 @@ impl MuxPlayer {
         let players = self.players.read().unwrap();
         let idx = self.active_idx.load(Ordering::Acquire);
         players.get(idx).cloned()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_active_player_id(&self) -> Option<String> {
+        self.get_active_player().map(|p| p.get_id().to_string())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -229,19 +279,15 @@ impl MuxPlayer {
         src: &ValidSrc<'a>,
     ) -> Result<(), PlayerError> {
         let (new_events_tx, new_events_rx) = unbounded_channel();
-        player.set_src(src.clone(), new_events_tx.clone()).await?;
-
-        let new_handle = Self::spawn_events_listener(
-            new_events_rx,
-            self.on_ended_callback.clone(),
-            self.on_player_event.clone(),
-        );
-        *self.events_tx.write().unwrap() = new_events_tx;
-
-        transition.active.listener_handle.abort();
-        transition.active.listener_handle = new_handle;
-        transition.active.idx = idx;
+        let prev_idx = transition.active.idx;
         self.active_idx.store(idx, Ordering::Release);
+        if let Err(e) = player.set_src(src.clone(), new_events_tx.clone()).await {
+            self.active_idx.store(prev_idx, Ordering::Release);
+            return Err(e);
+        }
+
+        self.replace_events_listener(transition, new_events_tx, new_events_rx);
+        transition.active.idx = idx;
         self.stop_other_players(transition, Some(idx)).await;
 
         Ok(())
@@ -269,9 +315,12 @@ impl MuxPlayer {
             && player.can_play(&src).await
         {
             self.stop_other_players(transition, Some(current_idx)).await;
-            let events_tx = self.events_tx.read().unwrap().clone();
-            match player.set_src(src.clone(), events_tx).await {
-                Ok(()) => return Ok(()),
+            let (new_events_tx, new_events_rx) = unbounded_channel();
+            match player.set_src(src.clone(), new_events_tx.clone()).await {
+                Ok(()) => {
+                    self.replace_events_listener(transition, new_events_tx, new_events_rx);
+                    return Ok(());
+                }
                 Err(e) => {
                     tracing::error!(
                         "Failed to set src on active player {}: {:?}",
@@ -346,24 +395,27 @@ impl MuxPlayer {
     async fn try_other_extension_players(
         &self,
         transition: &mut TransitionState,
-        exclude_id: Option<&str>,
+        blacklist: &mut HashSet<String>,
         src: &ValidSrc<'_>,
-    ) -> bool {
+    ) -> Option<String> {
         let players = self.players.read().unwrap().clone();
         for (idx, player) in players.into_iter().enumerate() {
-            let pid = player.get_id();
-            if pid.starts_with("extension:")
-                && exclude_id != Some(pid)
-                && player.can_play(src).await
-                && self
-                    .switch_to_player(transition, idx, &player, src)
-                    .await
-                    .is_ok()
-            {
-                return true;
+            let Some(ext_name) = player.get_id().strip_prefix("extension:") else {
+                continue;
+            };
+            if blacklist.contains(ext_name) || !player.can_play(src).await {
+                continue;
             }
+            if self
+                .switch_to_player(transition, idx, &player, src)
+                .await
+                .is_ok()
+            {
+                return Some(ext_name.to_string());
+            }
+            blacklist.insert(ext_name.to_string());
         }
-        false
+        None
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -418,30 +470,113 @@ impl MuxPlayer {
             return Ok(None);
         }
 
-        // 4. If no, fall back to other extensions to handle the song: 4a. Fall
-        //    back to other extensions to resolve the URL
-        if let Ok(resp) = self.source_resolver.resolve_fallback(song, false).await {
-            let duration = resp
+        // 4. If no, fall back to other extensions to handle the song
+        let mut blacklist = HashSet::new();
+        if let Some(ext) = origin_ext {
+            blacklist.insert(ext.to_string());
+        }
+        let candidate_url = song.song.as_ref().and_then(|s| s.url.as_deref());
+        self.try_fallback_sources(&mut transition, song, &mut blacklist, candidate_url)
+            .await
+            .map(|res| res.duration)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn try_fallback_url_resolvers(
+        &self,
+        transition: &mut TransitionState,
+        song: &Song,
+        blacklist: &mut HashSet<String>,
+    ) -> Option<FallbackLoadResult> {
+        loop {
+            let excluded: Vec<String> = blacklist.iter().cloned().collect();
+            let Ok(resolved) = self
+                .source_resolver
+                .resolve_fallback_excluding(song, false, &excluded)
+                .await
+            else {
+                return None;
+            };
+            let duration = resolved
+                .response
                 .duration
                 .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
-            let src =
-                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
-            if self.load_src_locked(&mut transition, src).await.is_ok() {
-                return Ok(duration);
+            let src = ValidSrc::new_url_with_cache_key(
+                resolved.response.url,
+                resolved.response.decryption_key,
+                resolved.response.cache_key,
+            );
+            if self.load_src_locked(transition, src).await.is_ok() {
+                return Some(FallbackLoadResult {
+                    extension: resolved.extension,
+                    duration,
+                });
             }
+            let ext = resolved.extension?;
+            blacklist.insert(ext);
         }
+    }
 
-        //    4b. Fall back to other extensions to play using their player
-        // provider
-        if let Some(ref src) = candidate_src
-            && self
-                .try_other_extension_players(&mut transition, origin_player_id.as_deref(), src)
-                .await
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn try_fallback_player_providers(
+        &self,
+        transition: &mut TransitionState,
+        blacklist: &mut HashSet<String>,
+        candidate_url: Option<&str>,
+    ) -> Option<FallbackLoadResult> {
+        let url = candidate_url?;
+        let src = ValidSrc::new_url(url);
+        let extension = self
+            .try_other_extension_players(transition, blacklist, &src)
+            .await?;
+        Some(FallbackLoadResult {
+            extension: Some(extension),
+            duration: None,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn try_fallback_sources(
+        &self,
+        transition: &mut TransitionState,
+        song: &Song,
+        blacklist: &mut HashSet<String>,
+        candidate_url: Option<&str>,
+    ) -> Result<FallbackLoadResult, PlayerError> {
+        if let Some(res) = self
+            .try_fallback_url_resolvers(transition, song, blacklist)
+            .await
         {
-            return Ok(None);
+            return Ok(res);
         }
-
+        if let Some(res) = self
+            .try_fallback_player_providers(transition, blacklist, candidate_url)
+            .await
+        {
+            return Ok(res);
+        }
         Err(PlayerError::NoPlayerFound(Box::new(song.clone())))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn load_song_fallback(
+        &self,
+        song: &Song,
+        blacklist: &mut HashSet<String>,
+    ) -> Result<FallbackLoadResult, PlayerError> {
+        let mut transition = self.transition.lock().await;
+        if let Some(ext) = self
+            .get_active_player_id()
+            .as_deref()
+            .and_then(|id| id.strip_prefix("extension:"))
+        {
+            blacklist.insert(ext.to_string());
+        } else if let Some(ext) = song.song.as_ref().and_then(|s| s.extension.as_deref()) {
+            blacklist.insert(ext.to_string());
+        }
+        let candidate_url = song.song.as_ref().and_then(|s| s.url.as_deref());
+        self.try_fallback_sources(&mut transition, song, blacklist, candidate_url)
+            .await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -598,13 +733,14 @@ impl MuxPlayer {
             if !target_player.supports_crossfade() {
                 return Ok(false);
             }
-            let events_tx = self.events_tx.read().unwrap().clone();
+            let (new_events_tx, new_events_rx) = unbounded_channel();
             let (out_res, in_res) = tokio::join!(
                 target_player.fade_out(duration),
-                target_player.fade_in_src(src, duration, events_tx),
+                target_player.fade_in_src(src, duration, new_events_tx.clone()),
             );
             out_res?;
             in_res?;
+            self.replace_events_listener(&mut transition, new_events_tx, new_events_rx);
             return Ok(true);
         }
 
@@ -630,14 +766,7 @@ impl MuxPlayer {
                 .await?;
         }
 
-        let new_handle = Self::spawn_events_listener(
-            new_events_rx,
-            self.on_ended_callback.clone(),
-            self.on_player_event.clone(),
-        );
-        *self.events_tx.write().unwrap() = new_events_tx;
-        transition.active.listener_handle.abort();
-        transition.active.listener_handle = new_handle;
+        self.replace_events_listener(&mut transition, new_events_tx, new_events_rx);
         transition.active.idx = target_idx;
         self.active_idx.store(target_idx, Ordering::Release);
         Ok(true)

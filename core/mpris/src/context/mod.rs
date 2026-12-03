@@ -195,6 +195,7 @@ impl MprisContext for SouvlakiMprisContext {
                 progress: Some(SouvlakiMediaPosition(Duration::from_millis(duration))),
             },
             PlayerState::Stopped => MediaPlayback::Stopped,
+            PlayerState::Ended => return Ok(()),
         };
 
         self.controls

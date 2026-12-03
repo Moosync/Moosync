@@ -319,3 +319,80 @@ async fn test_evict_category_to_limit_lru() {
     assert!(!old_meta.exists());
     assert!(new_part.exists());
 }
+
+#[rstest]
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_report_tracks_wasmtime_and_clears_top_level_untracked_files() {
+    let tmp = TempDir::new("moosync_cache_top_level_test").unwrap();
+    let backend = Arc::new(MockCacheBackend::default());
+    let manager = CacheManager::with_backend(tmp.path().to_path_buf(), backend);
+
+    let wasmtime_cfg = tmp.path().join("wasmtime").join("config.toml");
+    fs::create_dir_all(wasmtime_cfg.parent().unwrap()).unwrap();
+    fs::write(&wasmtime_cfg, b"cfg").unwrap();
+
+    let msxt_file = tmp.path().join("app.moosync.spotify.msxt");
+    fs::write(&msxt_file, b"archive").unwrap();
+
+    let temp_dir = tmp.path().join("moosync.abc123");
+    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_file = temp_dir.join("part.bin");
+    fs::write(&temp_file, b"tmp").unwrap();
+
+    let report = manager.get_cache_report(&[]).await.unwrap();
+    let wasmtime_entry = report
+        .app_caches
+        .iter()
+        .find(|c| c.category == CacheCategory::Wasmtime)
+        .unwrap();
+    assert_eq!(wasmtime_entry.size_bytes, 3);
+
+    let untracked = report
+        .orphan_caches
+        .iter()
+        .find(|o| o.kind == OrphanCacheKind::UntrackedDiskFile)
+        .unwrap();
+    assert_eq!(untracked.entry_count, 2);
+    assert_eq!(untracked.size_bytes, 10);
+
+    manager
+        .clear_orphan_cache(&OrphanCacheKind::UntrackedDiskFile, &[])
+        .await
+        .unwrap();
+
+    assert!(!msxt_file.exists());
+    assert!(!temp_file.exists());
+    assert!(!temp_dir.exists());
+    assert!(wasmtime_cfg.exists());
+}
+
+#[rstest]
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_report_tracks_thumbnails_directory() {
+    let tmp = TempDir::new("moosync_cache_thumbnails_test").unwrap();
+    let backend = Arc::new(MockCacheBackend::default());
+    let manager = CacheManager::with_backend(tmp.path().to_path_buf(), backend);
+
+    let thumb_dir = tmp.path().join("thumbnails");
+    fs::create_dir_all(&thumb_dir).unwrap();
+    fs::write(thumb_dir.join("abc123.png"), b"high").unwrap();
+    fs::write(thumb_dir.join("abc123-low.png"), b"low").unwrap();
+
+    let report = manager.get_cache_report(&[]).await.unwrap();
+
+    let thumbnails_entry = report
+        .app_caches
+        .iter()
+        .find(|c| c.category == CacheCategory::Thumbnails)
+        .unwrap();
+    assert_eq!(thumbnails_entry.entry_count, 2);
+    assert_eq!(thumbnails_entry.size_bytes, 7);
+    assert!(
+        report
+            .orphan_caches
+            .iter()
+            .all(|o| o.kind != OrphanCacheKind::UntrackedDiskFile)
+    );
+}

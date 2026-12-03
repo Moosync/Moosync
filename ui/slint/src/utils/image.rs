@@ -1,7 +1,12 @@
+#[cfg(target_os = "android")]
+use std::{fs::File, io::Read, os::fd::FromRawFd};
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
+
+#[cfg(target_os = "android")]
+use super::android::get_android_context;
 
 use cache::{CacheCategory, CacheManager};
 use extensions_proto::moosync::types::ExtensionDetail;
@@ -159,6 +164,50 @@ async fn load_from_file_unresized(path: PathBuf) -> Option<SharedPixelBuffer<Rgb
     }
 }
 
+#[cfg(target_os = "android")]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn load_android_content_image(cover_url: &str) -> Option<(DynamicImage, DynamicImage)> {
+    let uri = cover_url.to_string();
+    spawn_blocking(move || {
+        let context = get_android_context();
+        let activity = context.activity.clone();
+        let fd: i32 = match context.call_static(
+            "app.moosync.android.scanner.MediaScanner",
+            "openContentFd",
+            (&activity, uri.as_str()),
+        ) {
+            Ok(fd) => fd,
+            Err(err) => {
+                tracing::error!("Failed to open content image URI {uri}: {err:?}");
+                return None;
+            }
+        };
+        if fd < 0 {
+            return None;
+        }
+        // SAFETY: `MediaScanner.openContentFd` transfers an owned detached file descriptor.
+        let mut file = unsafe { File::from_raw_fd(fd) };
+        let mut bytes = Vec::new();
+        if let Err(err) = file.read_to_end(&mut bytes) {
+            tracing::error!("Failed to read content image URI {uri}: {err:?}");
+            return None;
+        }
+        let dynamic_image = match load_from_memory(&bytes) {
+            Ok(img) => img,
+            Err(err) => {
+                tracing::error!("Failed to decode content image URI {uri}: {err:?}");
+                return None;
+            }
+        };
+        let low = resize_image(dynamic_image.clone(), LOW_RES_THUMBNAIL_SIZE);
+        let high = resize_image(dynamic_image, HIGH_RES_THUMBNAIL_SIZE);
+        Some((low, high))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 pub async fn resolve_image_buffer(
     cover_url: &str,
@@ -175,6 +224,21 @@ pub async fn resolve_image_buffer(
 
     let safe_name = get_safe_name(cover_url);
     let img_cache_dir = cache_dir.join("image_cache");
+
+    #[cfg(target_os = "android")]
+    if cover_url.starts_with("content://") {
+        let (low_image, high_image) = load_android_content_image(cover_url).await?;
+        let low_cache = low_image.clone();
+        let high_cache = high_image.clone();
+        tokio::spawn(
+            async move {
+                save_images_to_disk(img_cache_dir, safe_name, low_cache, high_cache).await;
+            }
+            .in_current_span(),
+        );
+        let target = if high_res { high_image } else { low_image };
+        return Some(dynamic_image_to_pixel_buffer(&target));
+    }
 
     let path = Path::new(cover_url);
     if path.exists() {
@@ -243,6 +307,14 @@ pub async fn resolve_image(cover_url: &str, cache_dir: &Path) -> Option<PathBuf>
 
     let safe_name = get_safe_name(cover_url);
     let img_cache_dir = cache_dir.join("image_cache");
+
+    #[cfg(target_os = "android")]
+    if cover_url.starts_with("content://") {
+        let (low_image, high_image) = load_android_content_image(cover_url).await?;
+        let (high_path, _) =
+            save_images_to_disk(img_cache_dir, safe_name, low_image, high_image).await;
+        return Some(high_path);
+    }
 
     let path = Path::new(cover_url);
     if path.exists() {

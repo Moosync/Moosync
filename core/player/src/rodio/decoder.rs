@@ -407,7 +407,7 @@ impl FFMPEGDecoder {
     /// Resamples audio samples from `in_data` and appends them to
     /// `self.current_frame`. Pass `in_data = null` and `in_count = 0` to
     /// drain trailing buffered samples from `SwrContext` at EOF.
-    #[tracing::instrument(level = "debug", skip_all)]
+    #[tracing::instrument(level = "trace", skip_all)]
     fn convert_and_store_samples(
         &mut self,
         in_data: *const *const u8,
@@ -445,7 +445,7 @@ impl FFMPEGDecoder {
     /// Reads demuxer packets until finding the next packet for our stream,
     /// sending it to the codec. Sends `None` to the codec once when EOF is
     /// reached to initiate codec flushing.
-    #[tracing::instrument(level = "debug", skip_all)]
+    #[tracing::instrument(level = "trace", skip_all)]
     fn read_and_send_packet(&mut self) -> Result<bool, DecoderError> {
         if self.demuxer_eof {
             return Ok(false);
@@ -465,7 +465,7 @@ impl FFMPEGDecoder {
 
     /// Pulls a decoded frame from the codec, feeding packets as needed until a
     /// frame is produced or EOF.
-    #[tracing::instrument(level = "debug", skip_all)]
+    #[tracing::instrument(level = "trace", skip_all)]
     fn receive_frame(&mut self) -> Result<Option<AVFrame>, DecoderError> {
         loop {
             match self.codec_ctx.receive_frame() {
@@ -498,7 +498,7 @@ impl FFMPEGDecoder {
 
     /// Decodes the next available audio frame, or drains the resampler if at
     /// EOF.
-    #[tracing::instrument(level = "debug", skip_all)]
+    #[tracing::instrument(level = "trace", skip_all)]
     fn decode_next_frame(&mut self) -> Result<bool, DecoderError> {
         if let Some(frame) = self.receive_frame()? {
             return self.convert_and_store_samples(frame.extended_data.cast(), frame.nb_samples);
@@ -590,13 +590,15 @@ impl Iterator for FFMPEGDecoder {
 
 impl Source for FFMPEGDecoder {
     #[inline]
-    #[tracing::instrument(level = "debug", skip_all)]
+    // moosync::no_instrument(reason = "trivial getter called frequently on
+    // audio rendering thread")
     fn channels(&self) -> ChannelCount {
         NonZero::new(self.codec_ctx.ch_layout.nb_channels.max(1) as u16).unwrap()
     }
 
     #[inline]
-    #[tracing::instrument(level = "debug", skip_all)]
+    // moosync::no_instrument(reason = "trivial getter called frequently on
+    // audio rendering thread")
     fn sample_rate(&self) -> SampleRate {
         NonZero::new(self.output_sample_rate)
             .unwrap_or_else(|| NonZero::new(DEFAULT_FALLBACK_SAMPLE_RATE).expect("non-zero"))

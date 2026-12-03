@@ -7,6 +7,9 @@ export component PillButton inherits Button {
     in property <bool> is_neutral: false;
 
     height: Theme.pillButtonHeight;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    min-width: self.preferred-width;
     border-radius: self.height / 2;
     font_size: Theme.body;
     padding_h: Theme.paddingLg;

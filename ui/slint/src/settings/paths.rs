@@ -8,9 +8,10 @@ use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
 use slint::ComponentHandle;
 use state_manager::StateManager;
 use tracing::Instrument;
+use types::ScanProgress;
 
 use super::utils::{clone_lazy_preferences, to_preference_model, update_preferences_in_ui};
-use crate::{AppPreferences, MainWindow, pages::PageHandler};
+use crate::{AppPreferences, MainWindow, SettingsState, pages::PageHandler};
 
 pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[
     &MUSIC_PATHS,
@@ -61,10 +62,32 @@ impl PathsPageHandler {
 
 impl PageHandler for PathsPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    fn initialize(&self) { self.on_show(); }
+    fn initialize(&self) {
+        let mut rx = self.state_manager.subscribe_scan_progress();
+        let main_window_weak = self.main_window.as_weak();
+        tokio::spawn(
+            async move {
+                while let Some(progress) = rx.recv().await {
+                    let scanning = progress != ScanProgress::STOPPED;
+                    let _ = main_window_weak.upgrade_in_event_loop(move |main_window| {
+                        main_window
+                            .global::<SettingsState>()
+                            .set_is_scanning(scanning);
+                    });
+                }
+            }
+            .in_current_span(),
+        );
+        self.on_show();
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_show(&self) {
+        let is_scanning = self.state_manager.is_scanning();
+        self.main_window
+            .global::<SettingsState>()
+            .set_is_scanning(is_scanning);
+
         let main_window_weak = self.main_window.as_weak();
         let state_manager = self.state_manager.clone();
 

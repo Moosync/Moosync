@@ -396,7 +396,7 @@ async fn test_mux_player_ended_event_propagation() {
     let valid_src = ValidSrc::new_url("https://example.com/stream.mp3");
     assert_ok!(mux.load_src(valid_src).await);
 
-    player.emit(Event::Ended(true));
+    player.emit(Event::Ended(String::new()));
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(ended_flag.load(Ordering::SeqCst));
@@ -723,7 +723,7 @@ impl AudioPlayerContext for TrackingPlayer {
     async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
     async fn stop(&self) -> Result<(), PlayerError> {
         self.stop_count.fetch_add(1, Ordering::SeqCst);
-        self.emit(Event::Ended(true));
+        self.emit(Event::Ended(String::new()));
         Ok(())
     }
     async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
@@ -881,4 +881,36 @@ async fn test_mux_player_stops_all_other_and_fading_players() {
 
     assert!(player_a.stop_count.load(Ordering::SeqCst) >= 1);
     assert!(player_c.stop_count.load(Ordering::SeqCst) >= 1);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mux_player_ignores_stale_ended_after_invalidate() {
+    let player = Arc::new(TrackingPlayer::new("tracking", "https:"));
+    let ended_count = Arc::new(AtomicUsize::new(0));
+    let ended_count_clone = Arc::clone(&ended_count);
+    let on_ended = SubscriberList::new();
+    on_ended.listen(move |()| {
+        ended_count_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let mux = MuxPlayer::new_with_contexts(on_ended, vec![player.clone()]);
+
+    assert_ok!(
+        mux.load_src(ValidSrc::new_url("https://example.com/a.mp3"))
+            .await
+    );
+    mux.invalidate_pending_ended();
+    player.emit(Event::Ended(String::new()));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(ended_count.load(Ordering::SeqCst), 0);
+
+    assert_ok!(
+        mux.load_src(ValidSrc::new_url("https://example.com/b.mp3"))
+            .await
+    );
+    player.emit(Event::Ended(String::new()));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(ended_count.load(Ordering::SeqCst), 1);
 }

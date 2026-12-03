@@ -73,7 +73,6 @@ export component ButtonGroup inherits VerticalLayout {
         alignment: start;
 
         for btn in buttons: PillButton {
-            width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXxl);
             text: btn.text;
             filled: !btn.is_destructive;
             is_destructive: btn.is_destructive;
@@ -107,7 +106,6 @@ export component ButtonGroup inherits VerticalLayout {
             alignment: start;
 
             for opt in root.preference.options: PillButton {
-                width: max(Theme.buttonMinWidth, self.preferred-width + Theme.spacingXxl);
                 text: opt.label != "" ? opt.label : opt.id;
                 filled: true;
                 is_neutral: root.preference.value_string != opt.id;

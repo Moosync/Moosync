@@ -11,7 +11,7 @@
     <!-- Foreground service permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Network access for streaming thumbnails -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -30,7 +30,8 @@
         android:usesCleartextTraffic="false"
         android:largeHeap="true"
         android:extractNativeLibs="true"
-        android:hasCode="true">
+        android:hasCode="true"
+        android:manageSpaceActivity="app.moosync.android.MainActivity">
 
         <!-- NativeActivity hosts the Slint/Rust UI via the slint_app shared library -->
         <activity
@@ -55,13 +56,27 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="moosync" />
             </intent-filter>
+
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="moosync.app" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.MANAGE_PACKAGE_STORAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Media foreground service for notification + MediaSession -->
         <service
             android:name="app.moosync.android.services.MoosyncService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback|dataSync" />
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Receives hardware media button events and routes them to the MediaSession -->
         <receiver android:name="app.moosync.android.services.MediaButtonIntentReceiver"

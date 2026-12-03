@@ -54,10 +54,12 @@ impl MprisHook {
             .player_data
             .on_song_changed
             .listen(move |song| {
-                if let Some(song) = song.as_ref()
-                    && let Err(e) = mpris.set_metadata(song)
-                {
-                    tracing::error!("Failed to update MPRIS metadata: {:?}", e);
+                if let Some(song) = song.as_ref() {
+                    if let Err(e) = mpris.set_metadata(song) {
+                        tracing::error!("Failed to update MPRIS metadata: {:?}", e);
+                    }
+                } else if let Err(e) = mpris.set_playback_state(PlayerState::Stopped) {
+                    tracing::error!("Failed to clear MPRIS playback state: {:?}", e);
                 }
             });
     }

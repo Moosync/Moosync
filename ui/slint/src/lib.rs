@@ -4,7 +4,13 @@ include!(concat!(env!("OUT_DIR"), "/app.rs"));
 
 #[cfg(target_os = "android")]
 use std::sync::OnceLock;
-use std::{path::PathBuf, thread::available_parallelism, time::Duration};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    thread::available_parallelism,
+    time::Duration,
+};
 
 use extensions_proto::moosync::types::{
     PlayerEvent as PlayerEventMessage, player_event::Event as PlayerEvent,
@@ -496,7 +502,11 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
+fn setup_song_cbs(
+    main_window: &MainWindow,
+    state_manager: &StateManager,
+    lifecycle: Rc<RefCell<PageLifecycleManager>>,
+) {
     let sm = state_manager.clone();
     crate::slint_cb!(
         main_window.global::<AppCallbacks>(),
@@ -532,6 +542,8 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
     );
 
     let sm = state_manager.clone();
+    let main_window_weak = main_window.as_weak();
+    let lifecycle_song_detail = lifecycle;
     crate::slint_cb!(
         main_window.global::<AppCallbacks>(),
         on_song_detail_action,
@@ -540,6 +552,15 @@ fn setup_song_cbs(main_window: &MainWindow, state_manager: &StateManager) {
                 .filter_map(|i| song_models.row_data(i))
                 .map(Song::from)
                 .collect::<Vec<_>>();
+            if let Some(window) = main_window_weak.upgrade() {
+                let active_page = window.global::<AppProps>().get_active_page();
+                if lifecycle_song_detail
+                    .borrow()
+                    .handle_song_detail_action(active_page, action, &songs)
+                {
+                    return;
+                }
+            }
             let sm = sm.clone();
             tokio::spawn(
                 async move {
@@ -1136,9 +1157,9 @@ fn setup_ui(main_window: &MainWindow, state_manager: &StateManager) {
     nav.borrow().sync_main_ui(main_window);
     lifecycle.borrow_mut().update_all_visibility(&nav.borrow());
 
-    NavigationManager::setup_page_navigation(main_window, lifecycle, nav);
+    NavigationManager::setup_page_navigation(main_window, lifecycle.clone(), nav);
 
-    setup_song_cbs(main_window, state_manager);
+    setup_song_cbs(main_window, state_manager, lifecycle);
     setup_player_events(main_window, state_manager);
     settings::setup_settings(main_window, state_manager);
     accounts::AccountsHandler::setup(main_window, state_manager);

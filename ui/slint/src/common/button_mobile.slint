@@ -18,7 +18,8 @@ export component ButtonMobile inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     horizontal-stretch: 0;
-    border-radius: Theme.borderRadiusMd;
+    vertical-stretch: 0;
+    border-radius: self.height / 2;
     height: Theme.mobileButtonHeight;
     background: root.text != "" || root.icon.width > 0 ? (
         root.pressed ? Theme.accent.darker(0.15) : (root.has_hover ? Theme.accent.darker(0.08) : Theme.accent)) : (

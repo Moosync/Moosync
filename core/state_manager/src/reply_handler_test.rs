@@ -719,3 +719,34 @@ async fn test_reply_handler_analytics_requires_registered_extension(
         Err(extensions::ExtensionError::NoExtensionFound)
     ));
 }
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_notify_player_event_ignores_inactive_extension(
+    reply_context: TestReplyContext,
+) {
+    use extensions_proto::moosync::types::{
+        NotifyPlayerEventRequest, PlayerEvent, player_event::Event,
+    };
+    use player::PlayerHandler;
+
+    let TestReplyContext { handler, sm, .. } = reply_context;
+    let active_player = sm.plugins.get::<PlayerHandler>().get_active_player_id();
+    assert_ne!(active_player.as_deref(), Some("extension:test_pkg"));
+
+    let req = NotifyPlayerEventRequest {
+        event: Some(PlayerEvent {
+            event: Some(Event::Play(true)),
+        }),
+    };
+    let res = tokio::task::spawn_blocking(move || handler.notify_player_event("test_pkg", req))
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        res,
+        Err(extensions::ExtensionError::NoExtensionFound)
+    ));
+}

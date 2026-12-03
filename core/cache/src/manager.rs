@@ -230,7 +230,7 @@ impl CacheManager {
             backend,
             CacheCategory::Wasmtime,
             "app",
-            &self.cache_dir.join("wasmtime").join("cache"),
+            &self.cache_dir.join("wasmtime"),
         )
         .await?;
 
@@ -239,6 +239,14 @@ impl CacheManager {
             CacheCategory::AudioCache,
             "app",
             &self.audio_cache_dir(),
+        )
+        .await?;
+
+        self.sync_directory(
+            backend,
+            CacheCategory::Thumbnails,
+            "app",
+            &self.cache_dir.join("thumbnails"),
         )
         .await?;
 
@@ -260,12 +268,7 @@ impl CacheManager {
     #[tracing::instrument(level = "debug", skip_all)]
     fn collect_untracked_files(&self, recorded_paths: &HashSet<String>) -> Vec<(PathBuf, u64)> {
         let mut files = Vec::new();
-        for dir in [
-            self.cache_dir.join("image_cache"),
-            self.cache_dir.join("thumbnails"),
-        ] {
-            collect_files_recursive(&dir, &mut files);
-        }
+        collect_files_recursive(&self.cache_dir, &mut files);
         files
             .into_iter()
             .filter(|(path, _)| !recorded_paths.contains(path.to_string_lossy().as_ref()))
@@ -432,7 +435,7 @@ impl CacheManager {
             }
         }
         if category == CacheCategory::Wasmtime {
-            let _ = tokio::fs::remove_dir_all(self.cache_dir.join("wasmtime").join("cache")).await;
+            let _ = tokio::fs::remove_dir_all(self.cache_dir.join("wasmtime")).await;
         }
         if category == CacheCategory::AudioCache {
             let _ = tokio::fs::remove_dir_all(self.audio_cache_dir()).await;
@@ -511,6 +514,17 @@ impl CacheManager {
                     .collect();
                 for (path, _) in self.collect_untracked_files(&recorded) {
                     let _ = tokio::fs::remove_file(&path).await;
+                }
+                if let Ok(mut entries) = tokio::fs::read_dir(&self.cache_dir).await {
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        let path = entry.path();
+                        if path.is_dir()
+                            && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                            && name.starts_with("moosync.")
+                        {
+                            let _ = tokio::fs::remove_dir(&path).await;
+                        }
+                    }
                 }
             }
             OrphanCacheKind::StaleDbRecord => {

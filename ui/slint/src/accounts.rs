@@ -550,9 +550,7 @@ impl AccountsHandler {
         tokio::spawn(
             async move {
                 while let Some(url) = rx.recv().await {
-                    if let Some(mw) = mw_weak.upgrade() {
-                        Self::handle_deep_link(&url, state_manager.clone(), &mw);
-                    }
+                    Self::handle_deep_link_weak(&url, state_manager.clone(), mw_weak.clone());
                 }
             }
             .in_current_span(),
@@ -566,8 +564,16 @@ impl AccountsHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn handle_deep_link(url: &str, state_manager: StateManager, main_window: &MainWindow) {
+        Self::handle_deep_link_weak(url, state_manager, main_window.as_weak());
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn handle_deep_link_weak(
+        url: &str,
+        state_manager: StateManager,
+        main_window_weak: slint::Weak<MainWindow>,
+    ) {
         let url_str = url.to_string();
-        let main_window_weak = main_window.as_weak();
         tokio::spawn(
             async move {
                 let res = state_manager.handle_oauth_callback(&url_str).await;

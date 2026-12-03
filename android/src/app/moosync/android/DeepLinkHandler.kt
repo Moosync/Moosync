@@ -12,12 +12,17 @@ class DeepLinkHandler {
         val action = intent.action
         val data = intent.dataString
         Log.d("MoosyncAndroid", "DeepLinkHandler handleIntent: action=$action, data=$data")
-        if (Intent.ACTION_VIEW == action && data != null) {
+        val link = when {
+            Intent.ACTION_VIEW == action && data != null -> data
+            Intent.ACTION_MANAGE_PACKAGE_STORAGE == action -> "moosync://settings/cache"
+            else -> null
+        }
+        if (link != null) {
             try {
-                NativeBridge.nativeOnDeepLink(data)
+                NativeBridge.nativeOnDeepLink(link)
             } catch (e: UnsatisfiedLinkError) {
                 Log.w("MoosyncAndroid", "nativeOnDeepLink not linked yet, caching pending deep link", e)
-                pendingDeepLink = data
+                pendingDeepLink = link
             }
         }
     }

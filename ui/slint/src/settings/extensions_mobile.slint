@@ -1,4 +1,3 @@
-import { ListView } from "std-widgets.slint";
 import { Theme } from "../constants_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { PreferenceGroupMobile } from "preference_group_mobile.slint";
@@ -223,16 +222,11 @@ export component ExtensionsPageMobile inherits SettingsPageLayoutMobile {
                 color: Theme.textSecondary;
             }
 
-            if (ExtensionsPageProps.extensions.length > 0): ListView {
-                height: Theme.extensionsListHeight;
-                horizontal-scrollbar-policy: always-off;
+            if (ExtensionsPageProps.extensions.length > 0): VerticalLayout {
+                spacing: Theme.spacingSm;
 
-                for ext in ExtensionsPageProps.extensions: VerticalLayout {
-                    padding-bottom: Theme.spacingSm;
-
-                    ExtensionItemMobile {
-                        item: ext;
-                    }
+                for ext in ExtensionsPageProps.extensions: ExtensionItemMobile {
+                    item: ext;
                 }
             }
         }

@@ -1,4 +1,4 @@
-use std::{path::Path, rc::Rc, sync::Arc};
+use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
 
 use database::Database;
 use extensions::{Extension, ExtensionError, ExtensionGroupExt};
@@ -638,7 +638,61 @@ pub fn dispatch_song_context_action(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_songs_for_album(state_manager: &StateManager, album: Album) -> Vec<Song> {
+async fn dispatch_paginated_songs<F, Fut>(
+    weak: Weak<MainWindow>,
+    state_manager: StateManager,
+    action: &str,
+    mut fetch_page: F,
+) where
+    F: FnMut(Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Option<(Vec<Song>, Option<String>)>>,
+{
+    let mut visited_tokens = HashSet::new();
+    let mut page_token: Option<String> = None;
+
+    if action == ACTION_PLAY_NOW || action == ACTION_ADD_TO_QUEUE {
+        let mut started = false;
+        while let Some((songs, next_token)) = fetch_page(page_token.clone()).await {
+            if !songs.is_empty() {
+                if !started && action == ACTION_PLAY_NOW {
+                    state_manager.get_player_handler().play_now(songs).await;
+                    started = true;
+                } else {
+                    state_manager.get_player_handler().add_to_queue(songs).await;
+                    started = true;
+                }
+            }
+            let Some(next) = next_token.filter(|t| !t.is_empty()) else {
+                break;
+            };
+            if !visited_tokens.insert(next.clone()) {
+                break;
+            }
+            page_token = Some(next);
+        }
+        return;
+    }
+
+    let mut all_songs = Vec::new();
+    while let Some((songs, next_token)) = fetch_page(page_token.clone()).await {
+        all_songs.extend(songs);
+        let Some(next) = next_token.filter(|t| !t.is_empty()) else {
+            break;
+        };
+        if !visited_tokens.insert(next.clone()) {
+            break;
+        }
+        page_token = Some(next);
+    }
+    execute_song_context_action(weak, state_manager, all_songs, action).await;
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn fetch_album_page(
+    state_manager: &StateManager,
+    album: &Album,
+    page_token: Option<String>,
+) -> Option<(Vec<Song>, Option<String>)> {
     if let Some(extension_id) = album.extension.as_ref() {
         if let Ok(extension) = state_manager
             .get_extension_handler()
@@ -647,35 +701,43 @@ async fn fetch_songs_for_album(state_manager: &StateManager, album: Album) -> Ve
             match extension
                 .get_album_songs(RequestedAlbumSongsRequest {
                     album: Some(album.clone()),
-                    page_token: None,
+                    page_token,
                 })
                 .await
             {
-                Ok(response) => return response.songs,
+                Ok(response) => return Some((response.songs, response.next_page_token)),
                 Err(error) => {
-                    tracing::error!("Failed to fetch album songs from extension: {:?}", error)
+                    tracing::error!("Failed to fetch album songs from extension: {:?}", error);
+                    return None;
                 }
             }
         }
     }
+    if page_token.is_some() {
+        return None;
+    }
     match state_manager
         .get_database()
         .get_songs_by_options(GetSongOptions {
-            album: Some(album),
+            album: Some(album.clone()),
             ..Default::default()
         })
         .await
     {
-        Ok(songs) => songs,
+        Ok(songs) => Some((songs, None)),
         Err(error) => {
             tracing::error!("Failed to fetch songs for album: {:?}", error);
-            Vec::new()
+            None
         }
     }
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_songs_for_artist(state_manager: &StateManager, artist: Artist) -> Vec<Song> {
+async fn fetch_artist_page(
+    state_manager: &StateManager,
+    artist: &Artist,
+    page_token: Option<String>,
+) -> Option<(Vec<Song>, Option<String>)> {
     if let Some(extension_id) = artist.extension.as_ref() {
         if let Ok(extension) = state_manager
             .get_extension_handler()
@@ -684,29 +746,33 @@ async fn fetch_songs_for_artist(state_manager: &StateManager, artist: Artist) ->
             match extension
                 .get_artist_songs(RequestedArtistSongsRequest {
                     artist: Some(artist.clone()),
-                    page_token: None,
+                    page_token,
                 })
                 .await
             {
-                Ok(response) => return response.songs,
+                Ok(response) => return Some((response.songs, response.next_page_token)),
                 Err(error) => {
-                    tracing::error!("Failed to fetch artist songs from extension: {:?}", error)
+                    tracing::error!("Failed to fetch artist songs from extension: {:?}", error);
+                    return None;
                 }
             }
         }
     }
+    if page_token.is_some() {
+        return None;
+    }
     match state_manager
         .get_database()
         .get_songs_by_options(GetSongOptions {
-            artist: Some(artist),
+            artist: Some(artist.clone()),
             ..Default::default()
         })
         .await
     {
-        Ok(songs) => songs,
+        Ok(songs) => Some((songs, None)),
         Err(error) => {
             tracing::error!("Failed to fetch songs for artist: {:?}", error);
-            Vec::new()
+            None
         }
     }
 }
@@ -763,9 +829,33 @@ pub fn dispatch_album_context_action(
 
     tokio::spawn(
         async move {
+            if albums.len() == 1 {
+                let album = albums.into_iter().next().unwrap();
+                let sm = state_manager.clone();
+                dispatch_paginated_songs(weak, state_manager, &action, move |token| {
+                    let sm = sm.clone();
+                    let album = album.clone();
+                    async move { fetch_album_page(&sm, &album, token).await }
+                })
+                .await;
+                return;
+            }
             let mut all_songs = Vec::new();
             for album in albums {
-                all_songs.extend(fetch_songs_for_album(&state_manager, album).await);
+                let mut page_token = None;
+                let mut visited = HashSet::new();
+                while let Some((songs, next)) =
+                    fetch_album_page(&state_manager, &album, page_token).await
+                {
+                    all_songs.extend(songs);
+                    let Some(next) = next.filter(|t| !t.is_empty()) else {
+                        break;
+                    };
+                    if !visited.insert(next.clone()) {
+                        break;
+                    }
+                    page_token = Some(next);
+                }
             }
             execute_song_context_action(weak, state_manager, all_songs, &action).await;
         }
@@ -809,9 +899,33 @@ pub fn dispatch_artist_context_action(
 
     tokio::spawn(
         async move {
+            if artists.len() == 1 {
+                let artist = artists.into_iter().next().unwrap();
+                let sm = state_manager.clone();
+                dispatch_paginated_songs(weak, state_manager, &action, move |token| {
+                    let sm = sm.clone();
+                    let artist = artist.clone();
+                    async move { fetch_artist_page(&sm, &artist, token).await }
+                })
+                .await;
+                return;
+            }
             let mut all_songs = Vec::new();
             for artist in artists {
-                all_songs.extend(fetch_songs_for_artist(&state_manager, artist).await);
+                let mut page_token = None;
+                let mut visited = HashSet::new();
+                while let Some((songs, next)) =
+                    fetch_artist_page(&state_manager, &artist, page_token).await
+                {
+                    all_songs.extend(songs);
+                    let Some(next) = next.filter(|t| !t.is_empty()) else {
+                        break;
+                    };
+                    if !visited.insert(next.clone()) {
+                        break;
+                    }
+                    page_token = Some(next);
+                }
             }
             execute_song_context_action(weak, state_manager, all_songs, &action).await;
         }

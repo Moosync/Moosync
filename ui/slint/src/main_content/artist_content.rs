@@ -6,7 +6,7 @@ use state_manager::StateManager;
 
 use crate::{
     AppCallbacks, ArtistContentPageProps, ArtistsPageProps, ExtensionProviderItem, MainWindow,
-    SongModel,
+    SongDetailAction, SongModel,
     error::UiError,
     pages::PageHandler,
     utils::{EntityContentCoordinator, EntitySongProvider, IntoVec},
@@ -144,4 +144,9 @@ impl PageHandler for ArtistContentPageHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) { self.coordinator.on_hide(); }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn on_song_detail_action(&self, action: SongDetailAction, songs: &[Song]) -> bool {
+        self.coordinator.play_or_queue_all(action, songs.to_vec())
+    }
 }

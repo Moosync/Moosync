@@ -2,6 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     marker::PhantomData,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use extensions::{Extension, ExtensionGroupExt, ExtensionHandler};
@@ -11,9 +12,10 @@ use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 use songs_proto::moosync::types::Song;
 use state_manager::StateManager;
 use tracing::Instrument;
+use types::prelude::SongsExt;
 
 use crate::{
-    ExtensionProviderItem, MainWindow, SongModel,
+    ExtensionProviderItem, MainWindow, SongDetailAction, SongModel,
     error::UiError,
     utils::{IntoVec, make_lazy_song_model},
 };
@@ -24,6 +26,9 @@ pub struct ExtensionPaginationState {
     pub has_more: bool,
     pub is_loading: bool,
 }
+
+type ExtensionPageFetchResult = Result<(Vec<Song>, Option<String>), UiError>;
+type ExtensionPageBatchItem = (ExtensionDetail, ExtensionPageFetchResult);
 
 #[derive(Debug, Default)]
 pub struct ExtensionPaginationManager {
@@ -315,6 +320,69 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    async fn fetch_extension_page_batch(
+        state_manager: &StateManager,
+        scope: ExtensionProviderScope,
+        entity: P::Entity,
+        extensions_to_fetch: &HashMap<String, Option<String>>,
+    ) -> Vec<ExtensionPageBatchItem> {
+        let active_exts = state_manager
+            .get_extension_handler()
+            .get_extensions_with_scope(scope)
+            .await;
+
+        let mut stream = active_exts.with(|ext| {
+            let entity = entity.clone();
+            let page_token = extensions_to_fetch.get(ext.get_package_name()).cloned();
+            async move {
+                let page_token = page_token?;
+                let detail = ext.get_extension_detail();
+                let result = P::fetch_extension_songs(&ext, entity, page_token).await;
+                Some((detail, result))
+            }
+            .in_current_span()
+        });
+
+        let mut results = Vec::new();
+        while let Some(item) = stream.next().await {
+            if let Some(entry) = item {
+                results.push(entry);
+            }
+        }
+        results
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn apply_fetched_page_to_ui(
+        weak: &Weak<MainWindow>,
+        state_manager: &StateManager,
+        pagination: &Arc<Mutex<ExtensionPaginationManager>>,
+        detail: ExtensionDetail,
+        songs: Vec<Song>,
+        next_token: Option<String>,
+    ) {
+        let pagination = pagination.clone();
+        let package_name = detail.package_name.clone();
+        let state_manager_ui = state_manager.clone();
+        let _ = weak.upgrade_in_event_loop(move |window| {
+            let is_loading = {
+                let mut guard = pagination.lock().unwrap();
+                if !guard.contains_extension(&package_name) {
+                    return;
+                }
+                guard.update_after_fetch(&package_name, next_token);
+                guard.is_any_loading()
+            };
+
+            let mut current = P::get_songs(&window);
+            current.extend(map_songs_to_models(songs, Some(&detail)));
+            let model = make_lazy_song_model(&window, &state_manager_ui, current);
+            P::set_songs(&window, model);
+            P::set_loading(&window, is_loading);
+        });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn on_load_more_songs(&self) {
         let Some(scope) = P::extension_scope() else {
             return;
@@ -342,49 +410,25 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
 
         tokio::spawn(
             async move {
-                let active_exts = state_manager
-                    .get_extension_handler()
-                    .get_extensions_with_scope(scope)
-                    .await;
+                let results = Self::fetch_extension_page_batch(
+                    &state_manager,
+                    scope,
+                    entity,
+                    &extensions_to_fetch,
+                )
+                .await;
 
-                let mut stream = active_exts.with(|ext| {
-                    let entity = entity.clone();
-                    let page_token = extensions_to_fetch.get(ext.get_package_name()).cloned();
-                    async move {
-                        let page_token = page_token?;
-                        let detail = ext.get_extension_detail();
-                        let result = P::fetch_extension_songs(&ext, entity, page_token).await;
-                        Some((detail, result))
-                    }
-                    .in_current_span()
-                });
-
-                while let Some(item) = stream.next().await {
-                    let Some((detail, result)) = item else {
-                        continue;
-                    };
+                for (detail, result) in results {
                     match result {
                         Ok((songs, next_token)) => {
-                            let pagination = pagination.clone();
-                            let package_name = detail.package_name.clone();
-                            let state_manager_ui = state_manager.clone();
-                            let _ = weak.upgrade_in_event_loop(move |window| {
-                                let is_loading = {
-                                    let mut guard = pagination.lock().unwrap();
-                                    if !guard.contains_extension(&package_name) {
-                                        return;
-                                    }
-                                    guard.update_after_fetch(&package_name, next_token);
-                                    guard.is_any_loading()
-                                };
-
-                                let mut current = P::get_songs(&window);
-                                current.extend(map_songs_to_models(songs, Some(&detail)));
-                                let model =
-                                    make_lazy_song_model(&window, &state_manager_ui, current);
-                                P::set_songs(&window, model);
-                                P::set_loading(&window, is_loading);
-                            });
+                            Self::apply_fetched_page_to_ui(
+                                &weak,
+                                &state_manager,
+                                &pagination,
+                                detail,
+                                songs,
+                                next_token,
+                            );
                         }
                         Err(error) => {
                             tracing::error!(
@@ -406,6 +450,125 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             }
             .in_current_span(),
         );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn play_or_queue_all(
+        &self,
+        action: SongDetailAction,
+        initial_songs: Vec<Song>,
+    ) -> bool {
+        let Some(main_window) = self.weak.upgrade() else {
+            return false;
+        };
+        let current_count = P::get_songs(&main_window).len();
+        if initial_songs.is_empty() || initial_songs.len() < current_count {
+            return false;
+        }
+
+        let (entity, _) = P::get_entity(&main_window);
+        let state_manager = self.state_manager.clone();
+        let weak = self.weak.clone();
+        let pagination = self.pagination.clone();
+
+        tokio::spawn(
+            async move {
+                let mut seen_ids: HashSet<String> = initial_songs
+                    .iter()
+                    .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+                    .collect();
+
+                let queue = state_manager.get_player_handler();
+                match action {
+                    SongDetailAction::Play => queue.play_now(initial_songs).await,
+                    SongDetailAction::AddToQueue => queue.add_to_queue(initial_songs).await,
+                }
+
+                let Some(scope) = P::extension_scope() else {
+                    return;
+                };
+
+                loop {
+                    let (extensions_to_fetch, any_loading): (HashMap<String, Option<String>>, bool) = {
+                        let mut guard = pagination.lock().unwrap();
+                        let to_fetch: HashMap<String, Option<String>> =
+                            guard.load_more().into_iter().collect();
+                        let loading = guard.is_any_loading();
+                        (to_fetch, loading)
+                    };
+
+                    if extensions_to_fetch.is_empty() {
+                        if !any_loading {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+
+                    let _ = weak.upgrade_in_event_loop(|window| {
+                        P::set_loading(&window, true);
+                    });
+
+                    let results = Self::fetch_extension_page_batch(
+                        &state_manager,
+                        scope,
+                        entity.clone(),
+                        &extensions_to_fetch,
+                    )
+                    .await;
+
+                    if results.is_empty() {
+                        break;
+                    }
+
+                    for (detail, result) in results {
+                        match result {
+                            Ok((songs, next_token)) => {
+                                let to_enqueue: Vec<Song> = songs
+                                    .iter()
+                                    .filter(|s| {
+                                        let Some(id) = s.get_id() else {
+                                            return true;
+                                        };
+                                        seen_ids.insert(id.into_owned())
+                                    })
+                                    .cloned()
+                                    .collect();
+                                Self::apply_fetched_page_to_ui(
+                                    &weak,
+                                    &state_manager,
+                                    &pagination,
+                                    detail,
+                                    songs,
+                                    next_token,
+                                );
+                                if !to_enqueue.is_empty() {
+                                    queue.add_to_queue(to_enqueue).await;
+                                }
+                            }
+                            Err(error) => {
+                                tracing::error!(
+                                    "Failed to fetch next page for play all from {}: {:?}",
+                                    detail.package_name,
+                                    error
+                                );
+                                let is_loading = {
+                                    let mut guard = pagination.lock().unwrap();
+                                    guard.mark_error(&detail.package_name);
+                                    guard.is_any_loading()
+                                };
+                                let _ = weak.upgrade_in_event_loop(move |window| {
+                                    P::set_loading(&window, is_loading);
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            .in_current_span(),
+        );
+
+        true
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

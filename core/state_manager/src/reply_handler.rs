@@ -16,6 +16,7 @@ use extensions_proto::{
     },
     struct_proto::google::protobuf::{Value as StructValue, value::Kind as StructValueKind},
 };
+use player::PlayerHandler;
 use preferences_proto::moosync::types::{
     PreferenceItem, preference_value::Value as PreferenceRawValue,
 };
@@ -531,6 +532,19 @@ impl ReplyHandler for StateReplyHandler {
     ) -> Result<NotifyPlayerEventResponse, ExtensionError> {
         let extensions = self.state_manager.get_extension_handler();
         let extension = extensions.get_extension(package_name)?;
+        let active_player_id = self
+            .state_manager
+            .plugins
+            .get::<PlayerHandler>()
+            .get_active_player_id();
+        if active_player_id.as_deref() != Some(extension.get_player_id()) {
+            tracing::debug!(
+                "Ignoring player event from inactive extension {} (active player: {:?})",
+                package_name,
+                active_player_id
+            );
+            return Ok(NotifyPlayerEventResponse {});
+        }
         extension.notify_player_event(req)
     }
 

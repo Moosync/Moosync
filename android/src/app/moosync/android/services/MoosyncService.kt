@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.session.MediaSession
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -22,6 +23,7 @@ open class MoosyncService : Service() {
     private lateinit var mediaSessionHandler: MediaSessionHandler
     private lateinit var notificationHandler: NotificationHandler
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     @Volatile private var hasAudioFocus: Boolean = false
@@ -58,6 +60,16 @@ open class MoosyncService : Service() {
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Moosync::PlaybackWakeLock").apply {
+            setReferenceCounted(false)
+        }
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = wifiManager.createWifiLock(wifiMode, "Moosync::PlaybackWifiLock").apply {
             setReferenceCounted(false)
         }
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -116,7 +128,7 @@ open class MoosyncService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notificationHandler.notification!!,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             )
         } else {
             startForeground(NOTIFICATION_ID, notificationHandler.notification!!)
@@ -200,6 +212,9 @@ open class MoosyncService : Service() {
                 stopForeground(true)
             }
         } catch (_: Exception) {}
+        try {
+            MainActivity.instance?.get()?.finishAndRemoveTask()
+        } catch (_: Exception) {}
         stopSelf()
         android.os.Process.killProcess(android.os.Process.myPid())
         kotlin.system.exitProcess(0)
@@ -210,6 +225,9 @@ open class MoosyncService : Service() {
             if (wakeLock?.isHeld == false) {
                 wakeLock?.acquire()
             }
+            if (wifiLock?.isHeld == false) {
+                wifiLock?.acquire()
+            }
         } catch (e: Exception) {
             Log.w("MoosyncAndroid", "Failed to acquire WakeLock: ${e.message}")
         }
@@ -219,6 +237,9 @@ open class MoosyncService : Service() {
         try {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
+            }
+            if (wifiLock?.isHeld == true) {
+                wifiLock?.release()
             }
         } catch (e: Exception) {
             Log.w("MoosyncAndroid", "Failed to release WakeLock: ${e.message}")
@@ -364,12 +385,6 @@ open class MoosyncService : Service() {
                     svc.notificationHandler.updatePlayerState(false)
                 }
                 svc.releaseWakeLock()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    svc.stopForeground(STOP_FOREGROUND_DETACH)
-                } else {
-                    @Suppress("DEPRECATION")
-                    svc.stopForeground(false)
-                }
             }
         }
 
@@ -383,6 +398,15 @@ open class MoosyncService : Service() {
                 svc.releaseWakeLock()
                 svc.abandonAudioFocus()
                 svc.notificationHandler.clearNotification()
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        svc.stopForeground(STOP_FOREGROUND_REMOVE)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        svc.stopForeground(true)
+                    }
+                } catch (_: Exception) {}
+                svc.stopSelf()
                 svc.checkShouldKillApp()
             }
         }

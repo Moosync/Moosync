@@ -2,7 +2,10 @@ use std::{
     future::Future,
     path::PathBuf,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use songs_proto::moosync::types::{Playlist, Song};
@@ -62,6 +65,7 @@ pub struct ScannerHolder {
     context: Box<dyn ScannerContext>,
     config: Mutex<ScannerConfig>,
     subscribers: Mutex<Vec<tokio::sync::mpsc::UnboundedSender<ScanProgress>>>,
+    is_scanning: Arc<AtomicBool>,
 }
 
 #[plugin_macro::generate]
@@ -83,8 +87,12 @@ impl ScannerHolder {
             context,
             config: Mutex::new(ScannerConfig::default()),
             subscribers: Mutex::new(Vec::new()),
+            is_scanning: Arc::new(AtomicBool::new(false)),
         }
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_scanning(&self) -> bool { self.is_scanning.load(Ordering::Acquire) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_scan_dirs(&self, dirs: Vec<PathBuf>) {
@@ -200,8 +208,13 @@ impl ScannerHolder {
             Vec::new()
         };
 
+        let is_scanning_progress = Arc::clone(&self.is_scanning);
+        is_scanning_progress.store(true, Ordering::Release);
+
+        let subscribers_cb = subscribers.clone();
         let on_progress: OnProgressUpdated = Box::new(move |progress| {
-            for tx in &subscribers {
+            is_scanning_progress.store(progress != ScanProgress::STOPPED, Ordering::Release);
+            for tx in &subscribers_cb {
                 let _ = tx.send(progress);
             }
         });
@@ -214,9 +227,17 @@ impl ScannerHolder {
             scan_threads,
         };
 
-        self.context
+        let res = self
+            .context
             .scan(params, &on_song, &on_playlist, &on_progress)
-            .await
+            .await;
+
+        if self.is_scanning.swap(false, Ordering::Release) {
+            for tx in &subscribers {
+                let _ = tx.send(ScanProgress::STOPPED);
+            }
+        }
+        res
     }
 }
 

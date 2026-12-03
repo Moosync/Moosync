@@ -39,6 +39,11 @@ pub(crate) fn get_valid_src(song: &'_ Song) -> Result<ValidSrc<'_>, PlayerError>
     Err(PlayerError::NoSrcFound(Box::new(song.clone())))
 }
 
+pub struct FallbackResolution {
+    pub extension: Option<String>,
+    pub response: PlaybackDetailsRequestedResponse,
+}
+
 #[async_trait]
 pub trait SourceResolver: Send + Sync {
     async fn resolve(
@@ -52,6 +57,19 @@ pub trait SourceResolver: Send + Sync {
         song: &Song,
         is_prefetch: bool,
     ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>>;
+
+    async fn resolve_fallback_excluding(
+        &self,
+        song: &Song,
+        is_prefetch: bool,
+        _excluded_extensions: &[String],
+    ) -> Result<FallbackResolution, Box<dyn Error + Send + Sync>> {
+        let response = self.resolve_fallback(song, is_prefetch).await?;
+        Ok(FallbackResolution {
+            extension: None,
+            response,
+        })
+    }
 }
 
 pub(crate) struct SourceResolverHolder {
@@ -114,6 +132,35 @@ impl SourceResolverHolder {
             .await
             .map_err(|e| {
                 PlayerError::PlaybackUrlResolutionFailed(format!("Resolver failed: {}", e))
+            })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn resolve_fallback_excluding(
+        &self,
+        song: &Song,
+        is_prefetch: bool,
+        excluded_extensions: &[String],
+    ) -> Result<FallbackResolution, PlayerError> {
+        let resolver = {
+            let resolver_lock = self.resolver.lock().unwrap();
+            let Some(ref resolver) = *resolver_lock else {
+                return Err(PlayerError::PlaybackUrlResolutionFailed(
+                    "Resolver not set".to_string(),
+                ));
+            };
+            resolver.clone()
+        };
+        tracing::debug!(
+            "Resolving fallback playback details for song (excluding {:?}): {:?}",
+            excluded_extensions,
+            song
+        );
+        resolver
+            .resolve_fallback_excluding(song, is_prefetch, excluded_extensions)
+            .await
+            .map_err(|e| {
+                PlayerError::PlaybackUrlResolutionFailed(format!("Fallback resolver failed: {}", e))
             })
     }
 }

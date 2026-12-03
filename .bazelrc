@@ -43,7 +43,6 @@ common --action_env=ANDROID_SDK_ROOT
 # build --define=rust_nostd_alloc_profile=opt-0
 
 build:release -c opt
-build:release --copt=-march=native
 build:release --strip=always
 build:release --@rules_rust//rust/settings:lto=fat
 build:release --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=3
@@ -54,7 +53,10 @@ build:release --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=1
 build:release --@rules_rust//rust/settings:extra_rustc_flag=-Cincremental=false
 build:release --@rules_rust//rust/settings:toolchain_generated_sysroot=True
 build:release --@rules_rust//rust/settings:extra_rustc_flag=-Cembed-bitcode=yes
-build:release --@rules_rust//rust/settings:extra_rustc_flag=-Ctarget-cpu=native
+
+build:release_native --config=release
+build:release_native --copt=-march=native
+build:release_native --@rules_rust//rust/settings:extra_rustc_flag=-Ctarget-cpu=native
 
 # Fix Bazel Android tools build by using Java 24 toolchain for host tools
 build --tool_java_language_version=17

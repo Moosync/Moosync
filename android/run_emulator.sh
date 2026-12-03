@@ -30,7 +30,7 @@ if [ -z "$RUNNING_DEV" ]; then
 fi
 
 echo "Installing APK: $APK_FILE..."
-adb install -r -g "$APK_FILE"
+adb install --user 0 -r -g "$APK_FILE"
 
 echo "Clearing logcat and launching Moosync Mobile..."
 adb logcat -c || true

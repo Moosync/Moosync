@@ -1,6 +1,8 @@
 use std::{
-    mem,
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -10,7 +12,10 @@ use extensions_proto::moosync::types::{
 };
 use songs_proto::moosync::types::Song;
 use tokio::{
-    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    sync::{
+        Mutex as AsyncMutex,
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    },
     task::AbortHandle,
 };
 use tracing::Instrument;
@@ -27,12 +32,17 @@ struct ActivePlayer {
     listener_handle: AbortHandle,
 }
 
-pub struct MuxPlayer {
-    players: RwLock<Vec<Arc<dyn AudioPlayerContext>>>,
-    active: Mutex<ActivePlayer>,
+struct TransitionState {
+    active: ActivePlayer,
     /// Outgoing player during a cross-player crossfade (e.g. Rodio -> Spotify)
     /// that is currently fading out while the new active player fades in.
-    fading_out_player: RwLock<Option<Arc<dyn AudioPlayerContext>>>,
+    fading_out_player: Option<Arc<dyn AudioPlayerContext>>,
+}
+
+pub struct MuxPlayer {
+    players: RwLock<Vec<Arc<dyn AudioPlayerContext>>>,
+    active_idx: AtomicUsize,
+    transition: AsyncMutex<TransitionState>,
     audio_config: RwLock<PlaybackAudioConfig>,
     events_tx: RwLock<UnboundedSender<PlayerEvent>>,
     pub on_ended_callback: SubscriberList<()>,
@@ -89,11 +99,14 @@ impl MuxPlayer {
 
         Self {
             players: RwLock::new(players),
-            active: Mutex::new(ActivePlayer {
-                idx: 0,
-                listener_handle,
+            active_idx: AtomicUsize::new(0),
+            transition: AsyncMutex::new(TransitionState {
+                active: ActivePlayer {
+                    idx: 0,
+                    listener_handle,
+                },
+                fading_out_player: None,
             }),
-            fading_out_player: RwLock::new(None),
             audio_config: RwLock::new(PlaybackAudioConfig::default()),
             events_tx: RwLock::new(events_tx),
             on_ended_callback,
@@ -135,9 +148,11 @@ impl MuxPlayer {
     pub fn remove_player(&self, id: &str) {
         let mut players = self.players.write().unwrap();
         players.retain(|existing| existing.get_id() != id);
-        let mut active = self.active.lock().unwrap();
-        if active.idx >= players.len() && !players.is_empty() {
-            active.idx = 0;
+        if self.active_idx.load(Ordering::Acquire) >= players.len() && !players.is_empty() {
+            self.active_idx.store(0, Ordering::Release);
+            if let Ok(mut transition) = self.transition.try_lock() {
+                transition.active.idx = 0;
+            }
         }
     }
 
@@ -154,7 +169,7 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_active_player(&self) -> Option<Arc<dyn AudioPlayerContext>> {
         let players = self.players.read().unwrap();
-        let idx = self.active.lock().unwrap().idx;
+        let idx = self.active_idx.load(Ordering::Acquire);
         players.get(idx).cloned()
     }
 
@@ -188,8 +203,27 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    async fn stop_other_players(&self, transition: &mut TransitionState, keep_idx: Option<usize>) {
+        if let Some(fading_out) = transition.fading_out_player.take()
+            && let Err(err) = fading_out.stop().await
+        {
+            tracing::error!("Failed to stop fading-out player: {:?}", err);
+        }
+
+        let players = self.players.read().unwrap().clone();
+        for (player_idx, other_player) in players.into_iter().enumerate() {
+            if Some(player_idx) != keep_idx
+                && let Err(err) = other_player.stop().await
+            {
+                tracing::error!("Failed to stop non-active player {}: {:?}", player_idx, err);
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn switch_to_player<'a>(
         &self,
+        transition: &mut TransitionState,
         idx: usize,
         player: &Arc<dyn AudioPlayerContext>,
         src: &ValidSrc<'a>,
@@ -204,30 +238,28 @@ impl MuxPlayer {
         );
         *self.events_tx.write().unwrap() = new_events_tx;
 
-        let prev_idx = {
-            let mut active = self.active.lock().unwrap();
-            active.listener_handle.abort();
-            active.listener_handle = new_handle;
-            mem::replace(&mut active.idx, idx)
-        };
-        if prev_idx != idx {
-            let prev_player = {
-                let players = self.players.read().unwrap();
-                players.get(prev_idx).cloned()
-            };
-            if let Some(prev) = prev_player
-                && let Err(e) = prev.stop().await
-            {
-                tracing::error!("Failed to stop previous player {}: {:?}", prev_idx, e);
-            }
-        }
+        transition.active.listener_handle.abort();
+        transition.active.listener_handle = new_handle;
+        transition.active.idx = idx;
+        self.active_idx.store(idx, Ordering::Release);
+        self.stop_other_players(transition, Some(idx)).await;
 
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_src<'a>(&self, src: ValidSrc<'a>) -> Result<(), PlayerError> {
-        let current_idx = self.active.lock().unwrap().idx;
+        let mut transition = self.transition.lock().await;
+        self.load_src_locked(&mut transition, src).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn load_src_locked<'a>(
+        &self,
+        transition: &mut TransitionState,
+        src: ValidSrc<'a>,
+    ) -> Result<(), PlayerError> {
+        let current_idx = transition.active.idx;
         let active_player = {
             let players = self.players.read().unwrap();
             players.get(current_idx).cloned()
@@ -236,6 +268,7 @@ impl MuxPlayer {
         if let Some(player) = active_player
             && player.can_play(&src).await
         {
+            self.stop_other_players(transition, Some(current_idx)).await;
             let events_tx = self.events_tx.read().unwrap().clone();
             match player.set_src(src.clone(), events_tx).await {
                 Ok(()) => return Ok(()),
@@ -255,7 +288,7 @@ impl MuxPlayer {
                 continue;
             }
             if player.can_play(&src).await {
-                match self.switch_to_player(idx, &player, &src).await {
+                match self.switch_to_player(transition, idx, &player, &src).await {
                     Ok(()) => return Ok(()),
                     Err(e) => {
                         tracing::error!("Failed to set src on player {}: {:?}", idx, e);
@@ -288,12 +321,20 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn try_player_by_id(&self, target_id: &str, src: &ValidSrc<'_>) -> bool {
+    async fn try_player_by_id(
+        &self,
+        transition: &mut TransitionState,
+        target_id: &str,
+        src: &ValidSrc<'_>,
+    ) -> bool {
         let players = self.players.read().unwrap().clone();
         for (idx, player) in players.into_iter().enumerate() {
             if player.get_id() == target_id
                 && player.can_play(src).await
-                && self.switch_to_player(idx, &player, src).await.is_ok()
+                && self
+                    .switch_to_player(transition, idx, &player, src)
+                    .await
+                    .is_ok()
             {
                 return true;
             }
@@ -304,6 +345,7 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn try_other_extension_players(
         &self,
+        transition: &mut TransitionState,
         exclude_id: Option<&str>,
         src: &ValidSrc<'_>,
     ) -> bool {
@@ -313,7 +355,10 @@ impl MuxPlayer {
             if pid.starts_with("extension:")
                 && exclude_id != Some(pid)
                 && player.can_play(src).await
-                && self.switch_to_player(idx, &player, src).await.is_ok()
+                && self
+                    .switch_to_player(transition, idx, &player, src)
+                    .await
+                    .is_ok()
             {
                 return true;
             }
@@ -331,10 +376,11 @@ impl MuxPlayer {
         &self,
         song: &Song,
     ) -> Result<Option<Duration>, PlayerError> {
+        let mut transition = self.transition.lock().await;
         // 1. Check if we already have a playback url/valid src, if yes try to
         //    play it
         if let Ok(src) = get_valid_src(song)
-            && self.load_src(src).await.is_ok()
+            && self.load_src_locked(&mut transition, src).await.is_ok()
         {
             return Ok(None);
         }
@@ -348,7 +394,7 @@ impl MuxPlayer {
                 .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
             let src =
                 ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
-            if self.load_src(src).await.is_ok() {
+            if self.load_src_locked(&mut transition, src).await.is_ok() {
                 return Ok(duration);
             }
         }
@@ -367,7 +413,7 @@ impl MuxPlayer {
         //    yes try to play the song through that extension (rely on can_play)
         if let Some(ref target_id) = origin_player_id
             && let Some(ref src) = candidate_src
-            && self.try_player_by_id(target_id, src).await
+            && self.try_player_by_id(&mut transition, target_id, src).await
         {
             return Ok(None);
         }
@@ -380,7 +426,7 @@ impl MuxPlayer {
                 .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
             let src =
                 ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
-            if self.load_src(src).await.is_ok() {
+            if self.load_src_locked(&mut transition, src).await.is_ok() {
                 return Ok(duration);
             }
         }
@@ -389,7 +435,7 @@ impl MuxPlayer {
         // provider
         if let Some(ref src) = candidate_src
             && self
-                .try_other_extension_players(origin_player_id.as_deref(), src)
+                .try_other_extension_players(&mut transition, origin_player_id.as_deref(), src)
                 .await
         {
             return Ok(None);
@@ -417,7 +463,7 @@ impl MuxPlayer {
         &self,
         src: &ValidSrc<'_>,
     ) -> Option<(usize, Arc<dyn AudioPlayerContext>)> {
-        let current_idx = self.active.lock().unwrap().idx;
+        let current_idx = self.active_idx.load(Ordering::Acquire);
         let players = self.players.read().unwrap().clone();
         if let Some(player) = players.get(current_idx)
             && player.can_play(src).await
@@ -506,7 +552,7 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn queue_next_song(&self, song: &Song) -> Result<bool, PlayerError> {
         let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
-        let current_idx = self.active.lock().unwrap().idx;
+        let current_idx = self.active_idx.load(Ordering::Acquire);
         if target_idx != current_idx {
             return Ok(false);
         }
@@ -539,8 +585,9 @@ impl MuxPlayer {
         song: &Song,
         duration: Duration,
     ) -> Result<bool, PlayerError> {
+        let mut transition = self.transition.lock().await;
         let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
-        let current_idx = self.active.lock().unwrap().idx;
+        let current_idx = transition.active.idx;
         let current_player = self.get_active_player();
 
         // Scenario 1: Same player (e.g. Rodio -> Rodio, or Spotify -> Spotify).
@@ -565,8 +612,7 @@ impl MuxPlayer {
         // Spotify Soloist -> Rodio). Stop any previous fading-out player, then
         // fade out the outgoing player in parallel with fading in the incoming
         // player.
-        let prev_fading_out = self.fading_out_player.write().unwrap().take();
-        if let Some(prev) = prev_fading_out {
+        if let Some(prev) = transition.fading_out_player.take() {
             let _ = prev.stop().await;
         }
         let (new_events_tx, new_events_rx) = unbounded_channel();
@@ -577,7 +623,7 @@ impl MuxPlayer {
             );
             out_res?;
             in_res?;
-            *self.fading_out_player.write().unwrap() = Some(current);
+            transition.fading_out_player = Some(current);
         } else {
             target_player
                 .fade_in_src(src, duration, new_events_tx.clone())
@@ -590,10 +636,10 @@ impl MuxPlayer {
             self.on_player_event.clone(),
         );
         *self.events_tx.write().unwrap() = new_events_tx;
-        let mut active = self.active.lock().unwrap();
-        active.listener_handle.abort();
-        active.listener_handle = new_handle;
-        active.idx = target_idx;
+        transition.active.listener_handle.abort();
+        transition.active.listener_handle = new_handle;
+        transition.active.idx = target_idx;
+        self.active_idx.store(target_idx, Ordering::Release);
         Ok(true)
     }
 
@@ -602,7 +648,7 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
-        let fading_out = self.fading_out_player.read().unwrap().clone();
+        let fading_out = self.transition.lock().await.fading_out_player.clone();
         if let Some(fading_out) = fading_out {
             let _ = fading_out.play().await;
         }
@@ -614,7 +660,7 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
-        let fading_out = self.fading_out_player.read().unwrap().clone();
+        let fading_out = self.transition.lock().await.fading_out_player.clone();
         if let Some(fading_out) = fading_out {
             let _ = fading_out.pause().await;
         }
@@ -623,14 +669,13 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) -> Result<(), PlayerError> {
-        let fading_out = self.fading_out_player.write().unwrap().take();
-        if let Some(fading_out) = fading_out {
-            let _ = fading_out.stop().await;
-        }
-        let Some(player) = self.get_active_player() else {
+        let mut transition = self.transition.lock().await;
+        let active_player = self.get_active_player();
+        self.stop_other_players(&mut transition, None).await;
+        if active_player.is_none() {
             return Err(PlayerError::NoActivePlayer);
-        };
-        player.stop().await
+        }
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -638,7 +683,7 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
-        let fading_out = self.fading_out_player.read().unwrap().clone();
+        let fading_out = self.transition.lock().await.fading_out_player.clone();
         if let Some(fading_out) = fading_out {
             let _ = fading_out.set_volume(volume).await;
         }
@@ -647,7 +692,7 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn seek(&self, position: Duration) -> Result<(), PlayerError> {
-        let fading_out = self.fading_out_player.write().unwrap().take();
+        let fading_out = self.transition.lock().await.fading_out_player.take();
         if let Some(fading_out) = fading_out {
             let _ = fading_out.stop().await;
         }

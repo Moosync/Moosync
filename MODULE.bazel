@@ -70,13 +70,21 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 http_file(
     name = "termux_glibc_x86_64",
     sha256 = "a09a3649a0febc5b04e30756f1599958f33f2f50a7db1b271c2320337d6cf0de",
-    urls = ["https://service.termux-pacman.dev/gpkg/x86_64/glibc-2.44-0-x86_64.pkg.tar.xz"],
+    urls = [
+        "https://mirror.clarkson.edu/termux-pacman/gpkg/x86_64/glibc-2.44-0-x86_64.pkg.tar.xz",
+        "https://ftp.agdsn.de/termux-pacman/gpkg/x86_64/glibc-2.44-0-x86_64.pkg.tar.xz",
+        "https://service.termux-pacman.dev/gpkg/x86_64/glibc-2.44-0-x86_64.pkg.tar.xz",
+    ],
 )
 
 http_file(
     name = "termux_glibc_arm64",
     sha256 = "8725a20d85fa35a094cf092286295668fd5292247128c4bb8101585ba063799c",
-    urls = ["https://service.termux-pacman.dev/gpkg/aarch64/glibc-2.44-0-aarch64.pkg.tar.xz"],
+    urls = [
+        "https://mirror.clarkson.edu/termux-pacman/gpkg/aarch64/glibc-2.44-0-aarch64.pkg.tar.xz",
+        "https://ftp.agdsn.de/termux-pacman/gpkg/aarch64/glibc-2.44-0-aarch64.pkg.tar.xz",
+        "https://service.termux-pacman.dev/gpkg/aarch64/glibc-2.44-0-aarch64.pkg.tar.xz",
+    ],
 )
 
 include("//modules:maven.MODULE.bazel")

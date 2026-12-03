@@ -133,6 +133,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Update APT Package Lists
+        if: runner.os == 'Linux'
+        run: sudo apt-get update
+
       - name: Install Common Linux Dependencies
         if: runner.os == 'Linux'
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
@@ -141,7 +145,16 @@ jobs:
             nasm yasm autoconf automake libtool pkg-config make build-essential clang
             libasound2-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libfontconfig1-dev
             nsis lld libdbus-1-dev libpulse-dev
-          version: 1.1
+          version: 1.2
+
+      - name: Verify Common Linux Dependencies
+        if: runner.os == 'Linux'
+        run: |
+          for pkg in nasm yasm autoconf automake libtool pkg-config make build-essential clang \
+            libasound2-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libfontconfig1-dev \
+            nsis lld libdbus-1-dev libpulse-dev; do
+            dpkg -s "$pkg" >/dev/null 2>&1 || { echo "Error: $pkg is not installed" >&2; exit 1; }
+          done
 
       - name: Install Dependencies (macOS)
         if: runner.os == 'macOS'
@@ -174,17 +187,6 @@ jobs:
       - name: Install NDK (Android)
         if: contains(matrix.target, 'android')
         run: yes | sdkmanager "ndk;30.0.16248370"
-
-      - name: Setup Android Debug Keystore
-        if: contains(matrix.target, 'android')
-        env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Error: ANDROID_DEBUG_KEYSTORE_BASE64 secret is required" >&2
-            exit 1
-          fi
-          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > android/moosync_debug.keystore
 
       - uses: bazel-contrib/setup-bazel@8310a45e30297e76bc8fbae427fb6068efa01eb8 # v0.16.0
         with:
@@ -230,25 +232,24 @@ jobs:
       - name: Sign Prod Android APK
         if: contains(matrix.target, 'android') && (startsWith(github.ref, 'refs/heads/release') || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true'))
         env:
-          ANDROID_PROD_KEYSTORE_BASE64: ${{ secrets.ANDROID_PROD_KEYSTORE_BASE64 }}
-          ANDROID_PROD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_PROD_KEYSTORE_PASSWORD }}
-          ANDROID_PROD_KEY_ALIAS: ${{ secrets.ANDROID_PROD_KEY_ALIAS }}
-          ANDROID_PROD_KEY_PASSWORD: ${{ secrets.ANDROID_PROD_KEY_PASSWORD }}
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_PROD_KEYSTORE_BASE64" ]; then
-            echo "ANDROID_PROD_KEYSTORE_BASE64 not set; keeping Bazel-signed APK."
+          if [ -z "$ANDROID_KEY_BASE64" ]; then
+            echo "ANDROID_KEY_BASE64 not set; keeping Bazel-signed APK."
             exit 0
           fi
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          printf '%s' "$ANDROID_PROD_KEYSTORE_BASE64" | base64 -d > /tmp/prod.keystore
+          printf '%s' "$ANDROID_KEY_BASE64" | base64 -d > /tmp/prod.keystore
           trap 'rm -f /tmp/prod.keystore' EXIT
           cp -L ${{ matrix.artifact_path_base }}/moosync_apk_unsigned.apk /tmp/unsigned.apk
           "$BUILD_TOOLS_DIR/zipalign" -p -f 4 /tmp/unsigned.apk /tmp/aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks /tmp/prod.keystore \
-            --ks-pass "env:ANDROID_PROD_KEYSTORE_PASSWORD" \
-            --ks-key-alias "$ANDROID_PROD_KEY_ALIAS" \
-            --key-pass "env:ANDROID_PROD_KEY_PASSWORD" \
+            --ks-pass "env:ANDROID_KEY_PASSWORD" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --key-pass "env:ANDROID_KEY_PASSWORD" \
             --out "dist/${{ matrix.rename_to }}" \
             /tmp/aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "dist/${{ matrix.rename_to }}"

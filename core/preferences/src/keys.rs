@@ -776,9 +776,9 @@ define_preferences! {
         subtitle: "Target loudness preset when volume normalization is enabled",
         default_string: "normal",
         options: [
-            ("quiet", "Quiet (-23 LUFS)"),
-            ("normal", "Normal (-14 LUFS)"),
-            ("loud", "Loud (-11 LUFS)"),
+            ("quiet", "Quiet"),
+            ("normal", "Normal"),
+            ("loud", "Loud"),
         ],
     };
 }

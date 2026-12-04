@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-12-03 18:52\n"
+"PO-Revision-Date: 2026-12-04 19:17\n"
 "Language: ru_RU\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -685,425 +685,425 @@ msgstr "ПРЕДУПРЕЖДЕНИЕ БЕЗОПАСНОСТИ: ПРИРОДНЫ�
 
 #: ui/slint/src/common/binary_permission_warning.slint:40
 msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
-msgstr ""
+msgstr "Это расширение запрашивает разрешение на выполнение исполняемых файлов в вашей системе. Недоверенные исполняемые файлы могут получить полный доступ к вашей машине, нарушить конфиденциальные данные или выполнить произвольный код. Подтвердить это расширение только если вы доверяете разработчику и проверяете бинарные контрольные суммы."
 
 #: ui/slint/src/common/binary_permission_warning.slint:56
 msgid "Binary Name: "
-msgstr ""
+msgstr "Двоичное имя: "
 
 #: ui/slint/src/common/binary_permission_warning.slint:69
 msgid "Binary Justification: "
-msgstr ""
+msgstr "Двоичное обоснование: "
 
 #: ui/slint/src/common/binary_permission_warning.slint:69
 msgid "No justification provided"
-msgstr ""
+msgstr "Обоснование не представлено"
 
 #: ui/slint/src/common/binary_permission_warning.slint:70
 msgid "Justification: "
-msgstr ""
+msgstr "Обоснование: "
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:35
 msgid "Database Song Events"
-msgstr ""
+msgstr "События песни базы данных"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:36
 msgid "Database Playlist Events"
-msgstr ""
+msgstr "События плейлиста базы данных"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:39
 msgid "Player Provider"
-msgstr ""
+msgstr "Провайдер"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:40
 msgid "Provider"
-msgstr ""
+msgstr "Поставщик"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:128
 msgid "SECURITY WARNING: UNSIGNED EXTENSION"
-msgstr ""
+msgstr "ПРЕДУПРЕЖДЕНИЕ БЕЗОПАСНОСТИ: НЕОБХОДИМОЕ РАСХОД"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:135
 msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
-msgstr ""
+msgstr "Это расширение не подписано доверенным ключом реестра. Его целостность и публикация не могут быть проверены. Разрешите это расширение только если вы создаете его самостоятельно или полностью доверяете его источнику."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:186
 msgid "Capabilities"
-msgstr ""
+msgstr "Способности"
 
 #: ui/slint/src/common/extension_details_modal.slint:171
 msgid "Extension Installation Request: Review permissions and justifications below before approving."
-msgstr ""
+msgstr "Запрос на установку расширения: перед утверждением проверьте права доступа и оправдания."
 
 #: ui/slint/src/common/extension_details_modal.slint:255
 msgid "Extension Failed to Load"
-msgstr ""
+msgstr "Расширение не удалось загрузить"
 
 #: ui/slint/src/common/extension_details_modal.slint:350
 msgid "Network Justification: "
-msgstr ""
+msgstr "Обоснование сети: "
 
 #: ui/slint/src/common/extension_details_modal.slint:399
 msgid "Filesystem Justification: "
-msgstr ""
+msgstr "Обоснование файловой системы: "
 
 #: ui/slint/src/common/extension_details_modal.slint:463
 msgid "Scope Justification: "
-msgstr ""
+msgstr "Обоснование рамок: "
 
 #: ui/slint/src/common/extension_details_modal.slint:482
 msgid "Reject"
-msgstr ""
+msgstr "Отклонить"
 
 #: ui/slint/src/common/extension_details_modal.slint:483
 msgid "Reject Extension Installation"
-msgstr ""
+msgstr "Отклонить установку расширения"
 
 #: ui/slint/src/common/extension_details_modal.slint:492
 msgid "Approve & Install"
-msgstr ""
+msgstr "Одобрить и установить"
 
 #: ui/slint/src/common/extension_details_modal.slint:493
 msgid "Approve Extension Installation"
-msgstr ""
+msgstr "Утвердить установку расширения"
 
 #: ui/slint/src/common/extension_provider_menu_mobile.slint:85
 msgid "Filter by Extension"
-msgstr ""
+msgstr "Фильтровать по Расширению"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:79
 msgid "Authentication Error"
-msgstr ""
+msgstr "Ошибка аутентификации"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:145
 msgid "Visit the URL below in your browser and enter the device code:"
-msgstr ""
+msgstr "Перейдите по ссылке ниже в браузере и введите код устройства:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:145
 msgid "Authorization URL:"
-msgstr ""
+msgstr "URL авторизации:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:181
 msgid "Copy"
-msgstr ""
+msgstr "Копировать"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:195
 msgid "Device Code"
-msgstr ""
+msgstr "Код устройства"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:248
 msgid "Paste the authorization code or redirected URL below:"
-msgstr ""
+msgstr "Вставьте код авторизации или перенаправленный URL ниже:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:271
 msgid "Authorization code input"
-msgstr ""
+msgstr "Ввод кода авторизации"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:294
 msgid "Submitting"
-msgstr ""
+msgstr "Отправка"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:299
 msgid "Done"
-msgstr ""
+msgstr "Готово"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:299
 msgid "Refresh"
-msgstr ""
+msgstr "Обновить"
 
 #: ui/slint/src/common/oauth_modal.slint:168
 msgid "Copy URL"
-msgstr ""
+msgstr "Копировать URL"
 
 #: ui/slint/src/common/oauth_modal.slint:233
 msgid "Copy Code"
-msgstr ""
+msgstr "Копировать код"
 
 #: ui/slint/src/common/save_playlist_modal_mobile.slint:80
 msgid "Cover Image"
-msgstr ""
+msgstr "Изображение обложки"
 
 #: ui/slint/src/common/save_playlist_modal.slint:21
 msgid "New Playlist"
-msgstr ""
+msgstr "Новый плейлист"
 
 #: ui/slint/src/common/save_playlist_modal.slint:178
 msgid "1 Song"
-msgstr ""
+msgstr "1 трек"
 
 #: ui/slint/src/common/save_playlist_modal.slint:178
 msgid "{} Songs"
-msgstr ""
+msgstr "{} Песней"
 
 #: ui/slint/src/common/song_item_components_mobile.slint:68
 msgid "Extension Icon"
-msgstr ""
+msgstr "Значок расширения"
 
 #: ui/slint/src/common/song_list_view_mobile.slint:169
 msgid "{} songs"
-msgstr ""
+msgstr "{} песен"
 
 #: ui/slint/src/common/song_list_view_mobile.slint:176
 msgid "Play All"
-msgstr ""
+msgstr "Проиграть все"
 
 #: ui/slint/src/main_content/explore_mobile.slint:21
 msgid "No recommendations available"
-msgstr ""
+msgstr "Нет доступных рекомендаций"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:129
 msgid "More options"
-msgstr ""
+msgstr "Больше опций"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:286
 msgid "Playing"
-msgstr ""
+msgstr "Играет"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:437
 msgid "Up Next"
-msgstr ""
+msgstr "Вверх"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:513
 msgid "Auto-play Queue"
-msgstr ""
+msgstr "Автовоспроизведение очереди"
 
 #: ui/slint/src/settings/cache_mobile.slint:9
 msgid "Cache"
-msgstr ""
+msgstr "Кэш"
 
 #: ui/slint/src/settings/cache_mobile.slint:20
 msgid "Total Tracked & Orphan Cache"
-msgstr ""
+msgstr "Всего отслеживаемых и Orphan кэш"
 
 #: ui/slint/src/settings/cache_mobile.slint:27
 msgid "Scanning..."
-msgstr ""
+msgstr "Сканирование..."
 
 #: ui/slint/src/settings/cache_mobile.slint:49
 msgid "Clear Orphans"
-msgstr ""
+msgstr "Очистить сирот"
 
 #: ui/slint/src/settings/cache_mobile.slint:58
 msgid "Clear All"
-msgstr ""
+msgstr "Очистить все"
 
 #: ui/slint/src/settings/cache_mobile.slint:69
 msgid "Application Cache"
-msgstr ""
+msgstr "Кэш приложений"
 
 #: ui/slint/src/settings/cache_mobile.slint:82
 msgid "{} files"
-msgstr ""
+msgstr "{} файлов"
 
 #: ui/slint/src/settings/cache_mobile.slint:92
 msgid "Extension Caches"
-msgstr ""
+msgstr "Тайники расширений"
 
 #: ui/slint/src/settings/cache_mobile.slint:99
 msgid "No installed extensions"
-msgstr ""
+msgstr "Нет установленных расширений"
 
 #: ui/slint/src/settings/cache_mobile.slint:110
 msgid "Package: {}"
-msgstr ""
+msgstr "Пакет: {}"
 
 #: ui/slint/src/settings/cache_mobile.slint:111
 msgid "Disk: {} | DB: {} ({} entries)"
-msgstr ""
+msgstr "Диск: {} | DB: {} ({} записей)"
 
 #: ui/slint/src/settings/cache_mobile.slint:121
 msgid "Orphan Cache Entries"
-msgstr ""
+msgstr "Записей кэша сирот"
 
 #: ui/slint/src/settings/cache_mobile.slint:128
 msgid "No orphan cache entries found"
-msgstr ""
+msgstr "Не найдено ни одной записи в кэше"
 
 #: ui/slint/src/settings/cache_mobile.slint:140
 msgid "{} entries"
-msgstr ""
+msgstr "{} записей"
 
 #: ui/slint/src/settings/cache_props.slint:56
 msgid "Image Cache"
-msgstr ""
+msgstr "Кэш изображений"
 
 #: ui/slint/src/settings/cache_props.slint:59
 msgid "Blurred Queue Covers"
-msgstr ""
+msgstr "Размытые обложки очереди"
 
 #: ui/slint/src/settings/cache_props.slint:62
 msgid "Embedded Thumbnails"
-msgstr ""
+msgstr "Embedded Thumbnails"
 
 #: ui/slint/src/settings/cache_props.slint:65
 msgid "WASM Compilation Cache"
-msgstr ""
+msgstr "WASM компиляция кэша"
 
 #: ui/slint/src/settings/cache_props.slint:67
 msgid "Logs"
-msgstr ""
+msgstr "Логи"
 
 #: ui/slint/src/settings/cache_props.slint:72
 msgid "Downloaded remote album, artist, and playlist cover art"
-msgstr ""
+msgstr "Загруженный удаленный альбом, художник и обложка плейлиста"
 
 #: ui/slint/src/settings/cache_props.slint:75
 msgid "Blurred background cover images generated for the queue view"
-msgstr ""
+msgstr "Размытая обложка фона создана для просмотра очереди"
 
 #: ui/slint/src/settings/cache_props.slint:78
 msgid "Extracted cover art thumbnails from local audio files"
-msgstr ""
+msgstr "Извлеченные эскизы обложек из локальных аудиофайлов"
 
 #: ui/slint/src/settings/cache_props.slint:81
 msgid "Compiled WebAssembly machine code cache for extensions"
-msgstr ""
+msgstr "Скомпилированный кэш машинного кода WebAssembly для расширений"
 
 #: ui/slint/src/settings/cache_props.slint:83
 msgid "Application and profiling log files"
-msgstr ""
+msgstr "Файлы журнала приложений и профилей"
 
 #: ui/slint/src/settings/cache_props.slint:88
 msgid "Untracked Cache Files"
-msgstr ""
+msgstr "Файлы кэша без отслеживания"
 
 #: ui/slint/src/settings/cache_props.slint:91
 msgid "Stale Cache DB Records"
-msgstr ""
+msgstr "Устаревшие записи БД"
 
 #: ui/slint/src/settings/cache_props.slint:94
 msgid "Uninstalled Extension Disk ({})"
-msgstr ""
+msgstr "Удалено расширение ({})"
 
 #: ui/slint/src/settings/cache_props.slint:97
 msgid "Uninstalled Extension DB ({})"
-msgstr ""
+msgstr "Удалить расширение БД ({})"
 
 #: ui/slint/src/settings/cache_props.slint:100
 msgid "Expired Extension Cache Entries"
-msgstr ""
+msgstr "Просроченные записи кэша расширений"
 
 #: ui/slint/src/settings/cache_props.slint:102
 msgid "Orphan Song Lyrics"
-msgstr ""
+msgstr "Orphan Song тексты песен"
 
 #: ui/slint/src/settings/cache_props.slint:107
 msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
-msgstr ""
+msgstr "Файлы на диске в image_cache или эскизы, не записанные в базе данных кэша"
 
 #: ui/slint/src/settings/cache_props.slint:110
 msgid "Database entries referencing cache files that no longer exist on disk"
-msgstr ""
+msgstr "Записи базы данных со ссылками на файлы кэша, которых на диске больше нет"
 
 #: ui/slint/src/settings/cache_props.slint:113
 msgid "Disk cache directory left behind by uninstalled extension {}"
-msgstr ""
+msgstr "Директория кэша дисков, оставленная после удаления расширения {}"
 
 #: ui/slint/src/settings/cache_props.slint:116
 msgid "Database cache entries left behind by uninstalled extension {}"
-msgstr ""
+msgstr "Записи кэша баз данных, оставленные после удаления расширения {}"
 
 #: ui/slint/src/settings/cache_props.slint:119
 msgid "Extension database cache entries whose TTL has expired"
-msgstr ""
+msgstr "Кэш расширений базы данных записей, TTL которых истек"
 
 #: ui/slint/src/settings/cache_props.slint:121
 msgid "Cached lyrics for songs no longer present in the library database"
-msgstr ""
+msgstr "Кэшированные тексты песен для песен больше не присутствуют в базе данных библиотеки"
 
 #: ui/slint/src/settings/cache.slint:9
 msgid "Settings > Cache"
-msgstr ""
+msgstr "Настройки > Кэш"
 
 #: ui/slint/src/settings/logs.slint:6
 msgid "Settings > Logs"
-msgstr ""
+msgstr "Настройки > Журналы"
 
 #: ui/slint/src/settings/settings_mobile.slint:177
 msgid "Paths Settings"
-msgstr ""
+msgstr "Параметры пути"
 
 #: ui/slint/src/settings/settings_mobile.slint:187
 msgid "System Settings"
-msgstr ""
+msgstr "Системные настройки"
 
 #: ui/slint/src/settings/settings_mobile.slint:197
 msgid "Extensions Settings"
-msgstr ""
+msgstr "Настройки расширений"
 
 #: ui/slint/src/settings/settings_mobile.slint:207
 msgid "Themes Settings"
-msgstr ""
+msgstr "Настройки тем"
 
 #: ui/slint/src/settings/settings_mobile.slint:217
 msgid "Cache Settings"
-msgstr ""
+msgstr "Настройки кэша"
 
 #: ui/slint/src/settings/settings_mobile.slint:227
 msgid "Logs Settings"
-msgstr ""
+msgstr "Настройки журналов"
 
 #: ui/slint/src/settings/settings.slint:91
 msgid "Settings Cache"
-msgstr ""
+msgstr "Кэш настроек"
 
 #: ui/slint/src/settings/settings.slint:97
 msgid "Settings Logs"
-msgstr ""
+msgstr "Журнал настроек"
 
 #: ui/slint/src/settings/single_file_input_mobile.slint:50
 msgid "No file selected"
-msgstr ""
+msgstr "Файл не выбран"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:24
 msgid "Bottom Bar Songs"
-msgstr ""
+msgstr "Песни нижнего бара"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:30
 msgid "Bottom Bar Playlists"
-msgstr ""
+msgstr "Плейлисты внизу"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:36
 msgid "Bottom Bar Artists"
-msgstr ""
+msgstr "Исполнители нижней панели"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:42
 msgid "Bottom Bar Albums"
-msgstr ""
+msgstr "Альбомы нижней панели"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:48
 msgid "Bottom Bar Explore"
-msgstr ""
+msgstr "Обзор нижней панели"
 
 #: ui/slint/src/topbar/search_bar_mobile.slint:6
 msgid "Search songs, albums, artists..."
-msgstr ""
+msgstr "Поиск песен, альбомов, исполнителей..."
 
 #: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
 msgid "Sort"
-msgstr ""
+msgstr "Сортировка"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:42
 msgid "{} selected"
-msgstr ""
+msgstr "{} выбрано"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:58
 msgid "Select all"
-msgstr ""
+msgstr "Выбрать все"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:197
 msgid "Close Search"
-msgstr ""
+msgstr "Закрыть Поиск"
 
 #: ui/slint/src/tray.slint:14
 msgid "Show Moosync"
-msgstr ""
+msgstr "Показать Moosync"
 
 #: ui/slint/src/tray.slint:21
 msgid "Quit"
-msgstr ""
+msgstr "Выйти"
 
 #: ui/slint/src/types/context_menu.slint:142
 msgid "New Playlist…"
-msgstr ""
+msgstr "Новый плейлист…"
 

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-10-01 22:26\n"
+"PO-Revision-Date: 2026-12-04 19:17\n"
 "Language: ro_RO\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -47,23 +47,23 @@ msgstr "Filtrează melodiile..."
 msgid "Card Title"
 msgstr "Titlu card"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "Titlu"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "Data"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "Album"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "Numar piesa"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "Artist"
 
@@ -87,7 +87,7 @@ msgstr "Arată versuri"
 msgid "Save as playlist"
 msgstr "Salvează ca listă de redare"
 
-#: ui/slint/src/main_content/queue_page.slint:274
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:133
 msgid "Clear"
 msgstr "Curăță"
 
@@ -642,4 +642,468 @@ msgstr "Setări"
 #: ui/slint/src/main_content/search.slint:278
 msgid "No results found"
 msgstr "Nici un rezultat găsit"
+
+#: ui/slint/src/bottombar/track_info_mobile.slint:46
+msgid "No song playing"
+msgstr "Nicio melodie redată"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Signed in"
+msgstr "Conectat"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Tap to sign in"
+msgstr "Atingeți pentru a vă conecta"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign out"
+msgstr "Deconectare"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign in"
+msgstr "Autentificare"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Manage your accounts"
+msgstr "Gestionează conturile tale"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Welcome to Moosync"
+msgstr "Bun venit la Moosync"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Hide more accounts"
+msgstr "Ascunde mai multe conturi"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Show more accounts"
+msgstr "Arată mai multe conturi"
+
+#: ui/slint/src/common/binary_permission_warning.slint:30
+msgid "SECURITY WARNING: NATIVE BINARIES"
+msgstr "ATENȚIONARE DE SECURITATE: BINARII NATIVE"
+
+#: ui/slint/src/common/binary_permission_warning.slint:40
+msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
+msgstr "Această extensie solicită permisiunea de a executa binarele native în sistemul dvs. Executabilele binare nesigure pot avea acces deplin la calculatorul tău, pot compromite datele confidențiale sau pot executa codul arbitrar. Aprobați această extensie doar dacă aveți încredere în dezvoltator și ați inspectat sumele de control binare."
+
+#: ui/slint/src/common/binary_permission_warning.slint:56
+msgid "Binary Name: "
+msgstr "Nume Binar: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "Binary Justification: "
+msgstr "Justificare binară: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "No justification provided"
+msgstr "Nicio justificare furnizată"
+
+#: ui/slint/src/common/binary_permission_warning.slint:70
+msgid "Justification: "
+msgstr "Justificare: "
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Database Song Events"
+msgstr "Evenimente melodii baza de date"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:36
+msgid "Database Playlist Events"
+msgstr "Evenimente Liste de date"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Player Provider"
+msgstr "Furnizor jucător"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Provider"
+msgstr "Furnizor"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:128
+msgid "SECURITY WARNING: UNSIGNED EXTENSION"
+msgstr "ATENȚIONARE DE SECURITATE: EXTENSIUNE NESIGUITĂ"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:135
+msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
+msgstr "Această extensie nu este semnată de o cheie de registru de încredere. Integritatea sa și editorul nu pot fi verificate. Permiteți această extensie doar dacă ați construit-o sau aveți încredere deplină în sursa ei."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:186
+msgid "Capabilities"
+msgstr "Capabilități"
+
+#: ui/slint/src/common/extension_details_modal.slint:171
+msgid "Extension Installation Request: Review permissions and justifications below before approving."
+msgstr "Solicitare de instalare extensii: Examinați permisiunile și justificările de mai jos înainte de aprobare."
+
+#: ui/slint/src/common/extension_details_modal.slint:255
+msgid "Extension Failed to Load"
+msgstr "Extensia a eșuat la încărcare"
+
+#: ui/slint/src/common/extension_details_modal.slint:350
+msgid "Network Justification: "
+msgstr "Justificare rețea: "
+
+#: ui/slint/src/common/extension_details_modal.slint:399
+msgid "Filesystem Justification: "
+msgstr "Justificarea fișierelor: "
+
+#: ui/slint/src/common/extension_details_modal.slint:463
+msgid "Scope Justification: "
+msgstr "Justificarea domeniului de aplicare: "
+
+#: ui/slint/src/common/extension_details_modal.slint:482
+msgid "Reject"
+msgstr "Respingere"
+
+#: ui/slint/src/common/extension_details_modal.slint:483
+msgid "Reject Extension Installation"
+msgstr "Respinge Instalarea Extensiilor"
+
+#: ui/slint/src/common/extension_details_modal.slint:492
+msgid "Approve & Install"
+msgstr "Aprobare & Instalare"
+
+#: ui/slint/src/common/extension_details_modal.slint:493
+msgid "Approve Extension Installation"
+msgstr "Aprobați instalarea extensiei"
+
+#: ui/slint/src/common/extension_provider_menu_mobile.slint:85
+msgid "Filter by Extension"
+msgstr "Filtrează după Extensie"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:79
+msgid "Authentication Error"
+msgstr "Eroare la autentificare"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Visit the URL below in your browser and enter the device code:"
+msgstr "Vizitați URL-ul de mai jos în browser și introduceți codul dispozitivului:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Authorization URL:"
+msgstr "URL de autorizare:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:181
+msgid "Copy"
+msgstr "Copiază"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:195
+msgid "Device Code"
+msgstr "Cod dispozitiv"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:248
+msgid "Paste the authorization code or redirected URL below:"
+msgstr "Lipiți codul de autorizare sau URL-ul redirecționat mai jos:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:271
+msgid "Authorization code input"
+msgstr "Introducere cod de autorizare"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:294
+msgid "Submitting"
+msgstr "Trimitere"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Done"
+msgstr "Terminat"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Refresh"
+msgstr "Împrospătează"
+
+#: ui/slint/src/common/oauth_modal.slint:168
+msgid "Copy URL"
+msgstr "Copiază URL-ul"
+
+#: ui/slint/src/common/oauth_modal.slint:233
+msgid "Copy Code"
+msgstr "Copiază codul"
+
+#: ui/slint/src/common/save_playlist_modal_mobile.slint:80
+msgid "Cover Image"
+msgstr "Imagine Copertă"
+
+#: ui/slint/src/common/save_playlist_modal.slint:21
+msgid "New Playlist"
+msgstr "Playlist nou"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "1 Song"
+msgstr "1 piesă"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "{} Songs"
+msgstr "{} melodii"
+
+#: ui/slint/src/common/song_item_components_mobile.slint:68
+msgid "Extension Icon"
+msgstr "Iconiță Extensie"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:169
+msgid "{} songs"
+msgstr "{} melodii"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:176
+msgid "Play All"
+msgstr "Redă tot"
+
+#: ui/slint/src/main_content/explore_mobile.slint:21
+msgid "No recommendations available"
+msgstr "Nu există recomandări disponibile"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:129
+msgid "More options"
+msgstr "Mai multe opțiuni"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:286
+msgid "Playing"
+msgstr "Redare"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:437
+msgid "Up Next"
+msgstr "Sus Următorul"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:513
+msgid "Auto-play Queue"
+msgstr "Redare automată în așteptare"
+
+#: ui/slint/src/settings/cache_mobile.slint:9
+msgid "Cache"
+msgstr "Geocutie"
+
+#: ui/slint/src/settings/cache_mobile.slint:20
+msgid "Total Tracked & Orphan Cache"
+msgstr "Total geocutii urmărite şi orfane"
+
+#: ui/slint/src/settings/cache_mobile.slint:27
+msgid "Scanning..."
+msgstr "Scanare..."
+
+#: ui/slint/src/settings/cache_mobile.slint:49
+msgid "Clear Orphans"
+msgstr "Curăță Orfani"
+
+#: ui/slint/src/settings/cache_mobile.slint:58
+msgid "Clear All"
+msgstr "Șterge tot"
+
+#: ui/slint/src/settings/cache_mobile.slint:69
+msgid "Application Cache"
+msgstr "Cache de aplicare"
+
+#: ui/slint/src/settings/cache_mobile.slint:82
+msgid "{} files"
+msgstr "{} fișiere"
+
+#: ui/slint/src/settings/cache_mobile.slint:92
+msgid "Extension Caches"
+msgstr "Geocutii Extensii"
+
+#: ui/slint/src/settings/cache_mobile.slint:99
+msgid "No installed extensions"
+msgstr "Nicio extensie instalată"
+
+#: ui/slint/src/settings/cache_mobile.slint:110
+msgid "Package: {}"
+msgstr "Ambalaj: {}"
+
+#: ui/slint/src/settings/cache_mobile.slint:111
+msgid "Disk: {} | DB: {} ({} entries)"
+msgstr "Disk: {} <unk> DB: {} ({} intrări)"
+
+#: ui/slint/src/settings/cache_mobile.slint:121
+msgid "Orphan Cache Entries"
+msgstr "Intrări de cache Orphan"
+
+#: ui/slint/src/settings/cache_mobile.slint:128
+msgid "No orphan cache entries found"
+msgstr "Nu s-au găsit intrări în cache-ul orfan"
+
+#: ui/slint/src/settings/cache_mobile.slint:140
+msgid "{} entries"
+msgstr "{} intrări"
+
+#: ui/slint/src/settings/cache_props.slint:56
+msgid "Image Cache"
+msgstr "Geocutie imagine"
+
+#: ui/slint/src/settings/cache_props.slint:59
+msgid "Blurred Queue Covers"
+msgstr "Coadă încețoșată"
+
+#: ui/slint/src/settings/cache_props.slint:62
+msgid "Embedded Thumbnails"
+msgstr "Embedded Thumbnails"
+
+#: ui/slint/src/settings/cache_props.slint:65
+msgid "WASM Compilation Cache"
+msgstr "Cache compilare WASM"
+
+#: ui/slint/src/settings/cache_props.slint:67
+msgid "Logs"
+msgstr "Jurnale"
+
+#: ui/slint/src/settings/cache_props.slint:72
+msgid "Downloaded remote album, artist, and playlist cover art"
+msgstr "Album, artist și lista de redare descărcate la distanță"
+
+#: ui/slint/src/settings/cache_props.slint:75
+msgid "Blurred background cover images generated for the queue view"
+msgstr "Imagini de fundal încețoșate generate pentru vizualizarea în așteptare"
+
+#: ui/slint/src/settings/cache_props.slint:78
+msgid "Extracted cover art thumbnails from local audio files"
+msgstr "Pictograme pentru coperta de artă din fişierele audio locale"
+
+#: ui/slint/src/settings/cache_props.slint:81
+msgid "Compiled WebAssembly machine code cache for extensions"
+msgstr "S-a compilat cache-ul de cod al mașinii WebAssing pentru extensii"
+
+#: ui/slint/src/settings/cache_props.slint:83
+msgid "Application and profiling log files"
+msgstr "Aplicaţia şi profilarea fişierelor jurnal"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Untracked Cache Files"
+msgstr "Fișiere cache neurmărite"
+
+#: ui/slint/src/settings/cache_props.slint:91
+msgid "Stale Cache DB Records"
+msgstr "Înregistrări Cache Stale DB"
+
+#: ui/slint/src/settings/cache_props.slint:94
+msgid "Uninstalled Extension Disk ({})"
+msgstr "Extensie Dezinstalată Disk ({})"
+
+#: ui/slint/src/settings/cache_props.slint:97
+msgid "Uninstalled Extension DB ({})"
+msgstr "Extensie DB dezinstalată ({})"
+
+#: ui/slint/src/settings/cache_props.slint:100
+msgid "Expired Extension Cache Entries"
+msgstr "Intrari Cache Extensii expirate"
+
+#: ui/slint/src/settings/cache_props.slint:102
+msgid "Orphan Song Lyrics"
+msgstr "Versuri melodie Orphan"
+
+#: ui/slint/src/settings/cache_props.slint:107
+msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
+msgstr "Fișierele de pe disc în image_cache sau miniaturile nu sunt înregistrate în baza de date cache"
+
+#: ui/slint/src/settings/cache_props.slint:110
+msgid "Database entries referencing cache files that no longer exist on disk"
+msgstr "Intrările din baza de date care fac referire la fişierele cache care nu mai există pe disc"
+
+#: ui/slint/src/settings/cache_props.slint:113
+msgid "Disk cache directory left behind by uninstalled extension {}"
+msgstr "Directorul de cache pe disc lăsat în urmă de extensia dezinstalată {}"
+
+#: ui/slint/src/settings/cache_props.slint:116
+msgid "Database cache entries left behind by uninstalled extension {}"
+msgstr "Intrările din baza de date rămân în urmă prin extensie dezinstalată {}"
+
+#: ui/slint/src/settings/cache_props.slint:119
+msgid "Extension database cache entries whose TTL has expired"
+msgstr "Extensii bază de date cache intrări al căror TTL a expirat"
+
+#: ui/slint/src/settings/cache_props.slint:121
+msgid "Cached lyrics for songs no longer present in the library database"
+msgstr "Versuri cache pentru melodii nu mai sunt prezente în baza de date a bibliotecii"
+
+#: ui/slint/src/settings/cache.slint:9
+msgid "Settings > Cache"
+msgstr "Setări > Cache"
+
+#: ui/slint/src/settings/logs.slint:6
+msgid "Settings > Logs"
+msgstr "Setări > Jurnale"
+
+#: ui/slint/src/settings/settings_mobile.slint:177
+msgid "Paths Settings"
+msgstr "Setari Cali"
+
+#: ui/slint/src/settings/settings_mobile.slint:187
+msgid "System Settings"
+msgstr "Setări de sistem"
+
+#: ui/slint/src/settings/settings_mobile.slint:197
+msgid "Extensions Settings"
+msgstr "Setări extensii"
+
+#: ui/slint/src/settings/settings_mobile.slint:207
+msgid "Themes Settings"
+msgstr "Setări teme"
+
+#: ui/slint/src/settings/settings_mobile.slint:217
+msgid "Cache Settings"
+msgstr "Setări cache"
+
+#: ui/slint/src/settings/settings_mobile.slint:227
+msgid "Logs Settings"
+msgstr "Setări Jurnale"
+
+#: ui/slint/src/settings/settings.slint:91
+msgid "Settings Cache"
+msgstr "Setări Cache"
+
+#: ui/slint/src/settings/settings.slint:97
+msgid "Settings Logs"
+msgstr "Jurnale de setări"
+
+#: ui/slint/src/settings/single_file_input_mobile.slint:50
+msgid "No file selected"
+msgstr "Niciun fișier selectat"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:24
+msgid "Bottom Bar Songs"
+msgstr "Melodii bară de jos"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:30
+msgid "Bottom Bar Playlists"
+msgstr "Liste de redare bară jos"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:36
+msgid "Bottom Bar Artists"
+msgstr "Artiştii barei de jos"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:42
+msgid "Bottom Bar Albums"
+msgstr "Albume bară de jos"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:48
+msgid "Bottom Bar Explore"
+msgstr "Explorare bară de jos"
+
+#: ui/slint/src/topbar/search_bar_mobile.slint:6
+msgid "Search songs, albums, artists..."
+msgstr "Caută melodii, albume, artiști..."
+
+#: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
+msgid "Sort"
+msgstr "Sortează"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:42
+msgid "{} selected"
+msgstr "{} selectat"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:58
+msgid "Select all"
+msgstr "Selectează tot"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:197
+msgid "Close Search"
+msgstr "Închide căutarea"
+
+#: ui/slint/src/tray.slint:14
+msgid "Show Moosync"
+msgstr "Arată Moosync"
+
+#: ui/slint/src/tray.slint:21
+msgid "Quit"
+msgstr "Ieșire"
+
+#: ui/slint/src/types/context_menu.slint:142
+msgid "New Playlist…"
+msgstr "Playlist nou…"
 

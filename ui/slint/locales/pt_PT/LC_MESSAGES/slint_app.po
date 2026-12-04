@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-10-01 22:27\n"
+"PO-Revision-Date: 2026-12-04 19:17\n"
 "Language: pt_PT\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -47,23 +47,23 @@ msgstr "Filtrar músicas..."
 msgid "Card Title"
 msgstr "Título do Cartão"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "Título"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "Encontro"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "Álbum"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "Número da faixa"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "Artista"
 
@@ -87,7 +87,7 @@ msgstr "Mostrar letras"
 msgid "Save as playlist"
 msgstr "Salvar como playlist"
 
-#: ui/slint/src/main_content/queue_page.slint:274
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:133
 msgid "Clear"
 msgstr "Limpar"
 
@@ -642,4 +642,468 @@ msgstr "Confirgurações"
 #: ui/slint/src/main_content/search.slint:278
 msgid "No results found"
 msgstr "Nenhum resultado encontrado"
+
+#: ui/slint/src/bottombar/track_info_mobile.slint:46
+msgid "No song playing"
+msgstr "Nenhuma música tocando"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Signed in"
+msgstr "Sessão iniciada"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Tap to sign in"
+msgstr "Toque para fazer login"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign out"
+msgstr "Encerrar sessão"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign in"
+msgstr "Iniciar sessão"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Manage your accounts"
+msgstr "Gerenciar suas contas"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Welcome to Moosync"
+msgstr "Bem vindo ao Moosync"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Hide more accounts"
+msgstr "Ocultar mais contas"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Show more accounts"
+msgstr "Mostrar mais contas"
+
+#: ui/slint/src/common/binary_permission_warning.slint:30
+msgid "SECURITY WARNING: NATIVE BINARIES"
+msgstr "AVISO: BINÁRIOS NATIVOS"
+
+#: ui/slint/src/common/binary_permission_warning.slint:40
+msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
+msgstr "Esta extensão solicita permissão para executar binários nativos executáveis em seu sistema. executáveis binários não confiáveis podem obter acesso total à sua máquina, dados confidenciais de compromisso ou executar códigos arbitrários. Somente aprove esta extensão se você confiar no desenvolvedor e tiver inspecionado as checksums binários."
+
+#: ui/slint/src/common/binary_permission_warning.slint:56
+msgid "Binary Name: "
+msgstr "Nome do Binário: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "Binary Justification: "
+msgstr "Justificativa Binária: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "No justification provided"
+msgstr "Nenhuma justificação fornecida"
+
+#: ui/slint/src/common/binary_permission_warning.slint:70
+msgid "Justification: "
+msgstr "Justificativa: "
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Database Song Events"
+msgstr "Eventos de Músicas"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:36
+msgid "Database Playlist Events"
+msgstr "Eventos de Playlist Base"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Player Provider"
+msgstr "Provedor do Player"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Provider"
+msgstr "Fornecedor"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:128
+msgid "SECURITY WARNING: UNSIGNED EXTENSION"
+msgstr "AVISO: EXTENSÃO NÃO SECURIDA"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:135
+msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
+msgstr "Esta extensão não foi assinada por uma chave de registro confiável. Sua integridade e editor não podem ser verificados. Só permita esta extensão se você construiu você mesmo ou completamente confiou em sua fonte."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:186
+msgid "Capabilities"
+msgstr "Funcionalidades"
+
+#: ui/slint/src/common/extension_details_modal.slint:171
+msgid "Extension Installation Request: Review permissions and justifications below before approving."
+msgstr "Solicitação de Instalação de Extensão: Revise permissões e justificações abaixo antes de aprovar."
+
+#: ui/slint/src/common/extension_details_modal.slint:255
+msgid "Extension Failed to Load"
+msgstr "A extensão falhou ao carregar"
+
+#: ui/slint/src/common/extension_details_modal.slint:350
+msgid "Network Justification: "
+msgstr "Justificativa da rede: "
+
+#: ui/slint/src/common/extension_details_modal.slint:399
+msgid "Filesystem Justification: "
+msgstr "Justificativa de Sistemas "
+
+#: ui/slint/src/common/extension_details_modal.slint:463
+msgid "Scope Justification: "
+msgstr "Justificativa de escopo: "
+
+#: ui/slint/src/common/extension_details_modal.slint:482
+msgid "Reject"
+msgstr "Rejeitar"
+
+#: ui/slint/src/common/extension_details_modal.slint:483
+msgid "Reject Extension Installation"
+msgstr "Recusar instalação da extensão"
+
+#: ui/slint/src/common/extension_details_modal.slint:492
+msgid "Approve & Install"
+msgstr "Aprovar e Instalar"
+
+#: ui/slint/src/common/extension_details_modal.slint:493
+msgid "Approve Extension Installation"
+msgstr "Aprovar instalação de extensão"
+
+#: ui/slint/src/common/extension_provider_menu_mobile.slint:85
+msgid "Filter by Extension"
+msgstr "Filtrar por extensão"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:79
+msgid "Authentication Error"
+msgstr "Erro de autenticação"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Visit the URL below in your browser and enter the device code:"
+msgstr "Visite a URL abaixo no seu navegador e digite o código do dispositivo:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Authorization URL:"
+msgstr "URL de autorização:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:181
+msgid "Copy"
+msgstr "copiar"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:195
+msgid "Device Code"
+msgstr "Código do dispositivo"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:248
+msgid "Paste the authorization code or redirected URL below:"
+msgstr "Cole o código de autorização ou URL redireccionada abaixo:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:271
+msgid "Authorization code input"
+msgstr "Entrada de código de autorização"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:294
+msgid "Submitting"
+msgstr "Enviando"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Done"
+msgstr "Concluído"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Refresh"
+msgstr "atualizar"
+
+#: ui/slint/src/common/oauth_modal.slint:168
+msgid "Copy URL"
+msgstr "Copiar URL"
+
+#: ui/slint/src/common/oauth_modal.slint:233
+msgid "Copy Code"
+msgstr "Copiar Código"
+
+#: ui/slint/src/common/save_playlist_modal_mobile.slint:80
+msgid "Cover Image"
+msgstr "Imagem da capa"
+
+#: ui/slint/src/common/save_playlist_modal.slint:21
+msgid "New Playlist"
+msgstr "Nova playlist"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "1 Song"
+msgstr "1 música"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "{} Songs"
+msgstr "{} Músicas"
+
+#: ui/slint/src/common/song_item_components_mobile.slint:68
+msgid "Extension Icon"
+msgstr "Ícone da extensão"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:169
+msgid "{} songs"
+msgstr "{} músicas"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:176
+msgid "Play All"
+msgstr "Reproduzir tudo"
+
+#: ui/slint/src/main_content/explore_mobile.slint:21
+msgid "No recommendations available"
+msgstr "Não há recomendações disponíveis"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:129
+msgid "More options"
+msgstr "Mais opções"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:286
+msgid "Playing"
+msgstr "Reproduzindo"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:437
+msgid "Up Next"
+msgstr "A Seguir"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:513
+msgid "Auto-play Queue"
+msgstr "Auto-reproduzir fila"
+
+#: ui/slint/src/settings/cache_mobile.slint:9
+msgid "Cache"
+msgstr "Cachear"
+
+#: ui/slint/src/settings/cache_mobile.slint:20
+msgid "Total Tracked & Orphan Cache"
+msgstr "Total rastreado & Cache Orphan"
+
+#: ui/slint/src/settings/cache_mobile.slint:27
+msgid "Scanning..."
+msgstr "Escaneando..."
+
+#: ui/slint/src/settings/cache_mobile.slint:49
+msgid "Clear Orphans"
+msgstr "Limpar órfãos"
+
+#: ui/slint/src/settings/cache_mobile.slint:58
+msgid "Clear All"
+msgstr "Limpar Tudo"
+
+#: ui/slint/src/settings/cache_mobile.slint:69
+msgid "Application Cache"
+msgstr "Cache do aplicativo"
+
+#: ui/slint/src/settings/cache_mobile.slint:82
+msgid "{} files"
+msgstr "{} arquivos"
+
+#: ui/slint/src/settings/cache_mobile.slint:92
+msgid "Extension Caches"
+msgstr "Caches de extensão"
+
+#: ui/slint/src/settings/cache_mobile.slint:99
+msgid "No installed extensions"
+msgstr "Nenhuma extensão instalada"
+
+#: ui/slint/src/settings/cache_mobile.slint:110
+msgid "Package: {}"
+msgstr "Pacote: {}"
+
+#: ui/slint/src/settings/cache_mobile.slint:111
+msgid "Disk: {} | DB: {} ({} entries)"
+msgstr "Disco: {} 「DB: {} ({} entradas)"
+
+#: ui/slint/src/settings/cache_mobile.slint:121
+msgid "Orphan Cache Entries"
+msgstr "Entradas de Cache Órfão"
+
+#: ui/slint/src/settings/cache_mobile.slint:128
+msgid "No orphan cache entries found"
+msgstr "Nenhuma entrada de cache órfã encontrada"
+
+#: ui/slint/src/settings/cache_mobile.slint:140
+msgid "{} entries"
+msgstr "{} entradas"
+
+#: ui/slint/src/settings/cache_props.slint:56
+msgid "Image Cache"
+msgstr "Cache de imagem"
+
+#: ui/slint/src/settings/cache_props.slint:59
+msgid "Blurred Queue Covers"
+msgstr "Coberturas de Fila Desfocadas"
+
+#: ui/slint/src/settings/cache_props.slint:62
+msgid "Embedded Thumbnails"
+msgstr "Embedded Thumbnails"
+
+#: ui/slint/src/settings/cache_props.slint:65
+msgid "WASM Compilation Cache"
+msgstr "Cache de Compilação WASM"
+
+#: ui/slint/src/settings/cache_props.slint:67
+msgid "Logs"
+msgstr "Registros"
+
+#: ui/slint/src/settings/cache_props.slint:72
+msgid "Downloaded remote album, artist, and playlist cover art"
+msgstr "Álbum remoto baixado, artista e capa da lista de reprodução"
+
+#: ui/slint/src/settings/cache_props.slint:75
+msgid "Blurred background cover images generated for the queue view"
+msgstr "Imagens de fundo desfocadas geradas para a visualização da fila"
+
+#: ui/slint/src/settings/cache_props.slint:78
+msgid "Extracted cover art thumbnails from local audio files"
+msgstr "Miniaturas de arte de capa extraídas de arquivos de áudio locais"
+
+#: ui/slint/src/settings/cache_props.slint:81
+msgid "Compiled WebAssembly machine code cache for extensions"
+msgstr "Cache de códigos da máquina de WebAssembly compilado para extensões"
+
+#: ui/slint/src/settings/cache_props.slint:83
+msgid "Application and profiling log files"
+msgstr "Aplicativos e perfis de arquivos de log"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Untracked Cache Files"
+msgstr "Arquivos de cache não rastreados"
+
+#: ui/slint/src/settings/cache_props.slint:91
+msgid "Stale Cache DB Records"
+msgstr "Registros de BD de cache obsoletos"
+
+#: ui/slint/src/settings/cache_props.slint:94
+msgid "Uninstalled Extension Disk ({})"
+msgstr "Disco de Extensão Desinstalada ({})"
+
+#: ui/slint/src/settings/cache_props.slint:97
+msgid "Uninstalled Extension DB ({})"
+msgstr "BD de extensão desinstalado ({})"
+
+#: ui/slint/src/settings/cache_props.slint:100
+msgid "Expired Extension Cache Entries"
+msgstr "Entradas do cache de extensão expiradas"
+
+#: ui/slint/src/settings/cache_props.slint:102
+msgid "Orphan Song Lyrics"
+msgstr "Letra da música órfã"
+
+#: ui/slint/src/settings/cache_props.slint:107
+msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
+msgstr "Arquivos no disco em image_cache ou miniaturas não registradas no banco de dados de cache"
+
+#: ui/slint/src/settings/cache_props.slint:110
+msgid "Database entries referencing cache files that no longer exist on disk"
+msgstr "Banco de dados de entradas referenciando arquivos de cache que não existem mais no disco"
+
+#: ui/slint/src/settings/cache_props.slint:113
+msgid "Disk cache directory left behind by uninstalled extension {}"
+msgstr "Diretório de cache de disco deixado para trás pela extensão desinstalada {}"
+
+#: ui/slint/src/settings/cache_props.slint:116
+msgid "Database cache entries left behind by uninstalled extension {}"
+msgstr "Banco de dados de cache entradas deixadas para trás pela extensão desinstalada {}"
+
+#: ui/slint/src/settings/cache_props.slint:119
+msgid "Extension database cache entries whose TTL has expired"
+msgstr "Cache de banco de dados de extensões cujo TTL expirou"
+
+#: ui/slint/src/settings/cache_props.slint:121
+msgid "Cached lyrics for songs no longer present in the library database"
+msgstr "Letras em cache para músicas que não estão mais presentes no banco de dados de biblioteca"
+
+#: ui/slint/src/settings/cache.slint:9
+msgid "Settings > Cache"
+msgstr "Configurações > Cache"
+
+#: ui/slint/src/settings/logs.slint:6
+msgid "Settings > Logs"
+msgstr "Configurações > Logs"
+
+#: ui/slint/src/settings/settings_mobile.slint:177
+msgid "Paths Settings"
+msgstr "Configurações de caminhos"
+
+#: ui/slint/src/settings/settings_mobile.slint:187
+msgid "System Settings"
+msgstr "Configurações do Sistema"
+
+#: ui/slint/src/settings/settings_mobile.slint:197
+msgid "Extensions Settings"
+msgstr "Configurações de Extensões"
+
+#: ui/slint/src/settings/settings_mobile.slint:207
+msgid "Themes Settings"
+msgstr "Configurações de temas"
+
+#: ui/slint/src/settings/settings_mobile.slint:217
+msgid "Cache Settings"
+msgstr "Configurações de cache"
+
+#: ui/slint/src/settings/settings_mobile.slint:227
+msgid "Logs Settings"
+msgstr "Configurações de logs"
+
+#: ui/slint/src/settings/settings.slint:91
+msgid "Settings Cache"
+msgstr "Cache de Configurações"
+
+#: ui/slint/src/settings/settings.slint:97
+msgid "Settings Logs"
+msgstr "Logs de Configurações"
+
+#: ui/slint/src/settings/single_file_input_mobile.slint:50
+msgid "No file selected"
+msgstr "Nenhum arquivo selecionado"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:24
+msgid "Bottom Bar Songs"
+msgstr "Barra inferior de músicas"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:30
+msgid "Bottom Bar Playlists"
+msgstr "Playlists da barra inferior"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:36
+msgid "Bottom Bar Artists"
+msgstr "Bottom Bar Artistas"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:42
+msgid "Bottom Bar Albums"
+msgstr "Álbuns da barra inferior"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:48
+msgid "Bottom Bar Explore"
+msgstr "Bottom Bar Explorar"
+
+#: ui/slint/src/topbar/search_bar_mobile.slint:6
+msgid "Search songs, albums, artists..."
+msgstr "Pesquisar músicas, álbuns, artistas..."
+
+#: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
+msgid "Sort"
+msgstr "Ordenar"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:42
+msgid "{} selected"
+msgstr "{} selecionados"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:58
+msgid "Select all"
+msgstr "Selecionar todos"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:197
+msgid "Close Search"
+msgstr "Fechar Pesquisa"
+
+#: ui/slint/src/tray.slint:14
+msgid "Show Moosync"
+msgstr "Mostrar Moosync"
+
+#: ui/slint/src/tray.slint:21
+msgid "Quit"
+msgstr "Encerrar"
+
+#: ui/slint/src/types/context_menu.slint:142
+msgid "New Playlist…"
+msgstr "Nova playlist…"
 

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-10-01 22:27\n"
+"PO-Revision-Date: 2026-12-04 19:17\n"
 "Language: el_GR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -47,23 +47,23 @@ msgstr "Φιλτράρισμα τραγουδιών..."
 msgid "Card Title"
 msgstr "Τίτλος Κάρτας"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "Τίτλος"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "Ημερομηνία"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "Άλμπουμ"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "Αριθμός Κομματιού"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "Καλλιτέχνης"
 
@@ -87,7 +87,7 @@ msgstr "Εμφάνιση Στίχων"
 msgid "Save as playlist"
 msgstr "Αποθήκευση ως λίστα αναπαραγωγής"
 
-#: ui/slint/src/main_content/queue_page.slint:274
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:133
 msgid "Clear"
 msgstr "Εκκαθάριση"
 
@@ -642,4 +642,468 @@ msgstr "Ρυθμίσεις"
 #: ui/slint/src/main_content/search.slint:278
 msgid "No results found"
 msgstr "Δεν βρέθηκαν αποτελέσματα"
+
+#: ui/slint/src/bottombar/track_info_mobile.slint:46
+msgid "No song playing"
+msgstr "Δεν παίζει τραγούδι"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Signed in"
+msgstr "Συνδεθήκατε"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Tap to sign in"
+msgstr "Πατήστε για να συνδεθείτε"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign out"
+msgstr "Αποσύνδεση"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign in"
+msgstr "Σύνδεση"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Manage your accounts"
+msgstr "Διαχείριση των λογαριασμών σας"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Welcome to Moosync"
+msgstr "Καλώς ήλθατε στο Moosync"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Hide more accounts"
+msgstr "Απόκρυψη περισσότερων λογαριασμών"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Show more accounts"
+msgstr "Εμφάνιση περισσότερων λογαριασμών"
+
+#: ui/slint/src/common/binary_permission_warning.slint:30
+msgid "SECURITY WARNING: NATIVE BINARIES"
+msgstr "ΠΡΟΕΙΔΟΠΟΙΗΣΗ ΑΣΦΑΛΕΙΑΣ NATIVE BINARIES"
+
+#: ui/slint/src/common/binary_permission_warning.slint:40
+msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
+msgstr "Αυτή η επέκταση απαιτεί άδεια για την εκτέλεση native executable binaries στο σύστημά σας. Τα μη αξιόπιστα εκτελέσιμα δυαδικά μπορούν να αποκτήσουν πλήρη πρόσβαση στο μηχάνημά σας, να θέσουν σε κίνδυνο εμπιστευτικά δεδομένα, ή να εκτελέσουν αυθαίρετο κώδικα. Εγκρίνετε αυτή την επέκταση μόνο αν εμπιστεύεστε τον προγραμματιστή και έχετε επιθεωρήσει τα δυαδικά αθροίσματα ελέγχου."
+
+#: ui/slint/src/common/binary_permission_warning.slint:56
+msgid "Binary Name: "
+msgstr "Δυαδικό Όνομα: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "Binary Justification: "
+msgstr "Δυαδική Αιτιολόγηση: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "No justification provided"
+msgstr "Δεν παρασχέθηκε καμία αιτιολόγηση"
+
+#: ui/slint/src/common/binary_permission_warning.slint:70
+msgid "Justification: "
+msgstr "Αιτιολόγηση: "
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Database Song Events"
+msgstr "Γεγονότα Τραγουδιού Βάσης Δεδομένων"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:36
+msgid "Database Playlist Events"
+msgstr "Λίστα Αναπαραγωγής Βάσης Δεδομένων Γεγονότα"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Player Provider"
+msgstr "Πάροχος Παίκτη"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Provider"
+msgstr "Πάροχος"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:128
+msgid "SECURITY WARNING: UNSIGNED EXTENSION"
+msgstr "ΠΡΟΕΙΔΟΠΟΙΗΣΗ ΑΣΦΑΛΕΙΑΣ: ΕΝΙΣΧΥΣΗ"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:135
+msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
+msgstr "Αυτή η επέκταση δεν υπογράφεται από ένα αξιόπιστο κλειδί μητρώου. Η ακεραιότητα και ο εκδότης δεν μπορούν να επαληθευτούν. Επιτρέψτε αυτή την επέκταση μόνο αν την κατασκευάσατε μόνοι σας ή εμπιστευτείτε πλήρως την πηγή της."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:186
+msgid "Capabilities"
+msgstr "Δυνατότητες"
+
+#: ui/slint/src/common/extension_details_modal.slint:171
+msgid "Extension Installation Request: Review permissions and justifications below before approving."
+msgstr "Αίτημα εγκατάστασης επέκτασης: Δικαιώματα επανεξέτασης και αιτιολόγηση παρακάτω πριν από την έγκριση."
+
+#: ui/slint/src/common/extension_details_modal.slint:255
+msgid "Extension Failed to Load"
+msgstr "Η επέκταση απέτυχε να φορτώσει"
+
+#: ui/slint/src/common/extension_details_modal.slint:350
+msgid "Network Justification: "
+msgstr "Αιτιολόγηση Δικτύου: "
+
+#: ui/slint/src/common/extension_details_modal.slint:399
+msgid "Filesystem Justification: "
+msgstr "Αιτιολόγηση Συστήματος Αρχείων: "
+
+#: ui/slint/src/common/extension_details_modal.slint:463
+msgid "Scope Justification: "
+msgstr "Αιτιολόγηση Εμβέλειας: "
+
+#: ui/slint/src/common/extension_details_modal.slint:482
+msgid "Reject"
+msgstr "Απόρριψη"
+
+#: ui/slint/src/common/extension_details_modal.slint:483
+msgid "Reject Extension Installation"
+msgstr "Απόρριψη Εγκατάστασης Επέκτασης"
+
+#: ui/slint/src/common/extension_details_modal.slint:492
+msgid "Approve & Install"
+msgstr "Έγκριση & Εγκατάστασης"
+
+#: ui/slint/src/common/extension_details_modal.slint:493
+msgid "Approve Extension Installation"
+msgstr "Έγκριση Εγκατάστασης Επεκτάσεων"
+
+#: ui/slint/src/common/extension_provider_menu_mobile.slint:85
+msgid "Filter by Extension"
+msgstr "Φιλτράρισμα ανά επέκταση"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:79
+msgid "Authentication Error"
+msgstr "Σφάλμα Ταυτοποίησης"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Visit the URL below in your browser and enter the device code:"
+msgstr "Επισκεφθείτε τη παρακάτω διεύθυνση URL στο πρόγραμμα περιήγησής σας και πληκτρολογήστε τον κωδικό της συσκευής:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Authorization URL:"
+msgstr "Url Εξουσιοδότησης:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:181
+msgid "Copy"
+msgstr "Αντιγραφή"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:195
+msgid "Device Code"
+msgstr "Κωδικός Συσκευής"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:248
+msgid "Paste the authorization code or redirected URL below:"
+msgstr "Επικολλήστε τον κωδικό εξουσιοδότησης ή ανακατευθυνόμενη διεύθυνση URL παρακάτω:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:271
+msgid "Authorization code input"
+msgstr "Εισαγωγή κωδικού εξουσιοδότησης"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:294
+msgid "Submitting"
+msgstr "Υποβολή"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Done"
+msgstr "Ολοκληρώθηκε"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Refresh"
+msgstr "Ανανέωση"
+
+#: ui/slint/src/common/oauth_modal.slint:168
+msgid "Copy URL"
+msgstr "Αντιγραφή URL"
+
+#: ui/slint/src/common/oauth_modal.slint:233
+msgid "Copy Code"
+msgstr "Αντιγραφή Κώδικα"
+
+#: ui/slint/src/common/save_playlist_modal_mobile.slint:80
+msgid "Cover Image"
+msgstr "Εικόνα Εξώφυλλου"
+
+#: ui/slint/src/common/save_playlist_modal.slint:21
+msgid "New Playlist"
+msgstr "Νέα Λίστα Αναπαραγωγής"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "1 Song"
+msgstr "1 Τραγούδι"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "{} Songs"
+msgstr "{} Τραγούδια"
+
+#: ui/slint/src/common/song_item_components_mobile.slint:68
+msgid "Extension Icon"
+msgstr "Εικονίδιο Επέκτασης"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:169
+msgid "{} songs"
+msgstr "{} τραγούδια"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:176
+msgid "Play All"
+msgstr "Αναπαραγωγή Όλων"
+
+#: ui/slint/src/main_content/explore_mobile.slint:21
+msgid "No recommendations available"
+msgstr "Δεν υπάρχουν διαθέσιμες συστάσεις"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:129
+msgid "More options"
+msgstr "Περισσότερες επιλογές"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:286
+msgid "Playing"
+msgstr "Αναπαραγωγή"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:437
+msgid "Up Next"
+msgstr "Επάνω Επόμενο"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:513
+msgid "Auto-play Queue"
+msgstr "Αυτόματη Αναπαραγωγή Ουράς"
+
+#: ui/slint/src/settings/cache_mobile.slint:9
+msgid "Cache"
+msgstr "Μνήμη Cache"
+
+#: ui/slint/src/settings/cache_mobile.slint:20
+msgid "Total Tracked & Orphan Cache"
+msgstr "Συνολική Προσωρινή Μνήμη Παρακολούθησης & Ορφανών"
+
+#: ui/slint/src/settings/cache_mobile.slint:27
+msgid "Scanning..."
+msgstr "Σάρωση..."
+
+#: ui/slint/src/settings/cache_mobile.slint:49
+msgid "Clear Orphans"
+msgstr "Καθαρισμός Ορφανών"
+
+#: ui/slint/src/settings/cache_mobile.slint:58
+msgid "Clear All"
+msgstr "Εκκαθάριση Όλων"
+
+#: ui/slint/src/settings/cache_mobile.slint:69
+msgid "Application Cache"
+msgstr "Προσωρινή Αποθήκευση Εφαρμογών"
+
+#: ui/slint/src/settings/cache_mobile.slint:82
+msgid "{} files"
+msgstr "{} αρχεία"
+
+#: ui/slint/src/settings/cache_mobile.slint:92
+msgid "Extension Caches"
+msgstr "Κρυφές Μνήμες Επέκτασης"
+
+#: ui/slint/src/settings/cache_mobile.slint:99
+msgid "No installed extensions"
+msgstr "Δεν υπάρχουν εγκατεστημένες επεκτάσεις"
+
+#: ui/slint/src/settings/cache_mobile.slint:110
+msgid "Package: {}"
+msgstr "Πακέτο: {}"
+
+#: ui/slint/src/settings/cache_mobile.slint:111
+msgid "Disk: {} | DB: {} ({} entries)"
+msgstr "Δίσκος: {} \"DB: {} ({} καταχωρήσεις)"
+
+#: ui/slint/src/settings/cache_mobile.slint:121
+msgid "Orphan Cache Entries"
+msgstr "Καταχωρήσεις Orphan Cache"
+
+#: ui/slint/src/settings/cache_mobile.slint:128
+msgid "No orphan cache entries found"
+msgstr "Δεν βρέθηκαν καταχωρήσεις ορφανής κρύπτης"
+
+#: ui/slint/src/settings/cache_mobile.slint:140
+msgid "{} entries"
+msgstr "{} καταχωρήσεις"
+
+#: ui/slint/src/settings/cache_props.slint:56
+msgid "Image Cache"
+msgstr "Προσωρινή Αποθήκευση Εικόνας"
+
+#: ui/slint/src/settings/cache_props.slint:59
+msgid "Blurred Queue Covers"
+msgstr "Θολά Εξώφυλλα Ουράς"
+
+#: ui/slint/src/settings/cache_props.slint:62
+msgid "Embedded Thumbnails"
+msgstr "Embedded Thumbnails"
+
+#: ui/slint/src/settings/cache_props.slint:65
+msgid "WASM Compilation Cache"
+msgstr "Προσωρινή Μνήμη Σύνταξης Wasm"
+
+#: ui/slint/src/settings/cache_props.slint:67
+msgid "Logs"
+msgstr "Καταγραφή"
+
+#: ui/slint/src/settings/cache_props.slint:72
+msgid "Downloaded remote album, artist, and playlist cover art"
+msgstr "Λήφθηκε απομακρυσμένο άλμπουμ, καλλιτέχνη και εξώφυλλο λίστας αναπαραγωγής"
+
+#: ui/slint/src/settings/cache_props.slint:75
+msgid "Blurred background cover images generated for the queue view"
+msgstr "Θολό φόντο εξώφυλλο εικόνες που δημιουργούνται για την προβολή ουράς"
+
+#: ui/slint/src/settings/cache_props.slint:78
+msgid "Extracted cover art thumbnails from local audio files"
+msgstr "Μικρογραφίες εξωφύλλου από τοπικά αρχεία ήχου"
+
+#: ui/slint/src/settings/cache_props.slint:81
+msgid "Compiled WebAssembly machine code cache for extensions"
+msgstr "Σύνταξη κώδικα μηχανών WebAssembly cache για επεκτάσεις"
+
+#: ui/slint/src/settings/cache_props.slint:83
+msgid "Application and profiling log files"
+msgstr "Εφαρμογή και προφίλ αρχείων καταγραφής"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Untracked Cache Files"
+msgstr "Αρχεία Προσωρινής Μνήμης Χωρίς Παρακολούθηση"
+
+#: ui/slint/src/settings/cache_props.slint:91
+msgid "Stale Cache DB Records"
+msgstr "Αρχικές Εγγραφές Cache Db"
+
+#: ui/slint/src/settings/cache_props.slint:94
+msgid "Uninstalled Extension Disk ({})"
+msgstr "Απεγκατεστημένος Δίσκος Επέκτασης ({})"
+
+#: ui/slint/src/settings/cache_props.slint:97
+msgid "Uninstalled Extension DB ({})"
+msgstr "Απεγκατεστημένο DB Επέκτασης ({})"
+
+#: ui/slint/src/settings/cache_props.slint:100
+msgid "Expired Extension Cache Entries"
+msgstr "Καταχωρήσεις Ληγμένων Προσωρινής Αποθήκευσης Επεκτάσεων"
+
+#: ui/slint/src/settings/cache_props.slint:102
+msgid "Orphan Song Lyrics"
+msgstr "Στίχοι Τραγουδιού Ορφανών"
+
+#: ui/slint/src/settings/cache_props.slint:107
+msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
+msgstr "Αρχεία στο δίσκο στην εικόνα_cache ή μικρογραφίες που δεν καταγράφονται στη βάση δεδομένων cache"
+
+#: ui/slint/src/settings/cache_props.slint:110
+msgid "Database entries referencing cache files that no longer exist on disk"
+msgstr "Καταχωρήσεις βάσης δεδομένων με αναφορά cache αρχεία που δεν υπάρχουν πλέον στο δίσκο"
+
+#: ui/slint/src/settings/cache_props.slint:113
+msgid "Disk cache directory left behind by uninstalled extension {}"
+msgstr "Κατάλογος προσωρινής μνήμης δίσκου που μένει πίσω από την απεγκατάσταση της επέκτασης {}"
+
+#: ui/slint/src/settings/cache_props.slint:116
+msgid "Database cache entries left behind by uninstalled extension {}"
+msgstr "Καταχωρήσεις προσωρινής μνήμης βάσης δεδομένων που απομένουν από μη εγκατεστημένη επέκταση {}"
+
+#: ui/slint/src/settings/cache_props.slint:119
+msgid "Extension database cache entries whose TTL has expired"
+msgstr "Καταχωρήσεις λανθάνουσας μνήμης βάσης δεδομένων επέκτασης των οποίων το TTL έχει λήξει"
+
+#: ui/slint/src/settings/cache_props.slint:121
+msgid "Cached lyrics for songs no longer present in the library database"
+msgstr "Οι προσωρινά αποθηκευμένοι στίχοι για τραγούδια δεν υπάρχουν πλέον στη βάση δεδομένων της βιβλιοθήκης"
+
+#: ui/slint/src/settings/cache.slint:9
+msgid "Settings > Cache"
+msgstr "Ρυθμίσεις > Προσωρινή Μνήμη"
+
+#: ui/slint/src/settings/logs.slint:6
+msgid "Settings > Logs"
+msgstr "Ρυθμίσεις> Καταγραφή"
+
+#: ui/slint/src/settings/settings_mobile.slint:177
+msgid "Paths Settings"
+msgstr "Ρυθμίσεις Διαδρομών"
+
+#: ui/slint/src/settings/settings_mobile.slint:187
+msgid "System Settings"
+msgstr "Ρυθμίσεις Συστήματος"
+
+#: ui/slint/src/settings/settings_mobile.slint:197
+msgid "Extensions Settings"
+msgstr "Ρυθμίσεις Επεκτάσεων"
+
+#: ui/slint/src/settings/settings_mobile.slint:207
+msgid "Themes Settings"
+msgstr "Ρυθμίσεις Θεμάτων"
+
+#: ui/slint/src/settings/settings_mobile.slint:217
+msgid "Cache Settings"
+msgstr "Ρυθμίσεις Προσωρινής Αποθήκευσης"
+
+#: ui/slint/src/settings/settings_mobile.slint:227
+msgid "Logs Settings"
+msgstr "Ρυθμίσεις Αρχείων Καταγραφής"
+
+#: ui/slint/src/settings/settings.slint:91
+msgid "Settings Cache"
+msgstr "Προσωρινή Αποθήκευση Ρυθμίσεων"
+
+#: ui/slint/src/settings/settings.slint:97
+msgid "Settings Logs"
+msgstr "Αρχείο Καταγραφής Ρυθμίσεων"
+
+#: ui/slint/src/settings/single_file_input_mobile.slint:50
+msgid "No file selected"
+msgstr "Δεν επιλέχθηκε αρχείο"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:24
+msgid "Bottom Bar Songs"
+msgstr "Κάτω Τραγούδια Μπάρας"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:30
+msgid "Bottom Bar Playlists"
+msgstr "Κάτω Λίστες Αναπαραγωγής"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:36
+msgid "Bottom Bar Artists"
+msgstr "Καλλιτέχνες Κάτω Μπάρας"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:42
+msgid "Bottom Bar Albums"
+msgstr "Λευκώματα Κάτω Μπάρας"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:48
+msgid "Bottom Bar Explore"
+msgstr "Κάτω Μπάρα Εξερεύνηση"
+
+#: ui/slint/src/topbar/search_bar_mobile.slint:6
+msgid "Search songs, albums, artists..."
+msgstr "Αναζήτηση τραγουδιών, άλμπουμ, καλλιτεχνών..."
+
+#: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
+msgid "Sort"
+msgstr "Ταξινόμηση"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:42
+msgid "{} selected"
+msgstr "{} επιλέχθηκε"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:58
+msgid "Select all"
+msgstr "Επιλογή όλων"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:197
+msgid "Close Search"
+msgstr "Κλείσιμο Αναζήτησης"
+
+#: ui/slint/src/tray.slint:14
+msgid "Show Moosync"
+msgstr "Εμφάνιση Moosync"
+
+#: ui/slint/src/tray.slint:21
+msgid "Quit"
+msgstr "Έξοδος"
+
+#: ui/slint/src/types/context_menu.slint:142
+msgid "New Playlist…"
+msgstr ""
 

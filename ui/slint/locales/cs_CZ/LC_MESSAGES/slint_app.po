@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-12-03 18:52\n"
+"PO-Revision-Date: 2026-12-04 19:17\n"
 "Language: cs_CZ\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -685,425 +685,425 @@ msgstr "BEZPEČNOSTNÍ VAROVÁNÍ: NATIVNÍ BINARITY"
 
 #: ui/slint/src/common/binary_permission_warning.slint:40
 msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
-msgstr ""
+msgstr "Toto rozšíření vyžaduje oprávnění ke spuštění nativního spustitelného bináře ve vašem systému. Nedůvěryhodné binární spustitelné soubory mohou získat plný přístup k vašemu počítači, kompromitovat důvěrná data nebo spustit libovolný kód. Povolte toto rozšíření pouze v případě, že věříte vývojáři a zkontrolujte binární kontrolní souhry."
 
 #: ui/slint/src/common/binary_permission_warning.slint:56
 msgid "Binary Name: "
-msgstr ""
+msgstr "Binární jméno: "
 
 #: ui/slint/src/common/binary_permission_warning.slint:69
 msgid "Binary Justification: "
-msgstr ""
+msgstr "Binární odůvodnění: "
 
 #: ui/slint/src/common/binary_permission_warning.slint:69
 msgid "No justification provided"
-msgstr ""
+msgstr "Nebylo poskytnuto žádné odůvodnění"
 
 #: ui/slint/src/common/binary_permission_warning.slint:70
 msgid "Justification: "
-msgstr ""
+msgstr "Odůvodnění: "
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:35
 msgid "Database Song Events"
-msgstr ""
+msgstr "Události databázové skladby"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:36
 msgid "Database Playlist Events"
-msgstr ""
+msgstr "Události databázového seznamu skladeb"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:39
 msgid "Player Provider"
-msgstr ""
+msgstr "Poskytovatel přehrávače"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:40
 msgid "Provider"
-msgstr ""
+msgstr "Poskytovatel"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:128
 msgid "SECURITY WARNING: UNSIGNED EXTENSION"
-msgstr ""
+msgstr "BEZPEČNOSTNÍ VAROVÁNÍ: NEROZŠÍŘENÍ"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:135
 msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
-msgstr ""
+msgstr "Toto rozšíření není podepsáno klíčem důvěryhodného registru. Nelze ověřit jeho integritu a vydavatele. Povolte toto rozšíření pouze tehdy, pokud jste ho vytvořili nebo jste plně důvěřovali jeho zdroji."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:186
 msgid "Capabilities"
-msgstr ""
+msgstr "Schopnosti"
 
 #: ui/slint/src/common/extension_details_modal.slint:171
 msgid "Extension Installation Request: Review permissions and justifications below before approving."
-msgstr ""
+msgstr "Požadavek na instalaci rozšíření: před schválením zkontrolujte oprávnění a zdůvodnění níže."
 
 #: ui/slint/src/common/extension_details_modal.slint:255
 msgid "Extension Failed to Load"
-msgstr ""
+msgstr "Načtení rozšíření se nezdařilo"
 
 #: ui/slint/src/common/extension_details_modal.slint:350
 msgid "Network Justification: "
-msgstr ""
+msgstr "Odůvodnění sítě: "
 
 #: ui/slint/src/common/extension_details_modal.slint:399
 msgid "Filesystem Justification: "
-msgstr ""
+msgstr "Odůvodnění souborového systému: "
 
 #: ui/slint/src/common/extension_details_modal.slint:463
 msgid "Scope Justification: "
-msgstr ""
+msgstr "Odůvodnění rozsahu: "
 
 #: ui/slint/src/common/extension_details_modal.slint:482
 msgid "Reject"
-msgstr ""
+msgstr "Odmítnout"
 
 #: ui/slint/src/common/extension_details_modal.slint:483
 msgid "Reject Extension Installation"
-msgstr ""
+msgstr "Odmítnout instalaci rozšíření"
 
 #: ui/slint/src/common/extension_details_modal.slint:492
 msgid "Approve & Install"
-msgstr ""
+msgstr "Schválit a nainstalovat"
 
 #: ui/slint/src/common/extension_details_modal.slint:493
 msgid "Approve Extension Installation"
-msgstr ""
+msgstr "Schválit instalaci rozšíření"
 
 #: ui/slint/src/common/extension_provider_menu_mobile.slint:85
 msgid "Filter by Extension"
-msgstr ""
+msgstr "Filtrovat podle rozšíření"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:79
 msgid "Authentication Error"
-msgstr ""
+msgstr "Chyba ověření"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:145
 msgid "Visit the URL below in your browser and enter the device code:"
-msgstr ""
+msgstr "Navštivte URL adresu níže ve vašem prohlížeči a zadejte kód zařízení:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:145
 msgid "Authorization URL:"
-msgstr ""
+msgstr "Ověření URL:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:181
 msgid "Copy"
-msgstr ""
+msgstr "Kopírovat"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:195
 msgid "Device Code"
-msgstr ""
+msgstr "Kód zařízení"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:248
 msgid "Paste the authorization code or redirected URL below:"
-msgstr ""
+msgstr "Zadejte autorizační kód nebo přesměrovanou URL níže:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:271
 msgid "Authorization code input"
-msgstr ""
+msgstr "Autorizační kód vstup"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:294
 msgid "Submitting"
-msgstr ""
+msgstr "Odesílání"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:299
 msgid "Done"
-msgstr ""
+msgstr "Hotovo"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:299
 msgid "Refresh"
-msgstr ""
+msgstr "Aktualizovat"
 
 #: ui/slint/src/common/oauth_modal.slint:168
 msgid "Copy URL"
-msgstr ""
+msgstr "Kopírovat URL"
 
 #: ui/slint/src/common/oauth_modal.slint:233
 msgid "Copy Code"
-msgstr ""
+msgstr "Kopírovat kód"
 
 #: ui/slint/src/common/save_playlist_modal_mobile.slint:80
 msgid "Cover Image"
-msgstr ""
+msgstr "Obrázek na obalu"
 
 #: ui/slint/src/common/save_playlist_modal.slint:21
 msgid "New Playlist"
-msgstr ""
+msgstr "Nový playlist"
 
 #: ui/slint/src/common/save_playlist_modal.slint:178
 msgid "1 Song"
-msgstr ""
+msgstr "1 skladba"
 
 #: ui/slint/src/common/save_playlist_modal.slint:178
 msgid "{} Songs"
-msgstr ""
+msgstr "{} skladby"
 
 #: ui/slint/src/common/song_item_components_mobile.slint:68
 msgid "Extension Icon"
-msgstr ""
+msgstr "Ikona rozšíření"
 
 #: ui/slint/src/common/song_list_view_mobile.slint:169
 msgid "{} songs"
-msgstr ""
+msgstr "{} skladeb"
 
 #: ui/slint/src/common/song_list_view_mobile.slint:176
 msgid "Play All"
-msgstr ""
+msgstr "Přehrát vše"
 
 #: ui/slint/src/main_content/explore_mobile.slint:21
 msgid "No recommendations available"
-msgstr ""
+msgstr "Žádná doporučení nejsou k dispozici"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:129
 msgid "More options"
-msgstr ""
+msgstr "Další možnosti"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:286
 msgid "Playing"
-msgstr ""
+msgstr "Přehrává se"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:437
 msgid "Up Next"
-msgstr ""
+msgstr "Další"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:513
 msgid "Auto-play Queue"
-msgstr ""
+msgstr "Fronta automatického přehrávání"
 
 #: ui/slint/src/settings/cache_mobile.slint:9
 msgid "Cache"
-msgstr ""
+msgstr "Mezipaměť"
 
 #: ui/slint/src/settings/cache_mobile.slint:20
 msgid "Total Tracked & Orphan Cache"
-msgstr ""
+msgstr "Celkem zaznamenaných a osiřelých keší"
 
 #: ui/slint/src/settings/cache_mobile.slint:27
 msgid "Scanning..."
-msgstr ""
+msgstr "Skenování..."
 
 #: ui/slint/src/settings/cache_mobile.slint:49
 msgid "Clear Orphans"
-msgstr ""
+msgstr "Vymazat osiřelé"
 
 #: ui/slint/src/settings/cache_mobile.slint:58
 msgid "Clear All"
-msgstr ""
+msgstr "Vymazat vše"
 
 #: ui/slint/src/settings/cache_mobile.slint:69
 msgid "Application Cache"
-msgstr ""
+msgstr "Cache aplikací"
 
 #: ui/slint/src/settings/cache_mobile.slint:82
 msgid "{} files"
-msgstr ""
+msgstr "{} soubory"
 
 #: ui/slint/src/settings/cache_mobile.slint:92
 msgid "Extension Caches"
-msgstr ""
+msgstr "Keše rozšíření"
 
 #: ui/slint/src/settings/cache_mobile.slint:99
 msgid "No installed extensions"
-msgstr ""
+msgstr "Žádné nainstalované rozšíření"
 
 #: ui/slint/src/settings/cache_mobile.slint:110
 msgid "Package: {}"
-msgstr ""
+msgstr "Balíček: {}"
 
 #: ui/slint/src/settings/cache_mobile.slint:111
 msgid "Disk: {} | DB: {} ({} entries)"
-msgstr ""
+msgstr "Disk: {} | DB: {} ({} položek)"
 
 #: ui/slint/src/settings/cache_mobile.slint:121
 msgid "Orphan Cache Entries"
-msgstr ""
+msgstr "Osiřelá keš"
 
 #: ui/slint/src/settings/cache_mobile.slint:128
 msgid "No orphan cache entries found"
-msgstr ""
+msgstr "Nenalezeny žádné položky mezipaměti"
 
 #: ui/slint/src/settings/cache_mobile.slint:140
 msgid "{} entries"
-msgstr ""
+msgstr "{} položek"
 
 #: ui/slint/src/settings/cache_props.slint:56
 msgid "Image Cache"
-msgstr ""
+msgstr "Cache obrázků"
 
 #: ui/slint/src/settings/cache_props.slint:59
 msgid "Blurred Queue Covers"
-msgstr ""
+msgstr "Rozostřené obaly fronty"
 
 #: ui/slint/src/settings/cache_props.slint:62
 msgid "Embedded Thumbnails"
-msgstr ""
+msgstr "Embedded Thumbnails"
 
 #: ui/slint/src/settings/cache_props.slint:65
 msgid "WASM Compilation Cache"
-msgstr ""
+msgstr "WASM kompilační keš"
 
 #: ui/slint/src/settings/cache_props.slint:67
 msgid "Logs"
-msgstr ""
+msgstr "Logy"
 
 #: ui/slint/src/settings/cache_props.slint:72
 msgid "Downloaded remote album, artist, and playlist cover art"
-msgstr ""
+msgstr "Stažení vzdáleného alba, interpreta a seznamu skladeb"
 
 #: ui/slint/src/settings/cache_props.slint:75
 msgid "Blurred background cover images generated for the queue view"
-msgstr ""
+msgstr "Rozostřené obrázky na pozadí generované pro zobrazení fronty"
 
 #: ui/slint/src/settings/cache_props.slint:78
 msgid "Extracted cover art thumbnails from local audio files"
-msgstr ""
+msgstr "Rozbalené náhledy alba z lokálních audio souborů"
 
 #: ui/slint/src/settings/cache_props.slint:81
 msgid "Compiled WebAssembly machine code cache for extensions"
-msgstr ""
+msgstr "Kompilovaná mezipaměť kódu pro rozšíření"
 
 #: ui/slint/src/settings/cache_props.slint:83
 msgid "Application and profiling log files"
-msgstr ""
+msgstr "Aplikace a profilovací soubory"
 
 #: ui/slint/src/settings/cache_props.slint:88
 msgid "Untracked Cache Files"
-msgstr ""
+msgstr "Nesledované soubory mezipaměti"
 
 #: ui/slint/src/settings/cache_props.slint:91
 msgid "Stale Cache DB Records"
-msgstr ""
+msgstr "Zpomaluje ukládání dat do mezipaměti"
 
 #: ui/slint/src/settings/cache_props.slint:94
 msgid "Uninstalled Extension Disk ({})"
-msgstr ""
+msgstr "Odinstalovaný Disk rozšíření ({})"
 
 #: ui/slint/src/settings/cache_props.slint:97
 msgid "Uninstalled Extension DB ({})"
-msgstr ""
+msgstr "Odinstalováno rozšíření DB ({})"
 
 #: ui/slint/src/settings/cache_props.slint:100
 msgid "Expired Extension Cache Entries"
-msgstr ""
+msgstr "Mezipaměť rozšířených rozšíření"
 
 #: ui/slint/src/settings/cache_props.slint:102
 msgid "Orphan Song Lyrics"
-msgstr ""
+msgstr "Texty písní Orphan"
 
 #: ui/slint/src/settings/cache_props.slint:107
 msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
-msgstr ""
+msgstr "Soubory na disku v image_cache nebo náhledy nejsou zaznamenány v databázi"
 
 #: ui/slint/src/settings/cache_props.slint:110
 msgid "Database entries referencing cache files that no longer exist on disk"
-msgstr ""
+msgstr "Položky databáze odkazují na mezipaměti, které na disku již neexistují."
 
 #: ui/slint/src/settings/cache_props.slint:113
 msgid "Disk cache directory left behind by uninstalled extension {}"
-msgstr ""
+msgstr "Adresář pro mezipaměti disku, který je ponechán odinstalovaným rozšířením {}"
 
 #: ui/slint/src/settings/cache_props.slint:116
 msgid "Database cache entries left behind by uninstalled extension {}"
-msgstr ""
+msgstr "Databázová mezipaměť zbyla odinstalována rozšíření {}"
 
 #: ui/slint/src/settings/cache_props.slint:119
 msgid "Extension database cache entries whose TTL has expired"
-msgstr ""
+msgstr "Databáze rozšíření položek, jejichž TTL vypršela"
 
 #: ui/slint/src/settings/cache_props.slint:121
 msgid "Cached lyrics for songs no longer present in the library database"
-msgstr ""
+msgstr "Texty v mezipaměti pro skladby již nejsou v databázi knihovny"
 
 #: ui/slint/src/settings/cache.slint:9
 msgid "Settings > Cache"
-msgstr ""
+msgstr "Nastavení > Cache"
 
 #: ui/slint/src/settings/logs.slint:6
 msgid "Settings > Logs"
-msgstr ""
+msgstr "Nastavení > Logy"
 
 #: ui/slint/src/settings/settings_mobile.slint:177
 msgid "Paths Settings"
-msgstr ""
+msgstr "Nastavení cest"
 
 #: ui/slint/src/settings/settings_mobile.slint:187
 msgid "System Settings"
-msgstr ""
+msgstr "Systémová nastavení"
 
 #: ui/slint/src/settings/settings_mobile.slint:197
 msgid "Extensions Settings"
-msgstr ""
+msgstr "Nastavení rozšíření"
 
 #: ui/slint/src/settings/settings_mobile.slint:207
 msgid "Themes Settings"
-msgstr ""
+msgstr "Nastavení motivů"
 
 #: ui/slint/src/settings/settings_mobile.slint:217
 msgid "Cache Settings"
-msgstr ""
+msgstr "Nastavení cache"
 
 #: ui/slint/src/settings/settings_mobile.slint:227
 msgid "Logs Settings"
-msgstr ""
+msgstr "Nastavení protokolů"
 
 #: ui/slint/src/settings/settings.slint:91
 msgid "Settings Cache"
-msgstr ""
+msgstr "Nastavení keše"
 
 #: ui/slint/src/settings/settings.slint:97
 msgid "Settings Logs"
-msgstr ""
+msgstr "Protokoly nastavení"
 
 #: ui/slint/src/settings/single_file_input_mobile.slint:50
 msgid "No file selected"
-msgstr ""
+msgstr "Nebyl vybrán žádný soubor"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:24
 msgid "Bottom Bar Songs"
-msgstr ""
+msgstr "Skladby na spodní liště"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:30
 msgid "Bottom Bar Playlists"
-msgstr ""
+msgstr "Spodní lišta seznamů skladeb"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:36
 msgid "Bottom Bar Artists"
-msgstr ""
+msgstr "Umělci v dolní liště"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:42
 msgid "Bottom Bar Albums"
-msgstr ""
+msgstr "Spodní lišta alba"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:48
 msgid "Bottom Bar Explore"
-msgstr ""
+msgstr "Průzkum spodní lišty"
 
 #: ui/slint/src/topbar/search_bar_mobile.slint:6
 msgid "Search songs, albums, artists..."
-msgstr ""
+msgstr "Hledat skladby, alba, umělce..."
 
 #: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
 msgid "Sort"
-msgstr ""
+msgstr "Seřadit"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:42
 msgid "{} selected"
-msgstr ""
+msgstr "{} vybráno"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:58
 msgid "Select all"
-msgstr ""
+msgstr "Vybrat vše"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:197
 msgid "Close Search"
-msgstr ""
+msgstr "Zavřít hledání"
 
 #: ui/slint/src/tray.slint:14
 msgid "Show Moosync"
-msgstr ""
+msgstr "Zobrazit Moosync"
 
 #: ui/slint/src/tray.slint:21
 msgid "Quit"
-msgstr ""
+msgstr "Ukončit"
 
 #: ui/slint/src/types/context_menu.slint:142
 msgid "New Playlist…"
-msgstr ""
+msgstr "Nový playlist…"
 

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-12-03 18:52\n"
+"PO-Revision-Date: 2026-12-04 19:17\n"
 "Language: nl_NL\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -685,423 +685,423 @@ msgstr "WAARSCHUWING: NATIEVE BINARIES"
 
 #: ui/slint/src/common/binary_permission_warning.slint:40
 msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
-msgstr ""
+msgstr "Deze extensie vraagt toestemming om native uitvoerbare binaries op je systeem uit te voeren. Niet-vertrouwde binaire uitvoerbare programma's kunnen volledige toegang krijgen tot je machine, vertrouwelijke gegevens in gevaar brengen of willekeurige code uitvoeren. Alleen deze uitbreiding goedkeuren als je de ontwikkelaar vertrouwt en de binaire checksum hebt geïnspecteerd."
 
 #: ui/slint/src/common/binary_permission_warning.slint:56
 msgid "Binary Name: "
-msgstr ""
+msgstr "Binaire naam: "
 
 #: ui/slint/src/common/binary_permission_warning.slint:69
 msgid "Binary Justification: "
-msgstr ""
+msgstr "Binaire Rechtvaardigheid: "
 
 #: ui/slint/src/common/binary_permission_warning.slint:69
 msgid "No justification provided"
-msgstr ""
+msgstr "Geen rechtvaardiging opgegeven"
 
 #: ui/slint/src/common/binary_permission_warning.slint:70
 msgid "Justification: "
-msgstr ""
+msgstr "Rechtvaardigheid: "
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:35
 msgid "Database Song Events"
-msgstr ""
+msgstr "Database nummer gebeurtenissen"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:36
 msgid "Database Playlist Events"
-msgstr ""
+msgstr "Database afspeellijst gebeurtenissen"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:39
 msgid "Player Provider"
-msgstr ""
+msgstr "Speler Aanbieder"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:40
 msgid "Provider"
-msgstr ""
+msgstr "Leverancier"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:128
 msgid "SECURITY WARNING: UNSIGNED EXTENSION"
-msgstr ""
+msgstr "WAARSCHUWING: ONGEVOEGD EXTENSIE"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:135
 msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
-msgstr ""
+msgstr "Deze extensie is niet ondertekend door een vertrouwde registersleutel. De integriteit en uitgever kan niet worden geverifieerd. Sta deze extensie alleen toe als u deze zelf hebt gebouwd of als u de bron ervan volledig vertrouwt."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:186
 msgid "Capabilities"
-msgstr ""
+msgstr "Mogelijkheden"
 
 #: ui/slint/src/common/extension_details_modal.slint:171
 msgid "Extension Installation Request: Review permissions and justifications below before approving."
-msgstr ""
+msgstr "Verzoek tot extensieinstallatie: Controleer machtigingen en rechtvaardigingen hieronder voordat u instemt."
 
 #: ui/slint/src/common/extension_details_modal.slint:255
 msgid "Extension Failed to Load"
-msgstr ""
+msgstr "Extensie laden mislukt"
 
 #: ui/slint/src/common/extension_details_modal.slint:350
 msgid "Network Justification: "
-msgstr ""
+msgstr "Netwerk Justitie: "
 
 #: ui/slint/src/common/extension_details_modal.slint:399
 msgid "Filesystem Justification: "
-msgstr ""
+msgstr "Bestandssysteem Justitie: "
 
 #: ui/slint/src/common/extension_details_modal.slint:463
 msgid "Scope Justification: "
-msgstr ""
+msgstr "Scope Justitie: "
 
 #: ui/slint/src/common/extension_details_modal.slint:482
 msgid "Reject"
-msgstr ""
+msgstr "Afwijzen"
 
 #: ui/slint/src/common/extension_details_modal.slint:483
 msgid "Reject Extension Installation"
-msgstr ""
+msgstr "Extensie installatie afwijzen"
 
 #: ui/slint/src/common/extension_details_modal.slint:492
 msgid "Approve & Install"
-msgstr ""
+msgstr "Goedkeuren & installeren"
 
 #: ui/slint/src/common/extension_details_modal.slint:493
 msgid "Approve Extension Installation"
-msgstr ""
+msgstr "Installatie van extensies goedkeuren"
 
 #: ui/slint/src/common/extension_provider_menu_mobile.slint:85
 msgid "Filter by Extension"
-msgstr ""
+msgstr "Filter op extensie"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:79
 msgid "Authentication Error"
-msgstr ""
+msgstr "Authenticatie fout"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:145
 msgid "Visit the URL below in your browser and enter the device code:"
-msgstr ""
+msgstr "Bezoek de onderstaande URL in uw browser en voer de apparaatcode in:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:145
 msgid "Authorization URL:"
-msgstr ""
+msgstr "Autorisatie URL:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:181
 msgid "Copy"
-msgstr ""
+msgstr "Kopiëren"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:195
 msgid "Device Code"
-msgstr ""
+msgstr "Apparaat Code"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:248
 msgid "Paste the authorization code or redirected URL below:"
-msgstr ""
+msgstr "Plak de autorisatiecode of de URL hieronder:"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:271
 msgid "Authorization code input"
-msgstr ""
+msgstr "Invoer autorisatiecode"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:294
 msgid "Submitting"
-msgstr ""
+msgstr "verzenden"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:299
 msgid "Done"
-msgstr ""
+msgstr "Voltooid"
 
 #: ui/slint/src/common/oauth_modal_mobile.slint:299
 msgid "Refresh"
-msgstr ""
+msgstr "Vernieuwen"
 
 #: ui/slint/src/common/oauth_modal.slint:168
 msgid "Copy URL"
-msgstr ""
+msgstr "URL kopiëren"
 
 #: ui/slint/src/common/oauth_modal.slint:233
 msgid "Copy Code"
-msgstr ""
+msgstr "Code kopiëren"
 
 #: ui/slint/src/common/save_playlist_modal_mobile.slint:80
 msgid "Cover Image"
-msgstr ""
+msgstr "Omslag afbeelding"
 
 #: ui/slint/src/common/save_playlist_modal.slint:21
 msgid "New Playlist"
-msgstr ""
+msgstr "Nieuwe afspeellijst"
 
 #: ui/slint/src/common/save_playlist_modal.slint:178
 msgid "1 Song"
-msgstr ""
+msgstr "1 nummer"
 
 #: ui/slint/src/common/save_playlist_modal.slint:178
 msgid "{} Songs"
-msgstr ""
+msgstr "{} nummers"
 
 #: ui/slint/src/common/song_item_components_mobile.slint:68
 msgid "Extension Icon"
-msgstr ""
+msgstr "Extensie icoon"
 
 #: ui/slint/src/common/song_list_view_mobile.slint:169
 msgid "{} songs"
-msgstr ""
+msgstr "{} nummers"
 
 #: ui/slint/src/common/song_list_view_mobile.slint:176
 msgid "Play All"
-msgstr ""
+msgstr "Alles afspelen"
 
 #: ui/slint/src/main_content/explore_mobile.slint:21
 msgid "No recommendations available"
-msgstr ""
+msgstr "Geen aanbevelingen beschikbaar"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:129
 msgid "More options"
-msgstr ""
+msgstr "Meer opties"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:286
 msgid "Playing"
-msgstr ""
+msgstr "Afspelen"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:437
 msgid "Up Next"
-msgstr ""
+msgstr "Volgende"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:513
 msgid "Auto-play Queue"
-msgstr ""
+msgstr "Wachtrij automatisch afspelen"
 
 #: ui/slint/src/settings/cache_mobile.slint:9
 msgid "Cache"
-msgstr ""
+msgstr "Cachegeheugen"
 
 #: ui/slint/src/settings/cache_mobile.slint:20
 msgid "Total Tracked & Orphan Cache"
-msgstr ""
+msgstr "Totaal bijgehouden & verweesde cache"
 
 #: ui/slint/src/settings/cache_mobile.slint:27
 msgid "Scanning..."
-msgstr ""
+msgstr "Scannen..."
 
 #: ui/slint/src/settings/cache_mobile.slint:49
 msgid "Clear Orphans"
-msgstr ""
+msgstr "Wis wezen"
 
 #: ui/slint/src/settings/cache_mobile.slint:58
 msgid "Clear All"
-msgstr ""
+msgstr "Alles wissen"
 
 #: ui/slint/src/settings/cache_mobile.slint:69
 msgid "Application Cache"
-msgstr ""
+msgstr "Applicatie Cache"
 
 #: ui/slint/src/settings/cache_mobile.slint:82
 msgid "{} files"
-msgstr ""
+msgstr "{} bestanden"
 
 #: ui/slint/src/settings/cache_mobile.slint:92
 msgid "Extension Caches"
-msgstr ""
+msgstr "Extensie Caches"
 
 #: ui/slint/src/settings/cache_mobile.slint:99
 msgid "No installed extensions"
-msgstr ""
+msgstr "Geen geïnstalleerde extensies"
 
 #: ui/slint/src/settings/cache_mobile.slint:110
 msgid "Package: {}"
-msgstr ""
+msgstr "Pakket: {}"
 
 #: ui/slint/src/settings/cache_mobile.slint:111
 msgid "Disk: {} | DB: {} ({} entries)"
-msgstr ""
+msgstr "Disk: {} ‧ DB: {} ({} items)"
 
 #: ui/slint/src/settings/cache_mobile.slint:121
 msgid "Orphan Cache Entries"
-msgstr ""
+msgstr "verweesde cache ingangen"
 
 #: ui/slint/src/settings/cache_mobile.slint:128
 msgid "No orphan cache entries found"
-msgstr ""
+msgstr "Geen verweesde cache items gevonden"
 
 #: ui/slint/src/settings/cache_mobile.slint:140
 msgid "{} entries"
-msgstr ""
+msgstr "{} entries"
 
 #: ui/slint/src/settings/cache_props.slint:56
 msgid "Image Cache"
-msgstr ""
+msgstr "Afbeelding cache"
 
 #: ui/slint/src/settings/cache_props.slint:59
 msgid "Blurred Queue Covers"
-msgstr ""
+msgstr "Vervaagde Wachtrij Afdekkingen"
 
 #: ui/slint/src/settings/cache_props.slint:62
 msgid "Embedded Thumbnails"
-msgstr ""
+msgstr "Embedded Thumbnails"
 
 #: ui/slint/src/settings/cache_props.slint:65
 msgid "WASM Compilation Cache"
-msgstr ""
+msgstr "WASM Compilatie Cache"
 
 #: ui/slint/src/settings/cache_props.slint:67
 msgid "Logs"
-msgstr ""
+msgstr "Logboeken"
 
 #: ui/slint/src/settings/cache_props.slint:72
 msgid "Downloaded remote album, artist, and playlist cover art"
-msgstr ""
+msgstr "Gedownloade remote album, artiest en playlist albumhoes"
 
 #: ui/slint/src/settings/cache_props.slint:75
 msgid "Blurred background cover images generated for the queue view"
-msgstr ""
+msgstr "Vervaagde achtergrondafbeeldingen gegenereerd voor de wachtrij weergave"
 
 #: ui/slint/src/settings/cache_props.slint:78
 msgid "Extracted cover art thumbnails from local audio files"
-msgstr ""
+msgstr "Omslagfoto miniaturen van lokale audio bestanden geextraheerd"
 
 #: ui/slint/src/settings/cache_props.slint:81
 msgid "Compiled WebAssembly machine code cache for extensions"
-msgstr ""
+msgstr "Gecompileerde machine code cache van de WebAssembly voor extensies"
 
 #: ui/slint/src/settings/cache_props.slint:83
 msgid "Application and profiling log files"
-msgstr ""
+msgstr "Applicatie en profilering logbestanden"
 
 #: ui/slint/src/settings/cache_props.slint:88
 msgid "Untracked Cache Files"
-msgstr ""
+msgstr "Uitgepakte cache bestanden"
 
 #: ui/slint/src/settings/cache_props.slint:91
 msgid "Stale Cache DB Records"
-msgstr ""
+msgstr "Verouderde cache database records"
 
 #: ui/slint/src/settings/cache_props.slint:94
 msgid "Uninstalled Extension Disk ({})"
-msgstr ""
+msgstr "Gedeïnstalleerde extensie schijf ({})"
 
 #: ui/slint/src/settings/cache_props.slint:97
 msgid "Uninstalled Extension DB ({})"
-msgstr ""
+msgstr "Deïnstalleerde Extensie DB ({})"
 
 #: ui/slint/src/settings/cache_props.slint:100
 msgid "Expired Extension Cache Entries"
-msgstr ""
+msgstr "Verlopen extensie cache invoer"
 
 #: ui/slint/src/settings/cache_props.slint:102
 msgid "Orphan Song Lyrics"
-msgstr ""
+msgstr "Weesse songteksten"
 
 #: ui/slint/src/settings/cache_props.slint:107
 msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
-msgstr ""
+msgstr "Bestanden op schijf in afbeelding_cache of miniaturen niet opgeslagen in de cache database"
 
 #: ui/slint/src/settings/cache_props.slint:110
 msgid "Database entries referencing cache files that no longer exist on disk"
-msgstr ""
+msgstr "Database invoergegevens verwijzen naar cache bestanden die niet meer bestaan op de schijf"
 
 #: ui/slint/src/settings/cache_props.slint:113
 msgid "Disk cache directory left behind by uninstalled extension {}"
-msgstr ""
+msgstr "Schijfcache map achtergelaten door de gedeïnstalleerde extensie {}"
 
 #: ui/slint/src/settings/cache_props.slint:116
 msgid "Database cache entries left behind by uninstalled extension {}"
-msgstr ""
+msgstr "Database cache vermeldingen achtergelaten door de gedeïnstalleerde extensie {}"
 
 #: ui/slint/src/settings/cache_props.slint:119
 msgid "Extension database cache entries whose TTL has expired"
-msgstr ""
+msgstr "Extensie database cache items waarvan TTL is verlopen"
 
 #: ui/slint/src/settings/cache_props.slint:121
 msgid "Cached lyrics for songs no longer present in the library database"
-msgstr ""
+msgstr "Songteksten in cache voor nummers die niet meer aanwezig zijn in de bibliotheek database"
 
 #: ui/slint/src/settings/cache.slint:9
 msgid "Settings > Cache"
-msgstr ""
+msgstr "Instellingen > Cache"
 
 #: ui/slint/src/settings/logs.slint:6
 msgid "Settings > Logs"
-msgstr ""
+msgstr "Instellingen > Logs"
 
 #: ui/slint/src/settings/settings_mobile.slint:177
 msgid "Paths Settings"
-msgstr ""
+msgstr "Paden Instellingen"
 
 #: ui/slint/src/settings/settings_mobile.slint:187
 msgid "System Settings"
-msgstr ""
+msgstr "Systeem Instellingen"
 
 #: ui/slint/src/settings/settings_mobile.slint:197
 msgid "Extensions Settings"
-msgstr ""
+msgstr "Extensies instellingen"
 
 #: ui/slint/src/settings/settings_mobile.slint:207
 msgid "Themes Settings"
-msgstr ""
+msgstr "Thema Instellingen"
 
 #: ui/slint/src/settings/settings_mobile.slint:217
 msgid "Cache Settings"
-msgstr ""
+msgstr "Cache instellingen"
 
 #: ui/slint/src/settings/settings_mobile.slint:227
 msgid "Logs Settings"
-msgstr ""
+msgstr "Logboek instellingen"
 
 #: ui/slint/src/settings/settings.slint:91
 msgid "Settings Cache"
-msgstr ""
+msgstr "Instellingen Cache"
 
 #: ui/slint/src/settings/settings.slint:97
 msgid "Settings Logs"
-msgstr ""
+msgstr "Logboek instellingen"
 
 #: ui/slint/src/settings/single_file_input_mobile.slint:50
 msgid "No file selected"
-msgstr ""
+msgstr "Geen bestand geselecteerd"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:24
 msgid "Bottom Bar Songs"
-msgstr ""
+msgstr "Onderste balk nummers"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:30
 msgid "Bottom Bar Playlists"
-msgstr ""
+msgstr "Onderste balk afspeellijsten"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:36
 msgid "Bottom Bar Artists"
-msgstr ""
+msgstr "Onderste balk artiesten"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:42
 msgid "Bottom Bar Albums"
-msgstr ""
+msgstr "Albums onderaan Balk"
 
 #: ui/slint/src/sidebar/sidebar_mobile.slint:48
 msgid "Bottom Bar Explore"
-msgstr ""
+msgstr "Onderste balk verkennen"
 
 #: ui/slint/src/topbar/search_bar_mobile.slint:6
 msgid "Search songs, albums, artists..."
-msgstr ""
+msgstr "Zoek nummers, albums, artiesten..."
 
 #: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
 msgid "Sort"
-msgstr ""
+msgstr "Sorteren"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:42
 msgid "{} selected"
-msgstr ""
+msgstr "{} geselecteerd"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:58
 msgid "Select all"
-msgstr ""
+msgstr "Alles selecteren"
 
 #: ui/slint/src/topbar/top_bar_mobile.slint:197
 msgid "Close Search"
-msgstr ""
+msgstr "Zoekopdracht sluiten"
 
 #: ui/slint/src/tray.slint:14
 msgid "Show Moosync"
-msgstr ""
+msgstr "Moosync weergeven"
 
 #: ui/slint/src/tray.slint:21
 msgid "Quit"
-msgstr ""
+msgstr "Afsluiten"
 
 #: ui/slint/src/types/context_menu.slint:142
 msgid "New Playlist…"

@@ -70,6 +70,23 @@ fn find_sample_extension_dir() -> PathBuf {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+fn find_sample_extension_manifest(sample_dir: &Path) -> PathBuf {
+    let candidates = [
+        sample_dir.join("sample_extension_manifest_pb/manifest.pb"),
+        sample_dir.join("manifest.pb"),
+    ];
+    candidates
+        .iter()
+        .find(|p| p.exists())
+        .cloned()
+        .unwrap_or_else(|| {
+            panic!(
+                "manifest.pb not found in sample extension directory (searched in {candidates:?})"
+            )
+        })
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 fn create_test_sm() -> TestSmContext {
     let temp_dir = TempDir::new("moosync_cover_art_integration_test").unwrap();
     let base_dir = temp_dir.path().to_path_buf();
@@ -248,7 +265,7 @@ async fn test_user_journey_1_existing_extension_on_startup() {
     )
     .unwrap();
     copy(
-        sample_src.join("manifest.pb"),
+        find_sample_extension_manifest(&sample_src),
         target_dir.join("manifest.pb"),
     )
     .unwrap();

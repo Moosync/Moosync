@@ -138,7 +138,7 @@ fn is_stale_ended_track(ended_track_id: &str, player_data: &PlayerDataState) -> 
 #[plugin_macro::generate]
 impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(data_dir: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf) -> Arc<Self> {
         Self::new_with_contexts(
             vec![
                 Arc::new(RodioPlayerContext::new()),
@@ -153,7 +153,7 @@ impl PlayerHandler {
     pub fn new_with_contexts(
         contexts: Vec<Arc<dyn AudioPlayerContext>>,
         persist_context: Box<dyn PersistContext>,
-    ) -> Self {
+    ) -> Arc<Self> {
         let player_data = PlayerDataState::new(persist_context);
         let autoplay = AutoplayHandler::new_with_queue(player_data.get_autoplay_queue());
         let player_data_for_autoplay = player_data.clone();
@@ -161,22 +161,12 @@ impl PlayerHandler {
             player_data_for_autoplay.set_autoplay_queue(queue);
         });
         let player = MuxPlayer::new_with_contexts(SubscriberList::new(), contexts);
-        let on_player_event_clone = player_data.on_player_event.clone();
-        let player_data_for_events = player_data.clone();
-        player.on_player_event.listen(move |event| {
-            if let Some(Event::Ended(ref ended_track_id)) = event.event
-                && is_stale_ended_track(ended_track_id, &player_data_for_events)
-            {
-                return;
-            }
-            on_player_event_clone.emit(event);
-        });
         let (transition_tx, transition_rx) = unbounded_channel();
         player.on_transition.listen(move |()| {
             let _ = transition_tx.send(());
         });
         let (resolve_next_tx, resolve_next_rx) = unbounded_channel();
-        PlayerHandler {
+        let ph = Arc::new(PlayerHandler {
             player_data,
             player,
             autoplay,
@@ -185,16 +175,33 @@ impl PlayerHandler {
             resolve_next_tx,
             resolve_next_rx: Mutex::new(Some(resolve_next_rx)),
             fallback_state: FallbackState::default(),
-        }
-    }
+        });
 
-    #[cfg(any(test, feature = "test"))]
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new_dummy() -> Self {
-        Self::new_with_contexts(
-            vec![Arc::new(DummyAudioPlayerContext::new())],
-            Box::new(DummyPersistContext {}),
-        )
+        // Subscribe to backend events directly (not player_data), because
+        // on_prequeued_transition() emits Ended("") onto player_data for
+        // gapless/crossfade switches without a backend Ended event.
+        let ph_events = ph.clone();
+        ph.player.on_player_event.listen(move |event| {
+            if let Some(Event::Ended(ref ended_track_id)) = event.event
+                && is_stale_ended_track(ended_track_id, &ph_events.player_data)
+            {
+                return;
+            }
+            ph_events.player_data.on_player_event.emit(event.clone());
+            let ph_task = ph_events.clone();
+            tokio::spawn(
+                async move {
+                    match event.event {
+                        Some(Event::Ended(_)) => ph_task.on_song_ended().await,
+                        Some(Event::Error(err)) => ph_task.on_player_error(err).await,
+                        _ => {}
+                    }
+                }
+                .in_current_span(),
+            );
+        });
+
+        ph
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -578,9 +585,6 @@ impl PlayerHandler {
     /// instead so `set_src()` is not called on an already-playing successor.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn on_song_ended(&self) {
-        self.player_data
-            .emit_player_event(Event::Ended(String::new()));
-
         match self.player_data.get_repeat_mode() {
             RepeatMode::RepeatOnce => {
                 self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
@@ -717,38 +721,14 @@ impl Plugin for PlayerHandler {
         #[cfg(not(target_os = "android"))]
         let rodio_ctx = RodioPlayerContext::new();
 
-        let ph = Arc::new(PlayerHandler::new_with_contexts(
+        let ph = PlayerHandler::new_with_contexts(
             vec![
                 Arc::new(rodio_ctx),
                 #[cfg(any(test, feature = "test"))]
                 Arc::new(DummyAudioPlayerContext::new()),
             ],
             Box::new(FilePersist::new(context.data_dir.clone())),
-        ));
-
-        // Subscribe to backend events directly (not player_data), because
-        // on_song_ended() emits Ended("") onto player_data and would re-trigger
-        // itself.
-        let ph_events = ph.clone();
-        ph.player.on_player_event.listen(move |event| {
-            let ph_task = ph_events.clone();
-            tokio::spawn(
-                async move {
-                    match event.event {
-                        Some(Event::Ended(track_id))
-                            if !is_stale_ended_track(&track_id, &ph_task.player_data) =>
-                        {
-                            ph_task.on_song_ended().await;
-                        }
-                        Some(Event::Error(err)) => {
-                            ph_task.on_player_error(err).await;
-                        }
-                        _ => {}
-                    }
-                }
-                .in_current_span(),
-            );
-        });
+        );
 
         let ph_worker = ph.clone();
         tokio::spawn(

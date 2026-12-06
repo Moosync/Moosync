@@ -59,7 +59,7 @@ fn create_unplayable_mock_song(id: &str, title: &str) -> Song {
 
 #[fixture]
 #[tracing::instrument(level = "debug", skip_all)]
-fn player_handler() -> PlayerHandler {
+fn player_handler() -> Arc<PlayerHandler> {
     PlayerHandler::new_with_contexts(
         vec![Arc::new(DummyAudioPlayerContext::new())],
         Box::new(DummyPersistContext {}),
@@ -70,7 +70,7 @@ fn player_handler() -> PlayerHandler {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_current_song_when_empty(player_handler: PlayerHandler) {
+async fn test_current_song_when_empty(player_handler: Arc<PlayerHandler>) {
     let current = player_handler.player_data.current_song();
 
     assert_none!(current);
@@ -80,7 +80,7 @@ async fn test_current_song_when_empty(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_add_to_queue_sets_initial_current_song(player_handler: PlayerHandler) {
+async fn test_add_to_queue_sets_initial_current_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
 
     player_handler.add_to_queue(vec![song1]).await;
@@ -99,7 +99,7 @@ async fn test_add_to_queue_sets_initial_current_song(player_handler: PlayerHandl
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_add_to_queue_preserves_current_song(player_handler: PlayerHandler) {
+async fn test_add_to_queue_preserves_current_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1]).await;
@@ -120,7 +120,7 @@ async fn test_add_to_queue_preserves_current_song(player_handler: PlayerHandler)
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_play_now_overwrites_current_song(player_handler: PlayerHandler) {
+async fn test_play_now_overwrites_current_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1]).await;
@@ -142,7 +142,7 @@ async fn test_play_now_overwrites_current_song(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_play_now_multiple_songs(player_handler: PlayerHandler) {
+async fn test_play_now_multiple_songs(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     let song3 = create_mock_song("3", "Song Three");
@@ -165,7 +165,7 @@ async fn test_play_now_multiple_songs(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_play_now_empty(player_handler: PlayerHandler) {
+async fn test_play_now_empty(player_handler: Arc<PlayerHandler>) {
     player_handler.play_now(vec![]).await;
     let current = player_handler.player_data.current_song();
 
@@ -177,7 +177,7 @@ async fn test_play_now_empty(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_play_now_empty_with_existing_queue(player_handler: PlayerHandler) {
+async fn test_play_now_empty_with_existing_queue(player_handler: Arc<PlayerHandler>) {
     let song = create_mock_song("1", "Song One");
     player_handler.add_to_queue(vec![song]).await;
 
@@ -198,7 +198,7 @@ async fn test_play_now_empty_with_existing_queue(player_handler: PlayerHandler) 
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_add_to_queue_multiple_songs(player_handler: PlayerHandler) {
+async fn test_add_to_queue_multiple_songs(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     let song3 = create_mock_song("3", "Song Three");
@@ -214,7 +214,7 @@ async fn test_add_to_queue_multiple_songs(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_add_to_queue_empty(player_handler: PlayerHandler) {
+async fn test_add_to_queue_empty(player_handler: Arc<PlayerHandler>) {
     player_handler.add_to_queue(vec![]).await;
     let current = player_handler.player_data.current_song();
 
@@ -226,7 +226,7 @@ async fn test_add_to_queue_empty(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_add_to_queue_empty_with_existing_queue(player_handler: PlayerHandler) {
+async fn test_add_to_queue_empty_with_existing_queue(player_handler: Arc<PlayerHandler>) {
     let song = create_mock_song("1", "Song One");
     player_handler.add_to_queue(vec![song]).await;
 
@@ -247,7 +247,7 @@ async fn test_add_to_queue_empty_with_existing_queue(player_handler: PlayerHandl
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_next_advances_index(player_handler: PlayerHandler) {
+async fn test_player_next_advances_index(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     let song3 = create_mock_song("3", "Song Three");
@@ -262,7 +262,7 @@ async fn test_player_next_advances_index(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_next_wraps_around(player_handler: PlayerHandler) {
+async fn test_player_next_wraps_around(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -277,7 +277,7 @@ async fn test_player_next_wraps_around(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_prev_decrements_index(player_handler: PlayerHandler) {
+async fn test_player_prev_decrements_index(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -292,7 +292,7 @@ async fn test_player_prev_decrements_index(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_prev_at_start_stays_zero(player_handler: PlayerHandler) {
+async fn test_player_prev_at_start_stays_zero(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     player_handler.add_to_queue(vec![song1]).await;
 
@@ -305,7 +305,7 @@ async fn test_player_prev_at_start_stays_zero(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_repeat_once_resets_on_ended(player_handler: PlayerHandler) {
+async fn test_player_repeat_once_resets_on_ended(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -326,7 +326,7 @@ async fn test_player_repeat_once_resets_on_ended(player_handler: PlayerHandler) 
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_repeat_infinite_stays_on_ended(player_handler: PlayerHandler) {
+async fn test_player_repeat_infinite_stays_on_ended(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -347,7 +347,7 @@ async fn test_player_repeat_infinite_stays_on_ended(player_handler: PlayerHandle
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_repeat_event_fires(player_handler: PlayerHandler) {
+async fn test_player_repeat_event_fires(player_handler: Arc<PlayerHandler>) {
     let repeat_changed_fired = Arc::new(Mutex::new(Option::<RepeatMode>::None));
     let rc_clone = repeat_changed_fired.clone();
     player_handler
@@ -372,7 +372,7 @@ async fn test_player_repeat_event_fires(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_shuffle_preserves_current_song(player_handler: PlayerHandler) {
+async fn test_player_shuffle_preserves_current_song(player_handler: Arc<PlayerHandler>) {
     for i in 1..=8 {
         player_handler
             .add_to_queue(vec![create_mock_song(
@@ -412,7 +412,7 @@ async fn test_player_shuffle_preserves_current_song(player_handler: PlayerHandle
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_move_queue_item(player_handler: PlayerHandler) {
+async fn test_player_move_queue_item(player_handler: Arc<PlayerHandler>) {
     for i in 1..=4 {
         player_handler
             .add_to_queue(vec![create_mock_song(
@@ -438,7 +438,7 @@ async fn test_player_move_queue_item(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_remove_from_queue(player_handler: PlayerHandler) {
+async fn test_player_remove_from_queue(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -468,7 +468,9 @@ async fn test_player_remove_from_queue(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_remove_currently_playing_song_updates_playback(player_handler: PlayerHandler) {
+async fn test_player_remove_currently_playing_song_updates_playback(
+    player_handler: Arc<PlayerHandler>,
+) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     let song3 = create_mock_song("3", "Song Three");
@@ -498,7 +500,7 @@ async fn test_player_remove_currently_playing_song_updates_playback(player_handl
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_remove_currently_playing_last_song(player_handler: PlayerHandler) {
+async fn test_player_remove_currently_playing_last_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -527,7 +529,7 @@ async fn test_player_remove_currently_playing_last_song(player_handler: PlayerHa
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_remove_only_song(player_handler: PlayerHandler) {
+async fn test_player_remove_only_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     player_handler.add_to_queue(vec![song1]).await;
     player_handler.play_index(0).await;
@@ -546,7 +548,7 @@ async fn test_player_remove_only_song(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_remove_non_current_song(player_handler: PlayerHandler) {
+async fn test_player_remove_non_current_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     let song3 = create_mock_song("3", "Song Three");
@@ -576,7 +578,7 @@ async fn test_player_remove_non_current_song(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_song_failure_updates_current_song(player_handler: PlayerHandler) {
+async fn test_player_song_failure_updates_current_song(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_unplayable_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -622,7 +624,7 @@ async fn test_player_song_failure_updates_current_song(player_handler: PlayerHan
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_clear_queue(player_handler: PlayerHandler) {
+async fn test_player_clear_queue(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -636,7 +638,7 @@ async fn test_player_clear_queue(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_empty_queue_navigation(player_handler: PlayerHandler) {
+async fn test_player_empty_queue_navigation(player_handler: Arc<PlayerHandler>) {
     player_handler.next().await;
     player_handler.prev().await;
     player_handler.player_data.shuffle();
@@ -649,7 +651,7 @@ async fn test_player_empty_queue_navigation(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_player_single_song_queue_navigation(player_handler: PlayerHandler) {
+async fn test_player_single_song_queue_navigation(player_handler: Arc<PlayerHandler>) {
     let single = create_mock_song("single", "Single Song");
     player_handler.add_to_queue(vec![single]).await;
 
@@ -665,7 +667,7 @@ async fn test_player_single_song_queue_navigation(player_handler: PlayerHandler)
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_play_next_empty_queue(player_handler: PlayerHandler) {
+async fn test_play_next_empty_queue(player_handler: Arc<PlayerHandler>) {
     let song = create_mock_song("1", "Song One");
 
     player_handler.play_next(vec![song]).await;
@@ -686,7 +688,7 @@ async fn test_play_next_empty_queue(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_play_next_with_existing_queue(player_handler: PlayerHandler) {
+async fn test_play_next_with_existing_queue(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     let song_next = create_mock_song("next", "Next Song");
@@ -715,7 +717,7 @@ async fn test_play_next_with_existing_queue(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_clear_and_play(player_handler: PlayerHandler) {
+async fn test_clear_and_play(player_handler: Arc<PlayerHandler>) {
     let old1 = create_mock_song("old1", "Old 1");
     let old2 = create_mock_song("old2", "Old 2");
     player_handler.add_to_queue(vec![old1, old2]).await;
@@ -893,7 +895,7 @@ impl PersistContext for FailingPersistContext {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_player_handler_new_dummy_and_methods() {
-    let handler = PlayerHandler::new_dummy();
+    let handler = player_handler();
 
     let vol = handler.get_volume();
     assert_eq!(vol, 100);
@@ -1099,7 +1101,7 @@ async fn test_player_handler_timer_lifecycle() {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_update_song_in_queue(player_handler: PlayerHandler) {
+async fn test_update_song_in_queue(player_handler: Arc<PlayerHandler>) {
     let song1 = create_mock_song("1", "Song One");
     let song2 = create_mock_song("2", "Song Two");
     player_handler.add_to_queue(vec![song1, song2]).await;
@@ -1130,7 +1132,7 @@ async fn test_update_song_in_queue(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_on_volume_changed_and_on_seeked_emitted(player_handler: PlayerHandler) {
+async fn test_on_volume_changed_and_on_seeked_emitted(player_handler: Arc<PlayerHandler>) {
     let volumes = Arc::new(Mutex::new(Vec::new()));
     let volumes_clone = volumes.clone();
     player_handler
@@ -1158,7 +1160,7 @@ async fn test_on_volume_changed_and_on_seeked_emitted(player_handler: PlayerHand
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_update_song_in_queue_preserves_metadata(player_handler: PlayerHandler) {
+async fn test_update_song_in_queue_preserves_metadata(player_handler: Arc<PlayerHandler>) {
     let mut song = create_mock_song("preserve_1", "Original Title");
     if let Some(inner) = song.song.as_mut() {
         inner.url = Some("https://example.com/song".to_string());
@@ -1206,7 +1208,7 @@ async fn test_update_song_in_queue_preserves_metadata(player_handler: PlayerHand
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_persist_is_playing(player_handler: PlayerHandler) {
+async fn test_persist_is_playing(player_handler: Arc<PlayerHandler>) {
     let song = create_mock_song("play_state_1", "Play State Song");
     player_handler.play_now(vec![song]).await;
     assert!(player_handler.player_data.is_playing());
@@ -1265,7 +1267,7 @@ impl crate::AutoplayResolver for MockAutoplayResolver {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_autoplay_fetch_on_play(player_handler: PlayerHandler) {
+async fn test_autoplay_fetch_on_play(player_handler: Arc<PlayerHandler>) {
     let rec1 = create_mock_song("rec1", "Recommended 1");
     let rec2 = create_mock_song("rec2", "Recommended 2");
     player_handler
@@ -1285,7 +1287,7 @@ async fn test_autoplay_fetch_on_play(player_handler: PlayerHandler) {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_autoplay_next_weight_100_promotes_to_queue(player_handler: PlayerHandler) {
+async fn test_autoplay_next_weight_100_promotes_to_queue(player_handler: Arc<PlayerHandler>) {
     let rec1 = create_mock_song("rec1", "Recommended 1");
     player_handler
         .autoplay
@@ -1317,7 +1319,7 @@ async fn test_autoplay_next_weight_100_promotes_to_queue(player_handler: PlayerH
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_autoplay_play_index_remove_disable_and_clear_preserves(
-    player_handler: PlayerHandler,
+    player_handler: Arc<PlayerHandler>,
 ) {
     let rec1 = create_mock_song("rec1", "Rec 1");
     let rec2 = create_mock_song("rec2", "Rec 2");
@@ -1370,7 +1372,7 @@ async fn test_autoplay_play_index_remove_disable_and_clear_preserves(
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_on_prequeued_transition_advances_without_resetting_src() {
-    let player_handler = PlayerHandler::new_dummy();
+    let player_handler = player_handler();
     let song1 = create_mock_song("1", "Song 1");
     let song2 = create_mock_song("2", "Song 2");
     player_handler.player_data.clear_and_set(vec![song1, song2]);
@@ -1437,7 +1439,7 @@ async fn test_playback_details_updates_missing_song_duration() {
         }
     }
 
-    let player_handler = PlayerHandler::new_dummy();
+    let player_handler = player_handler();
     player_handler.set_resolver(Arc::new(DurationResolver));
 
     let mut song = create_mock_song("yt_dur_1", "YouTube Track");
@@ -1629,7 +1631,7 @@ async fn test_next_triggers_prequeued_crossfade() {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_ended_event_validates_track_id() {
-    let player_handler = PlayerHandler::new_dummy();
+    let player_handler = player_handler();
     let (ended_tx, mut ended_rx) = unbounded_channel();
     player_handler
         .player_data
@@ -1985,7 +1987,7 @@ async fn test_ended_event_does_not_loop_infinitely() {
     });
     sleep(Duration::from_millis(100)).await;
 
-    assert_eq!(ended_count.load(Ordering::SeqCst), 2);
+    assert_eq!(ended_count.load(Ordering::SeqCst), 1);
     assert_eq!(ph.player_data.get_current_idx(), 1);
 }
 

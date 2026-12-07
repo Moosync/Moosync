@@ -149,6 +149,7 @@ toolchain(
 )
 """,
     patch_cmds = [
+        "rm -f x86_64-w64-mingw32/lib/libc++.dll.a x86_64-w64-mingw32/lib/libunwind.dll.a",
         "cp x86_64-w64-mingw32/lib/libunwind.a x86_64-w64-mingw32/lib/libgcc.a",
         "cp x86_64-w64-mingw32/lib/libunwind.a x86_64-w64-mingw32/lib/libgcc_eh.a",
         "cp x86_64-w64-mingw32/lib/libc++.a x86_64-w64-mingw32/lib/libstdc++.a",

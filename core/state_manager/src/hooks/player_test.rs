@@ -7,12 +7,13 @@ use std::{
 };
 
 use assertables::assert_ok;
+use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
 use player::PlayerHandler;
 use preferences::keys::{AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY};
 use preferences_proto::moosync::types::{PreferenceItem, PreferenceValue, preference_value};
 use rstest::{fixture, rstest};
-use songs_proto::moosync::types::{InnerSong, Song, SongType};
+use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song, SongType};
 use tempdir::TempDir;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing_test::traced_test;
@@ -365,4 +366,127 @@ async fn test_player_hook_reloads_initial_song_on_extensions_updated(sm_context:
     })
     .await
     .expect("load_initial_song did not retry when extensions updated");
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
+    sm_context: TestSmContext,
+) {
+    struct LocalCustomPlayer {
+        state: RwLock<PlayerState>,
+    }
+
+    #[async_trait]
+    impl AudioPlayerContext for LocalCustomPlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "test:custom_ext" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Playing;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Paused;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Stopped;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+            Ok(*self.state.read().unwrap())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, src: &ValidSrc<'_>) -> bool {
+            src.inner().starts_with("custom_scheme://")
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            _src: ValidSrc<'a>,
+            _events_tx: UnboundedSender<PlayerEvent>,
+        ) -> Result<(), PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Paused;
+            Ok(())
+        }
+    }
+
+    let TestSmContext { sm, .. } = sm_context;
+    let player_handler = sm.plugins.get::<PlayerHandler>();
+    player_handler.add_context(Arc::new(LocalCustomPlayer {
+        state: RwLock::new(PlayerState::Stopped),
+    }));
+    let queued_song = Song {
+        song: Some(InnerSong {
+            id: Some("custom_startup_song".to_string()),
+            title: Some("Startup Custom Song".to_string()),
+            playback_url: Some(PlaybackUrl {
+                url: "custom_scheme://track/42".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    player_handler.player_data.clear_and_set(vec![queued_song]);
+
+    let hook = PlayerHook::new();
+    assert_ok!(hook.on_startup(&sm).await);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while player_handler.get_player_state() != PlayerState::Paused as i32 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("initial song should transition to Paused after startup load");
+
+    assert_ok!(player_handler.play().await);
+    let reload_after_play = Arc::new(AtomicBool::new(false));
+    let reload_after_play_clone = Arc::clone(&reload_after_play);
+    player_handler
+        .player_data
+        .on_player_event
+        .listen(move |event| {
+            if matches!(
+                event.event,
+                Some(PlayerEvent::Loading(_)) | Some(PlayerEvent::Pause(true))
+            ) {
+                reload_after_play_clone.store(true, Ordering::SeqCst);
+            }
+        });
+
+    for _ in 0..5 {
+        sm.get_extension_handler().trigger_extensions_updated();
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    assert!(!reload_after_play.load(Ordering::SeqCst));
+    assert_eq!(
+        player_handler.get_player_state(),
+        PlayerState::Playing as i32
+    );
 }

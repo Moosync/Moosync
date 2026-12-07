@@ -36,11 +36,12 @@ pub use context::{AudioPlayerContext, RodioPlayerContext};
 #[cfg(any(test, feature = "test"))]
 pub use context::{DummyAudioPlayerContext, DummyPersistContext};
 use extensions_proto::moosync::types::{LoadingEvent, PlayerState, player_event::Event};
-pub use mux_player::MuxPlayer;
+use mux_player::playback_url_from_response;
+pub use mux_player::{MuxPlayer, ResolvedSongDetails};
 pub use player_data_ext::PlayerDataExt;
 pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
-use songs_proto::moosync::types::{PlaybackUrl, Song};
+use songs_proto::moosync::types::Song;
 use source::get_valid_src;
 pub use source::{FallbackResolution, SourceResolver};
 use tokio::{
@@ -299,6 +300,10 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_initial_song(&self, persist_playback_state: bool) {
+        if self.player.get_player_state() != PlayerState::Stopped {
+            return;
+        }
+
         let song = self.player_data.current_song();
         let was_playing = self.player_data.is_playing();
         let Some(song) = song else {
@@ -666,23 +671,31 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn set_song_src(&self, song: &Song) -> Result<(), PlayerError> {
-        let resolved_duration = self.player.load_song_with_duration(song).await?;
-        if let Some(duration) = resolved_duration
-            && !duration.is_zero()
-        {
+        let resolved = self.player.load_song_with_details(song).await?;
+        let resolved_duration = resolved.duration.filter(|d| !d.is_zero()).filter(|_| {
             let existing_secs = song
                 .song
                 .as_ref()
                 .and_then(|s| s.duration.as_ref())
                 .map(|d| d.seconds)
                 .unwrap_or(0);
-            if existing_secs <= 0 {
-                let mut updated = song.clone();
-                if let Some(inner) = updated.song.as_mut() {
-                    inner.duration = Some(core_to_proto_duration(duration));
+            existing_secs <= 0
+        });
+
+        if let Some(duration) = resolved_duration {
+            let mut updated = song.clone();
+            if let Some(inner) = updated.song.as_mut() {
+                inner.duration = Some(core_to_proto_duration(duration));
+                if let Some(pb) = resolved.playback_url {
+                    inner.playback_url = Some(pb);
                 }
-                self.player_data.update_song_in_queue(&updated);
             }
+            self.player_data.update_song_in_queue(&updated);
+        } else if let Some(pb) = resolved.playback_url
+            && let Some(song_id) = song.get_id()
+        {
+            self.player_data
+                .update_prefetched_playback_url(song_id.as_ref(), pb);
         }
         Ok(())
     }
@@ -960,12 +973,7 @@ impl PlayerHandler {
             return;
         };
 
-        let new_pb = PlaybackUrl {
-            url: resp.url,
-            expires_at: resp.expires_at,
-            decryption_key: resp.decryption_key,
-            cache_key: resp.cache_key,
-        };
+        let new_pb = playback_url_from_response(&resp);
         self.player_data
             .update_prefetched_playback_url(song_id.as_ref(), new_pb);
     }

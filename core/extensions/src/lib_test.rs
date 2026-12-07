@@ -851,3 +851,49 @@ async fn test_get_extensions_with_scope_waits_for_pending_unsigned_approval_and_
     handler.reject_unsigned_extension("app.test.rejected");
     assert_eq!(stream2.next().await, None);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_start_discovery_causes_get_extensions_with_scope_to_wait(
+    handler_context: TestHandlerContext,
+) {
+    use futures::StreamExt;
+
+    use crate::extension::ExtensionGroupExt;
+
+    let handler = &handler_context.handler;
+    let ext_dir = handler.extensions_dir.join("app.test.discovered");
+    fs::create_dir_all(&ext_dir).unwrap();
+    let manifest_path = ext_dir.join("manifest.pb");
+    let manifest = extensions_proto::moosync::types::ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.discovered".to_string(),
+        display_name: "Discovered Ext".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        scopes: vec![extensions_proto::moosync::types::ScopePermission {
+            scope: extensions_proto::moosync::types::ExtensionProviderScope::Search as i32,
+            justification: "Search".to_string(),
+        }],
+        ..Default::default()
+    };
+    fs::write(&manifest_path, prost::Message::encode_to_vec(&manifest)).unwrap();
+    fs::write(ext_dir.join("main.wasm"), b"wasm bytes").unwrap();
+
+    handler.start_discovery();
+    let group = handler
+        .get_extensions_with_scope(extensions_proto::moosync::types::ExtensionProviderScope::Search)
+        .await;
+    let mut stream = group.with(|ext| async move { ext.get_package_name().to_string() });
+    let pending_timeout =
+        tokio::time::timeout(std::time::Duration::from_millis(50), stream.next()).await;
+    assert!(pending_timeout.is_err());
+
+    handler.load_extension(&manifest_path, true).unwrap();
+    let resolved = tokio::time::timeout(std::time::Duration::from_secs(2), stream.next())
+        .await
+        .expect("stream timed out waiting for approved extension");
+    assert_eq!(resolved.as_deref(), Some("app.test.discovered"));
+}

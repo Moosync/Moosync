@@ -85,6 +85,9 @@ impl AsyncContext {
         let _ = self.tx.send(Some(result));
     }
 
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn is_settled(&self) -> bool { self.rx.borrow().is_some() }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn wait(&self) -> Result<Arc<dyn ExtensionContext>, ExtensionError> {
         if let Some(res) = self.rx.borrow().as_ref() {
@@ -513,6 +516,9 @@ impl Extension {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn spawn_extension(&self) { let _ = Arc::<ExtismContext>::try_from(self); }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn is_context_settled(&self) -> bool { self.context.is_settled() }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn wait_context(&self) -> Result<Arc<dyn ExtensionContext>, ExtensionError> {

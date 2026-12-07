@@ -2013,3 +2013,156 @@ async fn test_error_event_handled_from_backend_subscriber() {
 
     assert_eq!(ph.player_data.get_current_idx(), 1);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_set_song_src_persists_playback_url_with_ttl_and_duration() {
+    struct DetailsResolver;
+
+    #[async_trait]
+    impl SourceResolver for DetailsResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            let mut resp = extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                url: "https://resolved.example/stream.mp3".to_string(),
+                duration: Some(types::prelude::core_to_proto_duration(Duration::from_secs(
+                    185,
+                ))),
+                expires_at: Some(Default::default()),
+                decryption_key: Some("key-123".to_string()),
+                cache_key: Some("cache-abc".to_string()),
+            };
+            if let Some(ts) = resp.expires_at.as_mut() {
+                ts.seconds = 4_102_444_800;
+            }
+            Ok(resp)
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Err("unused".into())
+        }
+    }
+
+    let ext_song = Song {
+        song: Some(InnerSong {
+            id: Some("ext-song-1".to_string()),
+            title: Some("Extension Song".to_string()),
+            extension: Some("test.ext".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let handler = PlayerHandler::new_with_contexts(
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                song_queue: vec![ext_song],
+                current_idx: 0,
+                ..Default::default()
+            },
+        }),
+    );
+    handler.set_resolver(Arc::new(DetailsResolver));
+
+    handler.load_initial_song(false).await;
+
+    let current = handler.player_data.current_song().unwrap();
+    let inner = current.song.unwrap();
+    let pb = inner.playback_url.expect("playback_url should be saved");
+    assert_eq!(pb.url, "https://resolved.example/stream.mp3");
+    assert_eq!(pb.expires_at.map(|ts| ts.seconds), Some(4_102_444_800));
+    assert_eq!(pb.decryption_key.as_deref(), Some("key-123"));
+    assert_eq!(pb.cache_key.as_deref(), Some("cache-abc"));
+    assert_eq!(inner.duration.map(|d| d.seconds), Some(185));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_load_initial_song_skips_when_already_playing() {
+    struct CountingResolver {
+        calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl SourceResolver for CountingResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(
+                extensions_proto::moosync::types::PlaybackDetailsRequestedResponse {
+                    url: "https://resolved.example/track.mp3".to_string(),
+                    ..Default::default()
+                },
+            )
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<
+            extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+            Box<dyn std::error::Error + Send + Sync>,
+        > {
+            Err("unused".into())
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let ext_song = Song {
+        song: Some(InnerSong {
+            id: Some("ext-song-skip".to_string()),
+            title: Some("Skip Song".to_string()),
+            extension: Some("test.ext".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let handler = PlayerHandler::new_with_contexts(
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                song_queue: vec![ext_song],
+                current_idx: 0,
+                ..Default::default()
+            },
+        }),
+    );
+    handler.set_resolver(Arc::new(CountingResolver {
+        calls: Arc::clone(&calls),
+    }));
+
+    assert!(handler.play().await.is_ok());
+    handler.load_initial_song(false).await;
+
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.get_player_state(), PlayerState::Playing as i32);
+    assert!(handler.player_data.is_playing());
+}

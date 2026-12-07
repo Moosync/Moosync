@@ -69,17 +69,7 @@ impl Hook for ExtensionsHook {
                 tokio::spawn(notify_extensions_songs_added(sm, songs).in_current_span());
             });
 
-        let state_manager = state_manager.clone();
-        tokio::spawn(
-            async move {
-                let extensions = state_manager.get_extension_handler();
-                if let Err(e) = extensions.find_new_extensions() {
-                    tracing::error!("Failed to find new extensions: {:?}", e);
-                }
-                extensions.trigger_extensions_updated();
-            }
-            .in_current_span(),
-        );
+        extensions.start_discovery();
 
         Ok(())
     }

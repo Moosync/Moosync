@@ -64,6 +64,19 @@ impl ExtensionHandlerInner {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn has_pending_unsigned_with_scope(
+        &self,
+        package_name: &str,
+        scope: ExtensionProviderScope,
+    ) -> bool {
+        self.pending_unsigned
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|u| u.manifest.package_name == package_name && u.manifest.contains_scope(scope))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn matching_unseen(
         &self,
         scope: ExtensionProviderScope,

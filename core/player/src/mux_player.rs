@@ -8,10 +8,10 @@ use std::{
 };
 
 use extensions_proto::moosync::types::{
-    PlayerEvent as ProtoPlayerEvent, PlayerState,
+    PlaybackDetailsRequestedResponse, PlayerEvent as ProtoPlayerEvent, PlayerState,
     player_event::Event::{self as PlayerEvent, Ended},
 };
-use songs_proto::moosync::types::Song;
+use songs_proto::moosync::types::{PlaybackUrl, Song};
 use tokio::{
     sync::{
         Mutex as AsyncMutex,
@@ -40,9 +40,43 @@ struct TransitionState {
     fading_out_player: Option<Arc<dyn AudioPlayerContext>>,
 }
 
+#[derive(Default)]
+pub struct ResolvedSongDetails {
+    pub duration: Option<Duration>,
+    pub playback_url: Option<PlaybackUrl>,
+}
+
 pub struct FallbackLoadResult {
     pub extension: Option<String>,
-    pub duration: Option<Duration>,
+    pub details: ResolvedSongDetails,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn playback_url_from_response(resp: &PlaybackDetailsRequestedResponse) -> PlaybackUrl {
+    PlaybackUrl {
+        url: resp.url.clone(),
+        expires_at: resp.expires_at,
+        decryption_key: resp.decryption_key.clone(),
+        cache_key: resp.cache_key.clone(),
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn details_from_response(
+    resp: PlaybackDetailsRequestedResponse,
+) -> (ResolvedSongDetails, ValidSrc<'static>) {
+    let duration = resp
+        .duration
+        .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
+    let playback_url = playback_url_from_response(&resp);
+    let src = ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
+    (
+        ResolvedSongDetails {
+            duration,
+            playback_url: Some(playback_url),
+        },
+        src,
+    )
 }
 
 pub struct MuxPlayer {
@@ -420,34 +454,30 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_song(&self, song: &Song) -> Result<(), PlayerError> {
-        self.load_song_with_duration(song).await.map(|_| ())
+        self.load_song_with_details(song).await.map(|_| ())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn load_song_with_duration(
+    pub async fn load_song_with_details(
         &self,
         song: &Song,
-    ) -> Result<Option<Duration>, PlayerError> {
+    ) -> Result<ResolvedSongDetails, PlayerError> {
         let mut transition = self.transition.lock().await;
         // 1. Check if we already have a playback url/valid src, if yes try to
         //    play it
         if let Ok(src) = get_valid_src(song)
             && self.load_src_locked(&mut transition, src).await.is_ok()
         {
-            return Ok(None);
+            return Ok(ResolvedSongDetails::default());
         }
 
         // 2. If no, check if the same extension which gave us the song can
         //    resolve the URL, if yes then get the URL from that extension and
         //    play it
         if let Ok(resp) = self.source_resolver.resolve(song, false).await {
-            let duration = resp
-                .duration
-                .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
-            let src =
-                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
+            let (details, src) = details_from_response(resp);
             if self.load_src_locked(&mut transition, src).await.is_ok() {
-                return Ok(duration);
+                return Ok(details);
             }
         }
 
@@ -467,7 +497,7 @@ impl MuxPlayer {
             && let Some(ref src) = candidate_src
             && self.try_player_by_id(&mut transition, target_id, src).await
         {
-            return Ok(None);
+            return Ok(ResolvedSongDetails::default());
         }
 
         // 4. If no, fall back to other extensions to handle the song
@@ -478,7 +508,7 @@ impl MuxPlayer {
         let candidate_url = song.song.as_ref().and_then(|s| s.url.as_deref());
         self.try_fallback_sources(&mut transition, song, &mut blacklist, candidate_url)
             .await
-            .map(|res| res.duration)
+            .map(|res| res.details)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -497,19 +527,11 @@ impl MuxPlayer {
             else {
                 return None;
             };
-            let duration = resolved
-                .response
-                .duration
-                .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
-            let src = ValidSrc::new_url_with_cache_key(
-                resolved.response.url,
-                resolved.response.decryption_key,
-                resolved.response.cache_key,
-            );
+            let (details, src) = details_from_response(resolved.response);
             if self.load_src_locked(transition, src).await.is_ok() {
                 return Some(FallbackLoadResult {
                     extension: resolved.extension,
-                    duration,
+                    details,
                 });
             }
             let ext = resolved.extension?;
@@ -531,7 +553,7 @@ impl MuxPlayer {
             .await?;
         Some(FallbackLoadResult {
             extension: Some(extension),
-            duration: None,
+            details: ResolvedSongDetails::default(),
         })
     }
 

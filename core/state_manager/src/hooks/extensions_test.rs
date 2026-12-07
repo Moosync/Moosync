@@ -88,3 +88,71 @@ async fn test_extensions_hook_on_exit(sm_context: TestSmContext) {
 
     assert_ok!(res);
 }
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn find_sample_extension_dir() -> std::path::PathBuf {
+    let runfiles_dir = std::env::var("TEST_SRCDIR").unwrap_or_else(|_| ".".to_string());
+    let candidates = [
+        std::path::PathBuf::from(&runfiles_dir).join("_main/sample_extensions/default"),
+        std::path::PathBuf::from(&runfiles_dir).join("moosync/sample_extensions/default"),
+        std::path::PathBuf::from("sample_extensions/default"),
+    ];
+    candidates
+        .into_iter()
+        .find(|p| p.join("sample_extension.wasm").exists())
+        .expect("sample_extension directory not found in runfiles")
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn find_sample_extension_manifest(sample_dir: &std::path::Path) -> std::path::PathBuf {
+    let candidates = [
+        sample_dir.join("sample_extension_manifest_pb/manifest.pb"),
+        sample_dir.join("manifest.pb"),
+    ];
+    candidates
+        .into_iter()
+        .find(|p| p.exists())
+        .expect("manifest.pb not found in sample extension directory")
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_hook_get_extensions_with_scope_waits_for_discovery(
+    sm_context: TestSmContext,
+) {
+    use extensions::ExtensionGroupExt;
+    use extensions_proto::moosync::types::ExtensionProviderScope;
+    use futures::StreamExt;
+
+    let TestSmContext { sm, .. } = sm_context;
+    let ext_handler = sm.get_extension_handler();
+    let sample_src = find_sample_extension_dir();
+    let target_dir = ext_handler.extensions_dir.join("app.moosync.sample");
+    std::fs::create_dir_all(&target_dir).unwrap();
+    std::fs::copy(
+        sample_src.join("sample_extension.wasm"),
+        target_dir.join("sample_extension.wasm"),
+    )
+    .unwrap();
+    let manifest_path = target_dir.join("manifest.pb");
+    std::fs::copy(find_sample_extension_manifest(&sample_src), &manifest_path).unwrap();
+
+    let hook = ExtensionsHook::new();
+    assert_ok!(hook.on_startup(&sm).await);
+
+    let group = ext_handler
+        .get_extensions_with_scope(ExtensionProviderScope::Search)
+        .await;
+    let mut stream = group.with(|ext| async move { ext.get_package_name().to_string() });
+    let pending_timeout =
+        tokio::time::timeout(std::time::Duration::from_millis(100), stream.next()).await;
+    assert!(pending_timeout.is_err());
+
+    ext_handler.load_extension(&manifest_path, true).unwrap();
+    let found = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
+        .await
+        .expect("stream timed out waiting for approved extension");
+    assert_eq!(found.as_deref(), Some("app.moosync.sample"));
+}

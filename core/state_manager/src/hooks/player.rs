@@ -22,11 +22,9 @@ use preferences::keys::{
     NormalizationLevel, PERSIST_PLAYBACK_STATE, PreferenceItemExt, VOLUME_NORMALIZATION,
 };
 use songs_proto::moosync::types::Song;
+use tokio::sync::Notify;
 use tracing::{Instrument, error};
-use types::{
-    player::{AudioPlayerContext, PlaybackAudioConfig},
-    prelude::ScopeListExt,
-};
+use types::player::{AudioPlayerContext, PlaybackAudioConfig};
 
 use super::Hook;
 use crate::StateManager;
@@ -219,19 +217,34 @@ impl PlayerHook {
         state_manager: &StateManager,
         player_handler: &Arc<PlayerHandler>,
         persist_playback_state: bool,
-    ) -> tokio::task::JoinHandle<()> {
-        let sm = state_manager.clone();
-        let ph = Arc::clone(player_handler);
-        let extension_handler = state_manager.get_extension_handler();
+    ) {
+        let sync_notify = Arc::new(Notify::new());
+        sync_notify.notify_one();
 
-        let sm_clone = sm.clone();
-        let ph_clone = Arc::clone(&ph);
+        let notify_listener = Arc::clone(&sync_notify);
+        let extension_handler = state_manager.get_extension_handler();
         extension_handler.on_extensions_updated.listen(move |_| {
-            let _sync_handle =
-                Self::sync_extension_players(&sm_clone, &ph_clone, persist_playback_state);
+            notify_listener.notify_one();
         });
 
-        Self::sync_extension_players(&sm, &ph, persist_playback_state)
+        let state_manager = state_manager.clone();
+        let player_handler = Arc::clone(player_handler);
+        tokio::spawn(
+            async move {
+                loop {
+                    sync_notify.notified().await;
+                    Self::sync_extension_players_once(&state_manager, &player_handler).await;
+                    if player_handler.get_player_state() == PlayerState::Stopped as i32
+                        && player_handler.player_data.current_song().is_some()
+                    {
+                        player_handler
+                            .load_initial_song(persist_playback_state)
+                            .await;
+                    }
+                }
+            }
+            .in_current_span(),
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -256,27 +269,6 @@ impl PlayerHook {
                 player_handler.remove_context(&player_id);
             }
         }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn sync_extension_players(
-        state_manager: &StateManager,
-        player_handler: &Arc<PlayerHandler>,
-        persist_playback_state: bool,
-    ) -> tokio::task::JoinHandle<()> {
-        let sm_inner = state_manager.clone();
-        let ph_inner = Arc::clone(player_handler);
-        tokio::spawn(
-            async move {
-                Self::sync_extension_players_once(&sm_inner, &ph_inner).await;
-                if ph_inner.get_player_state() == PlayerState::Stopped as i32
-                    && ph_inner.player_data.current_song().is_some()
-                {
-                    ph_inner.load_initial_song(persist_playback_state).await;
-                }
-            }
-            .in_current_span(),
-        )
     }
     #[tracing::instrument(level = "debug", skip_all)]
     fn apply_autoplay_preferences(state_manager: &StateManager, player_handler: &PlayerHandler) {
@@ -572,10 +564,11 @@ impl SourceResolver for ExtensionSourceResolver {
         let ext_name = song.song.as_ref().and_then(|s| s.extension.as_deref());
 
         if let Some(ext) = ext_name
-            && let Ok(extension) = extension_handler.get_extension(ext)
-            && extension
-                .manifest
-                .contains_scope(ExtensionProviderScope::PlaybackDetails)
+            && let Some(extension) = extension_handler
+                .get_extensions_with_scope(ExtensionProviderScope::PlaybackDetails)
+                .await
+                .get(ext)
+                .await
             && let Ok(mut resp) = extension
                 .playback_details_requested(PlaybackDetailsRequestedRequest {
                     song: Some(song.clone()),
@@ -682,20 +675,7 @@ impl Hook for PlayerHook {
             .load(&PERSIST_PLAYBACK_STATE)
             .value::<bool>()
             .unwrap_or(false);
-        let sync_handle =
-            Self::bind_extension_players(state_manager, &player_handler, persist_playback_state);
-
-        tokio::spawn(
-            async move {
-                let _ = sync_handle.await;
-                if player_handler.get_player_state() == PlayerState::Stopped as i32 {
-                    player_handler
-                        .load_initial_song(persist_playback_state)
-                        .await;
-                }
-            }
-            .in_current_span(),
-        );
+        Self::bind_extension_players(state_manager, &player_handler, persist_playback_state);
 
         Ok(())
     }

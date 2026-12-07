@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use discovery::DiscoveryState;
 use ext_runner::ExtensionHandlerInner;
 pub use extension_group::ExtensionGroup;
 pub use extensions_proto::moosync::types::ExtensionLockData;
@@ -13,6 +14,7 @@ use extensions_proto::moosync::types::{
     AppExitRequest, ExtensionDetail, ExtensionManifest, ExtensionProviderScope, PackageName,
 };
 use regex::{Captures, Regex};
+use tracing::Instrument;
 use types::{prelude::ScopeListExt, subscription::SubscriberList};
 
 pub use crate::{
@@ -25,6 +27,9 @@ pub mod cache;
 mod cache_test;
 mod context;
 pub use context::ReplyHandler;
+mod discovery;
+#[cfg(test)]
+mod discovery_test;
 mod errors;
 pub mod event_sink;
 #[cfg(test)]
@@ -116,6 +121,8 @@ pub use sanitize::Sanitize;
 #[cfg(test)]
 mod ext_runner_test;
 #[cfg(test)]
+mod extension_group_test;
+#[cfg(test)]
 mod extension_test;
 #[cfg(test)]
 mod lib_test;
@@ -184,15 +191,16 @@ pub struct ExtensionHandler {
     pub on_accounts_updated: SubscriberList<Option<String>>,
     pub on_preferences_updated: SubscriberList<String>,
     pub on_unsigned_extension: SubscriberList<UnsignedExtension>,
-    remote: RemoteExtensions,
+    remote: Arc<RemoteExtensions>,
     config: Mutex<ExtensionConfig>,
+    discovery: Arc<DiscoveryState>,
 }
 
 #[plugin_macro::generate]
 impl ExtensionHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(extensions_dir: PathBuf, tmp_dir: PathBuf, cache_dir: PathBuf) -> Self {
-        let remote = RemoteExtensions::new(tmp_dir.clone());
+        let remote = Arc::new(RemoteExtensions::new(tmp_dir.clone()));
         let inner = Arc::new(ExtensionHandlerInner::new(
             extensions_dir.clone(),
             cache_dir.clone(),
@@ -210,7 +218,57 @@ impl ExtensionHandler {
             on_unsigned_extension: SubscriberList::new(),
             remote,
             config: Mutex::new(ExtensionConfig::default()),
+            discovery: Arc::new(DiscoveryState::new()),
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn run_discovery_pass(
+        inner: &ExtensionHandlerInner,
+        reply_handler: Arc<dyn ReplyHandler>,
+        remote: &RemoteExtensions,
+        on_unsigned_extension: &SubscriberList<UnsignedExtension>,
+    ) -> Result<(), ExtensionError> {
+        let keys = remote.list_registry_keys()?;
+        let discovered = inner.spawn_extensions(reply_handler, &keys);
+        inner.add_pending_unsigned(&discovered);
+        for unsigned in discovered {
+            on_unsigned_extension.emit(unsigned);
+        }
+        Ok(())
+    }
+
+    /// Starts background extension discovery and notifies waiters once all
+    /// installed extensions have been discovered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn start_discovery(&self) {
+        let reply_handler = self
+            .reply_handler
+            .get()
+            .cloned()
+            .expect("Reply handler not set");
+        let guard = self.discovery.begin();
+        let inner = Arc::clone(&self.inner);
+        let remote = Arc::clone(&self.remote);
+        let on_unsigned_extension = self.on_unsigned_extension.clone();
+        let on_extensions_updated = self.on_extensions_updated.clone();
+        tokio::spawn(
+            async move {
+                {
+                    let _guard = guard;
+                    if let Err(e) = Self::run_discovery_pass(
+                        &inner,
+                        reply_handler,
+                        &remote,
+                        &on_unsigned_extension,
+                    ) {
+                        tracing::error!("Failed to find new extensions: {:?}", e);
+                    }
+                }
+                on_extensions_updated.emit(());
+            }
+            .in_current_span(),
+        );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -509,18 +567,18 @@ impl ExtensionHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn find_new_extensions(&self) -> Result<(), ExtensionError> {
+        let _guard = self.discovery.begin();
         let reply_handler = self
             .reply_handler
             .get()
             .cloned()
             .expect("Reply handler not set");
-        let keys = self.remote.list_registry_keys()?;
-        let discovered = self.inner.spawn_extensions(reply_handler, &keys);
-        self.inner.add_pending_unsigned(&discovered);
-        for unsigned in discovered {
-            self.on_unsigned_extension.emit(unsigned);
-        }
-        Ok(())
+        Self::run_discovery_pass(
+            &self.inner,
+            reply_handler,
+            &self.remote,
+            &self.on_unsigned_extension,
+        )
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -563,6 +621,7 @@ impl ExtensionHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_extensions_with_scope(&self, scope: ExtensionProviderScope) -> ExtensionGroup {
+        self.discovery.wait().await;
         let extensions = {
             let extensions_map = self.inner.extensions_map.read().unwrap();
             extensions_map

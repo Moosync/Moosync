@@ -10,7 +10,7 @@ use std::{
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use tracing_test::traced_test;
 
-use crate::rodio::crossfade::{FadeInSource, FadeOutSource};
+use crate::rodio::crossfade::{FadeInSource, FadeOutSource, GatedGaplessSource};
 
 struct ConstantSource {
     sample_rate: u32,
@@ -93,4 +93,39 @@ fn test_fade_out_passes_through_until_triggered() {
     let faded: Vec<f32> = source.collect();
     assert_eq!(faded.len(), 10);
     assert!(faded[9] < faded[0]);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_gated_gapless_source_yields_nothing_when_cancelled() {
+    let current_track_id = Arc::new(AtomicU64::new(1));
+    let source = GatedGaplessSource::new(
+        ConstantSource::new(1000, 1, 20),
+        2,
+        Arc::clone(&current_track_id),
+    );
+
+    let samples: Vec<f32> = source.collect();
+
+    assert!(samples.is_empty());
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_gated_gapless_source_stays_active_after_activation() {
+    let current_track_id = Arc::new(AtomicU64::new(2));
+    let mut source = GatedGaplessSource::new(
+        ConstantSource::new(1000, 1, 10),
+        2,
+        Arc::clone(&current_track_id),
+    );
+
+    let first_three: Vec<f32> = (&mut source).take(3).collect();
+    current_track_id.store(3, Ordering::SeqCst);
+    let rest: Vec<f32> = source.collect();
+
+    assert_eq!(first_three.len(), 3);
+    assert_eq!(rest.len(), 7);
 }

@@ -21,7 +21,7 @@ use crate::{
     context::AudioPlayerContext,
     error::PlayerError,
     rodio::{
-        crossfade::{FadeInSource, FadeOutSource},
+        crossfade::{FadeInSource, FadeOutSource, GatedGaplessSource},
         decoder::FFMPEGDecoder,
         get_system_sample_rate,
         normalization::{NormalizationConfigHandle, NormalizedSource},
@@ -117,6 +117,118 @@ struct QueuedNext {
     events_tx: UnboundedSender<PlayerEvent>,
 }
 
+/// Extracted crossfade-ready track returned when activating a prequeued
+/// crossfade.
+struct CrossfadeNext {
+    track_id: u64,
+    player: Player,
+    fade_trigger: Arc<AtomicBool>,
+    fade_samples: Arc<AtomicU64>,
+    sample_rate: u32,
+    channels: u16,
+}
+
+/// Extracted gapless decoder and its generation returned when committing
+/// gapless playback.
+struct GaplessNext {
+    generation: u64,
+    track_id: u64,
+    decoder: FFMPEGDecoder,
+    events_tx: UnboundedSender<PlayerEvent>,
+}
+
+/// Owns the prequeued track alongside a monotonic generation counter to reject
+/// stale async decodes.
+#[derive(Default)]
+struct QueuedNextSlot {
+    entry: Option<QueuedNext>,
+    generation: u64,
+}
+
+impl QueuedNextSlot {
+    /// Returns the current generation before starting an async decode in
+    /// `queue_next_src`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn generation(&self) -> u64 { self.generation }
+
+    /// Invalidates in-flight decodes and stops any paused prequeued crossfade
+    /// player.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn clear(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        if let Some(queued) = self.entry.take()
+            && let Some(player) = queued.crossfade_player
+        {
+            player.stop();
+        }
+    }
+
+    /// Stores `next` only if `expected_gen` still matches; otherwise stops it
+    /// and returns `false`. Called at the end of `queue_next_src` after
+    /// `open_decoder` finishes.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn store_if_current(&mut self, expected_gen: u64, next: QueuedNext) -> bool {
+        if self.generation != expected_gen {
+            if let Some(player) = next.crossfade_player {
+                player.stop();
+            }
+            return false;
+        }
+        if let Some(old) = self.entry.replace(next)
+            && let Some(player) = old.crossfade_player
+        {
+            player.stop();
+        }
+        true
+    }
+
+    /// Consumes a crossfade-ready track and bumps generation; returns `None` if
+    /// empty or gapless-only. Used by `trigger_queued_crossfade` when
+    /// `duration` is non-zero.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn take_crossfade(&mut self) -> Option<CrossfadeNext> {
+        if !self
+            .entry
+            .as_ref()
+            .is_some_and(|q| q.crossfade_player.is_some())
+        {
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        let queued = self.entry.take()?;
+        Some(CrossfadeNext {
+            track_id: queued.track_id,
+            player: queued.crossfade_player?,
+            fade_trigger: queued.fade_trigger,
+            fade_samples: queued.fade_samples,
+            sample_rate: queued.sample_rate,
+            channels: queued.channels,
+        })
+    }
+
+    /// Consumes a gapless-ready decoder along with its generation; returns
+    /// `None` if empty or crossfade. Used by `commit_gapless_next` right
+    /// before appending to the active deck.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn take_gapless(&mut self) -> Option<GaplessNext> {
+        if !self
+            .entry
+            .as_ref()
+            .is_some_and(|q| q.crossfade_player.is_none() && q.decoder.is_some())
+        {
+            return None;
+        }
+        let generation = self.generation;
+        let queued = self.entry.take()?;
+        Some(GaplessNext {
+            generation,
+            track_id: queued.track_id,
+            decoder: queued.decoder?,
+            events_tx: queued.events_tx,
+        })
+    }
+}
+
 /// Output of wrapping a decoded `FFMPEGDecoder` in normalization, fade-out,
 /// optional fade-in, and `OnEnded` adapters.
 struct WrappedDeckSource {
@@ -131,7 +243,7 @@ pub struct RodioPlayerContext {
     sink: Mutex<Option<MixerDeviceSink>>,
     primary: Mutex<Option<ActiveDeck>>,
     fading: Mutex<Option<ActiveDeck>>,
-    queued_next: Mutex<Option<QueuedNext>>,
+    queued_next: Mutex<QueuedNextSlot>,
     /// Broadcasts when a pre-queued gapless or crossfaded track becomes active.
     pub on_transition: SubscriberList<()>,
     /// Monotonic generation ID of the currently active track.
@@ -172,7 +284,7 @@ impl RodioPlayerContext {
             sink: Mutex::new(None),
             primary: Mutex::new(None),
             fading: Mutex::new(None),
-            queued_next: Mutex::new(None),
+            queued_next: Mutex::new(QueuedNextSlot::default()),
             on_transition: SubscriberList::new(),
             current_track_id: Arc::new(AtomicU64::new(0)),
             next_track_id: AtomicU64::new(1),
@@ -390,32 +502,37 @@ impl RodioPlayerContext {
         }
     }
 
+    /// Cancels any pending or committed prequeued track and bumps the prequeue
+    /// generation.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn clear_queued_next(&self) {
+        self.gapless_next_track_id.store(0, Ordering::SeqCst);
+        self.queued_next.lock().unwrap().clear();
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn commit_gapless_next(&self) -> bool {
-        let mut queued_guard = self.queued_next.lock().unwrap();
-        let Some(ref mut queued) = *queued_guard else {
-            return false;
-        };
-        if queued.crossfade_player.is_some() {
-            return false;
-        }
-        let Some(decoder) = queued.decoder.take() else {
+        let Some(gapless) = self.queued_next.lock().unwrap().take_gapless() else {
             return false;
         };
 
-        let next_id = queued.track_id;
-        let events_tx = queued.events_tx.clone();
-        drop(queued_guard);
-
-        let wrapped = self.wrap_source(decoder, next_id, None, events_tx);
+        let wrapped = self.wrap_source(gapless.decoder, gapless.track_id, None, gapless.events_tx);
+        let gated = GatedGaplessSource::new(
+            wrapped.source,
+            gapless.track_id,
+            Arc::clone(&self.current_track_id),
+        );
 
         let primary_guard = self.primary.lock().unwrap();
         let Some(ref deck) = *primary_guard else {
             return false;
         };
-        self.gapless_next_track_id.store(next_id, Ordering::SeqCst);
-        deck.player.append(wrapped.source);
-        *self.queued_next.lock().unwrap() = None;
+        if self.queued_next.lock().unwrap().generation() != gapless.generation {
+            return false;
+        }
+        self.gapless_next_track_id
+            .store(gapless.track_id, Ordering::SeqCst);
+        deck.player.append(gated);
         true
     }
 }
@@ -436,9 +553,18 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_config(&self, config: PlaybackAudioConfig) {
-        *self.config.write().unwrap() = config;
+        let transition_mode_changed = {
+            let mut guard = self.config.write().unwrap();
+            let changed = guard.gapless_enabled != config.gapless_enabled
+                || guard.crossfade_duration != config.crossfade_duration;
+            *guard = config;
+            changed
+        };
         self.norm_config
             .update(config.volume_normalization, config.target_lufs);
+        if transition_mode_changed {
+            self.clear_queued_next();
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -471,8 +597,7 @@ impl AudioPlayerContext for RodioPlayerContext {
         self.next_track_id.fetch_add(1, Ordering::SeqCst);
         self.current_track_id
             .store(self.next_track_id.load(Ordering::SeqCst), Ordering::SeqCst);
-        self.gapless_next_track_id.store(0, Ordering::SeqCst);
-        *self.queued_next.lock().unwrap() = None;
+        self.clear_queued_next();
         self.clear_fading_deck();
         if let Some(ref deck) = *self.primary.lock().unwrap() {
             deck.player.stop();
@@ -506,8 +631,7 @@ impl AudioPlayerContext for RodioPlayerContext {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, pos: Duration) -> Result<(), PlayerError> {
         self.clear_fading_deck();
-        *self.queued_next.lock().unwrap() = None;
-        self.gapless_next_track_id.store(0, Ordering::SeqCst);
+        self.clear_queued_next();
         if let Some(ref deck) = *self.primary.lock().unwrap() {
             deck.player
                 .try_seek(pos)
@@ -560,8 +684,7 @@ impl AudioPlayerContext for RodioPlayerContext {
 
         let track_id = self.next_track_id.fetch_add(1, Ordering::SeqCst);
         self.current_track_id.store(track_id, Ordering::SeqCst);
-        self.gapless_next_track_id.store(0, Ordering::SeqCst);
-        *self.queued_next.lock().unwrap() = None;
+        self.clear_queued_next();
         self.clear_fading_deck();
 
         let wrapped = self.wrap_source(decoder, track_id, None, events_tx);
@@ -594,11 +717,12 @@ impl AudioPlayerContext for RodioPlayerContext {
             return Ok(false);
         }
 
+        let expected_gen = self.queued_next.lock().unwrap().generation();
         let output_sample_rate = self.ensure_sink()?;
         let decoder = self.open_decoder(src, output_sample_rate).await?;
         let track_id = self.next_track_id.fetch_add(1, Ordering::SeqCst);
 
-        if !cfg.crossfade_duration.is_zero() {
+        let next_entry = if !cfg.crossfade_duration.is_zero() {
             let wrapped = self.wrap_source(
                 decoder,
                 track_id,
@@ -610,7 +734,7 @@ impl AudioPlayerContext for RodioPlayerContext {
             player.pause();
             player.set_volume(*self.volume.read().unwrap() as f32 / 100.0);
 
-            *self.queued_next.lock().unwrap() = Some(QueuedNext {
+            QueuedNext {
                 track_id,
                 decoder: None,
                 crossfade_player: Some(player),
@@ -619,62 +743,60 @@ impl AudioPlayerContext for RodioPlayerContext {
                 sample_rate: wrapped.sample_rate,
                 channels: wrapped.channels,
                 events_tx,
-            });
-            return Ok(true);
-        }
+            }
+        } else {
+            let sample_rate = decoder.sample_rate().get();
+            let channels = decoder.channels().get();
+            QueuedNext {
+                track_id,
+                decoder: Some(decoder),
+                crossfade_player: None,
+                fade_trigger: Arc::new(AtomicBool::new(false)),
+                fade_samples: Arc::new(AtomicU64::new(0)),
+                sample_rate,
+                channels,
+                events_tx,
+            }
+        };
 
-        let sample_rate = decoder.sample_rate().get();
-        let channels = decoder.channels().get();
-        *self.queued_next.lock().unwrap() = Some(QueuedNext {
-            track_id,
-            decoder: Some(decoder),
-            crossfade_player: None,
-            fade_trigger: Arc::new(AtomicBool::new(false)),
-            fade_samples: Arc::new(AtomicU64::new(0)),
-            sample_rate,
-            channels,
-            events_tx,
-        });
-        Ok(true)
+        Ok(self
+            .queued_next
+            .lock()
+            .unwrap()
+            .store_if_current(expected_gen, next_entry))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn trigger_queued_crossfade(&self, duration: Duration) -> Result<bool, PlayerError> {
-        let Some(mut queued) = self.queued_next.lock().unwrap().take() else {
+        if duration.is_zero() {
+            return Ok(self.commit_gapless_next());
+        }
+        let Some(next) = self.queued_next.lock().unwrap().take_crossfade() else {
             return Ok(false);
         };
-        let Some(next_player) = queued.crossfade_player.take() else {
-            *self.queued_next.lock().unwrap() = Some(queued);
-            return Ok(self.commit_gapless_next());
-        };
 
-        self.current_track_id
-            .store(queued.track_id, Ordering::SeqCst);
+        self.gapless_next_track_id.store(0, Ordering::SeqCst);
+        self.current_track_id.store(next.track_id, Ordering::SeqCst);
         self.start_fade_out_on_primary(duration);
 
-        next_player.set_volume(*self.volume.read().unwrap() as f32 / 100.0);
-        next_player.play();
+        next.player
+            .set_volume(*self.volume.read().unwrap() as f32 / 100.0);
+        next.player.play();
 
         *self.primary.lock().unwrap() = Some(ActiveDeck {
-            player: next_player,
-            fade_trigger: queued.fade_trigger,
-            fade_samples: queued.fade_samples,
-            sample_rate: queued.sample_rate,
-            channels: queued.channels,
+            player: next.player,
+            fade_trigger: next.fade_trigger,
+            fade_samples: next.fade_samples,
+            sample_rate: next.sample_rate,
+            channels: next.channels,
         });
 
-        self.on_transition.emit(());
         Ok(true)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn cancel_queued_next(&self) -> Result<(), PlayerError> {
-        if let Some(queued) = self.queued_next.lock().unwrap().take()
-            && let Some(player) = queued.crossfade_player
-        {
-            player.stop();
-        }
-        self.gapless_next_track_id.store(0, Ordering::SeqCst);
+        self.clear_queued_next();
         Ok(())
     }
 
@@ -683,8 +805,7 @@ impl AudioPlayerContext for RodioPlayerContext {
         self.next_track_id.fetch_add(1, Ordering::SeqCst);
         self.current_track_id
             .store(self.next_track_id.load(Ordering::SeqCst), Ordering::SeqCst);
-        self.gapless_next_track_id.store(0, Ordering::SeqCst);
-        *self.queued_next.lock().unwrap() = None;
+        self.clear_queued_next();
         self.start_fade_out_on_primary(duration);
         Ok(())
     }
@@ -701,8 +822,7 @@ impl AudioPlayerContext for RodioPlayerContext {
 
         let track_id = self.next_track_id.fetch_add(1, Ordering::SeqCst);
         self.current_track_id.store(track_id, Ordering::SeqCst);
-        self.gapless_next_track_id.store(0, Ordering::SeqCst);
-        *self.queued_next.lock().unwrap() = None;
+        self.clear_queued_next();
 
         let wrapped = self.wrap_source(decoder, track_id, Some(duration), events_tx);
 

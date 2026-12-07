@@ -41,10 +41,11 @@ pub use mux_player::{MuxPlayer, ResolvedSongDetails};
 pub use player_data_ext::PlayerDataExt;
 pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
-use songs_proto::moosync::types::Song;
+use songs_proto::moosync::types::{PlaybackUrl, Song};
 use source::get_valid_src;
 pub use source::{FallbackResolution, SourceResolver};
 use tokio::{
+    runtime::Handle,
     sync::mpsc::{UnboundedSender, unbounded_channel},
     time::interval,
 };
@@ -102,13 +103,79 @@ impl FallbackState {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum PrequeueOrigin {
+    QueueNext,
+    Autoplay,
+    Repeat,
+}
+
+#[derive(Clone)]
+struct PrequeuedTrack {
+    song: Song,
+    origin: PrequeueOrigin,
+}
+
+#[derive(Default)]
+struct PrequeueStateInner {
+    track: Option<PrequeuedTrack>,
+    epoch: u64,
+}
+
+#[derive(Default)]
+struct PrequeueState {
+    inner: Mutex<PrequeueStateInner>,
+}
+
+impl PrequeueState {
+    /// Returns the current prequeue epoch before starting an async prequeue
+    /// resolve.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn epoch(&self) -> u64 { self.inner.lock().unwrap().epoch }
+
+    /// Clears any stored prequeued track, bumps epoch to reject in-flight
+    /// resolves, and returns the new epoch.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invalidate(&self) -> u64 {
+        let mut inner = self.inner.lock().unwrap();
+        inner.epoch = inner.epoch.wrapping_add(1);
+        inner.track = None;
+        inner.epoch
+    }
+
+    /// Returns a clone of the currently prequeued track, if any.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get(&self) -> Option<PrequeuedTrack> { self.inner.lock().unwrap().track.clone() }
+
+    /// Consumes the prequeued track when a transition activates and bumps
+    /// epoch.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn take(&self) -> Option<PrequeuedTrack> {
+        let mut inner = self.inner.lock().unwrap();
+        inner.epoch = inner.epoch.wrapping_add(1);
+        inner.track.take()
+    }
+
+    /// Stores `track` only if `expected_epoch` still matches; returns `false`
+    /// if invalidated mid-resolve.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn store_if_current(&self, expected_epoch: u64, track: PrequeuedTrack) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.epoch != expected_epoch {
+            return false;
+        }
+        inner.track = Some(track);
+        true
+    }
+}
+
 pub struct PlayerHandler {
     pub player_data: PlayerDataState,
     pub(crate) player: MuxPlayer,
     pub autoplay: AutoplayHandler,
-    prequeued_song_id: Mutex<Option<String>>,
+    prequeue: PrequeueState,
     /// Receives notifications from `MuxPlayer::on_transition` when a pre-queued
-    /// gapless or crossfade transition becomes active on the audio thread.
+    /// gapless transition becomes active on the audio thread.
     transition_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>,
     /// Signaled immediately after the current track starts playing so the
     /// worker resolves and pre-queues the next track without blocking
@@ -171,11 +238,26 @@ impl PlayerHandler {
             player_data,
             player,
             autoplay,
-            prequeued_song_id: Mutex::new(None),
+            prequeue: PrequeueState::default(),
             transition_rx: Mutex::new(Some(transition_rx)),
             resolve_next_tx,
             resolve_next_rx: Mutex::new(Some(resolve_next_rx)),
             fallback_state: FallbackState::default(),
+        });
+
+        let ph_queue = ph.clone();
+        ph.player_data.on_queue_updated.listen(move |_| {
+            ph_queue.invalidate_prequeued_if_stale();
+        });
+
+        let ph_repeat = ph.clone();
+        ph.player_data.on_repeat_changed.listen(move |_| {
+            ph_repeat.invalidate_prequeued_if_stale();
+        });
+
+        let ph_autoplay = ph.clone();
+        let _ = ph.autoplay.on_queue_updated.listen(move |_| {
+            ph_autoplay.invalidate_prequeued_if_stale();
         });
 
         // Subscribe to backend events directly (not player_data), because
@@ -251,13 +333,55 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn set_config(&self, config: PlaybackAudioConfig) { self.player.set_config(config); }
+    pub fn set_config(&self, config: PlaybackAudioConfig) {
+        let prev = self.player.get_config();
+        self.player.set_config(config);
+        if prev.gapless_enabled != config.gapless_enabled
+            || prev.crossfade_duration != config.crossfade_duration
+        {
+            self.prequeue.invalidate();
+            if self.player.get_player_state() == PlayerState::Playing {
+                let _ = self.resolve_next_tx.send(());
+            }
+        }
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn cancel_prequeued_next(&self) {
-        *self.prequeued_song_id.lock().unwrap() = None;
+        self.prequeue.invalidate();
         if let Err(e) = self.player.cancel_queued_next().await {
             tracing::error!("Failed to cancel queued next song: {:?}", e);
+        }
+    }
+
+    /// Invalidates prequeued state on queue, repeat, or autoplay mutations when
+    /// the stored track is stale.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invalidate_prequeued_if_stale(self: &Arc<Self>) {
+        if let Some(target) = self.prequeue.get()
+            && self.is_prequeued_track_valid(&target)
+        {
+            return;
+        }
+        let epoch = self.prequeue.invalidate();
+        if let Ok(handle) = Handle::try_current() {
+            let player_handler = Arc::clone(self);
+            handle.spawn(
+                async move {
+                    if player_handler.prequeue.epoch() != epoch {
+                        return;
+                    }
+                    if let Err(e) = player_handler.player.cancel_queued_next().await {
+                        tracing::error!("Failed to cancel stale prequeued song: {:?}", e);
+                    }
+                    if player_handler.player.get_player_state() == PlayerState::Playing
+                        && !player_handler.player.is_transitioning()
+                    {
+                        let _ = player_handler.resolve_next_tx.send(());
+                    }
+                }
+                .in_current_span(),
+            );
         }
     }
 
@@ -412,12 +536,22 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn try_prequeued_crossfade_on_skip(&self) -> bool {
-        if !self.should_crossfade_on_skip() || self.prequeued_song_id.lock().unwrap().is_none() {
+        if !self.should_crossfade_on_skip() || self.player.is_transitioning() {
+            return false;
+        }
+        let Some(target) = self.prequeue.get() else {
+            return false;
+        };
+        if target.origin == PrequeueOrigin::Repeat || !self.is_prequeued_track_valid(&target) {
             return false;
         }
         let duration = self.player.get_config().crossfade_duration;
         match self.player.trigger_queued_crossfade(duration).await {
-            Ok(triggered) => triggered,
+            Ok(true) => {
+                self.on_prequeued_transition().await;
+                true
+            }
+            Ok(false) => false,
             Err(err) => {
                 tracing::error!("Failed to trigger prequeued crossfade on skip: {:?}", err);
                 false
@@ -537,6 +671,9 @@ impl PlayerHandler {
                 .emit_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
             self.player_data.on_seeked.emit(pos);
         }
+        if self.player.get_player_state() == PlayerState::Playing {
+            let _ = self.resolve_next_tx.send(());
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -626,27 +763,52 @@ impl PlayerHandler {
     /// gapless or crossfade transition has already started on the audio thread.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn on_prequeued_transition(&self) {
-        *self.prequeued_song_id.lock().unwrap() = None;
+        let target = self.prequeue.take();
+        self.apply_prequeued_transition(target);
+    }
+
+    /// Commits queue/repeat/autoplay state for the exact `PrequeuedTrack` that
+    /// started playing.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn apply_prequeued_transition(&self, target: Option<PrequeuedTrack>) {
         self.player_data
             .emit_player_event(Event::Ended(String::new()));
 
-        match self.player_data.get_repeat_mode() {
-            RepeatMode::RepeatOnce => {
-                self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
-            }
-            RepeatMode::RepeatInfinite => {}
-            RepeatMode::RepeatNone => {
-                let at_queue_end = self.player_data.is_queue_empty()
-                    || self.player_data.get_current_idx() + 1 >= self.player_data.queue_len();
-                if let Some(song) = self
-                    .autoplay
-                    .take_next(at_queue_end, self.player_data.queue_song_ids())
-                {
-                    self.player_data.promote_next_song(song);
-                } else {
-                    self.player_data.advance_index();
+        match target {
+            Some(PrequeuedTrack {
+                origin: PrequeueOrigin::Repeat,
+                ..
+            }) => {
+                if self.player_data.get_repeat_mode() == RepeatMode::RepeatOnce {
+                    self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
                 }
             }
+            Some(PrequeuedTrack {
+                song,
+                origin: PrequeueOrigin::Autoplay,
+            }) => {
+                if let Some(id) = song.get_id() {
+                    let _ = self
+                        .autoplay
+                        .take_by_id(id.as_ref(), self.player_data.queue_song_ids());
+                }
+                self.player_data.promote_next_song(song);
+            }
+            Some(PrequeuedTrack {
+                origin: PrequeueOrigin::QueueNext,
+                ..
+            }) => {
+                self.player_data.advance_index();
+            }
+            None => match self.player_data.get_repeat_mode() {
+                RepeatMode::RepeatOnce => {
+                    self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
+                }
+                RepeatMode::RepeatInfinite => {}
+                RepeatMode::RepeatNone => {
+                    self.player_data.advance_index();
+                }
+            },
         }
 
         let current = self.player_data.current_song();
@@ -856,31 +1018,122 @@ impl PlayerHandler {
         }
     }
 
+    /// Returns `true` if `target` still matches the current repeat mode, queue
+    /// next, or autoplay queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_prequeued_track_valid(&self, target: &PrequeuedTrack) -> bool {
+        let mode = self.player_data.get_repeat_mode();
+        match target.origin {
+            PrequeueOrigin::Repeat => {
+                matches!(mode, RepeatMode::RepeatOnce | RepeatMode::RepeatInfinite)
+                    && self
+                        .player_data
+                        .current_song()
+                        .is_some_and(|s| s.get_id() == target.song.get_id())
+            }
+            PrequeueOrigin::QueueNext => {
+                mode == RepeatMode::RepeatNone
+                    && self
+                        .player_data
+                        .peek_next_song()
+                        .is_some_and(|s| s.get_id() == target.song.get_id())
+            }
+            PrequeueOrigin::Autoplay => {
+                mode == RepeatMode::RepeatNone
+                    && target
+                        .song
+                        .get_id()
+                        .is_some_and(|id| self.autoplay.contains_id(id.as_ref()))
+            }
+        }
+    }
+
+    /// Chooses the upcoming track to prequeue, reusing an existing valid choice
+    /// to avoid re-rolling autoplay.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn select_next_to_prequeue(&self) -> Option<PrequeuedTrack> {
+        if let Some(existing) = self.prequeue.get()
+            && self.is_prequeued_track_valid(&existing)
+        {
+            let refreshed = match existing.origin {
+                PrequeueOrigin::Repeat => self.player_data.current_song().unwrap_or(existing.song),
+                PrequeueOrigin::QueueNext => {
+                    self.player_data.peek_next_song().unwrap_or(existing.song)
+                }
+                PrequeueOrigin::Autoplay => existing.song,
+            };
+            return Some(PrequeuedTrack {
+                song: refreshed,
+                origin: existing.origin,
+            });
+        }
+
+        match self.player_data.get_repeat_mode() {
+            RepeatMode::RepeatOnce | RepeatMode::RepeatInfinite => {
+                self.player_data.current_song().map(|song| PrequeuedTrack {
+                    song,
+                    origin: PrequeueOrigin::Repeat,
+                })
+            }
+            RepeatMode::RepeatNone => {
+                let at_queue_end = self.player_data.is_queue_empty()
+                    || self.player_data.get_current_idx() + 1 >= self.player_data.queue_len();
+                if let Some(song) = self.autoplay.peek_next(at_queue_end) {
+                    return Some(PrequeuedTrack {
+                        song,
+                        origin: PrequeueOrigin::Autoplay,
+                    });
+                }
+                self.player_data
+                    .peek_next_song()
+                    .map(|song| PrequeuedTrack {
+                        song,
+                        origin: PrequeueOrigin::QueueNext,
+                    })
+            }
+        }
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     async fn resolve_and_prequeue_next(&self) {
         let cfg = self.player.get_config();
         if !cfg.gapless_enabled && cfg.crossfade_duration.is_zero() {
+            self.cancel_prequeued_next().await;
             return;
         }
-        let Some(next_song) = self.player_data.peek_next_song() else {
+        if self.player.is_transitioning() {
+            return;
+        }
+        let epoch = self.prequeue.epoch();
+        let Some(mut target) = self.select_next_to_prequeue() else {
+            self.cancel_prequeued_next().await;
             return;
         };
-        let next_id = next_song.get_id().map(|id| id.into_owned());
-        if next_id.is_some()
-            && *self.prequeued_song_id.lock().unwrap() == next_id
-            && get_valid_src(&next_song).is_ok()
+        if let Some(existing) = self.prequeue.get()
+            && existing.origin == target.origin
+            && existing.song.get_id().is_some()
+            && existing.song.get_id() == target.song.get_id()
+            && get_valid_src(&target.song).is_ok()
         {
             return;
         }
 
-        // Resolve/prefetch URL if missing or expired, then pre-queue into
-        // active player.
-        self.prefetch_song(&next_song).await;
-        let refreshed_song = self.player_data.peek_next_song().unwrap_or(next_song);
-        match self.player.queue_next_song(&refreshed_song).await {
+        if let Some(new_pb) = self.prefetch_song(&target.song).await
+            && let Some(inner) = target.song.song.as_mut()
+        {
+            inner.playback_url = Some(new_pb);
+        }
+        if self.prequeue.epoch() != epoch || self.player.is_transitioning() {
+            return;
+        }
+
+        match self.player.queue_next_song(&target.song).await {
             Ok(true) => {
-                *self.prequeued_song_id.lock().unwrap() =
-                    refreshed_song.get_id().map(|id| id.into_owned());
+                if !self.prequeue.store_if_current(epoch, target)
+                    && let Err(e) = self.player.cancel_queued_next().await
+                {
+                    tracing::error!("Failed to cancel stale prequeued song: {:?}", e);
+                }
             }
             Ok(false) => {}
             Err(e) => {
@@ -920,35 +1173,46 @@ impl PlayerHandler {
             return;
         }
 
-        // Double-check PlaybackUrl expiration near the end of the track.
-        if let Some(next_song) = self.player_data.peek_next_song()
-            && get_valid_src(&next_song).is_err()
-        {
-            *self.prequeued_song_id.lock().unwrap() = None;
+        if let Some(target) = self.prequeue.get() {
+            if !self.is_prequeued_track_valid(&target) || get_valid_src(&target.song).is_err() {
+                self.prequeue.invalidate();
+                self.resolve_and_prequeue_next().await;
+            }
+        } else if self.select_next_to_prequeue().is_some() {
             self.resolve_and_prequeue_next().await;
         }
 
         if !cfg.crossfade_duration.is_zero() && remaining <= cfg.crossfade_duration {
-            if let Ok(true) = self
-                .player
-                .trigger_queued_crossfade(cfg.crossfade_duration)
-                .await
-            {
-                return;
-            }
-            if let Some(next_song) = self.player_data.peek_next_song()
+            if let Some(target) = self.prequeue.get()
+                && self.is_prequeued_track_valid(&target)
                 && let Ok(true) = self
                     .player
-                    .crossfade_to_song(&next_song, cfg.crossfade_duration)
+                    .trigger_queued_crossfade(cfg.crossfade_duration)
                     .await
             {
                 self.on_prequeued_transition().await;
+                return;
+            }
+            if let Some(target) = self.select_next_to_prequeue()
+                && let Ok(true) = self
+                    .player
+                    .crossfade_to_song(&target.song, cfg.crossfade_duration)
+                    .await
+            {
+                self.prequeue.invalidate();
+                self.apply_prequeued_transition(Some(target));
             }
         } else if cfg.crossfade_duration.is_zero()
             && cfg.gapless_enabled
             && remaining <= Duration::from_secs(2)
         {
-            let _ = self.player.trigger_queued_crossfade(Duration::ZERO).await;
+            if let Some(target) = self.prequeue.get()
+                && self.is_prequeued_track_valid(&target)
+            {
+                let _ = self.player.trigger_queued_crossfade(Duration::ZERO).await;
+            } else {
+                self.cancel_prequeued_next().await;
+            }
         }
     }
 
@@ -970,22 +1234,21 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn prefetch_song(&self, song: &Song) {
+    async fn prefetch_song(&self, song: &Song) -> Option<PlaybackUrl> {
         if get_valid_src(song).is_ok() {
-            return;
+            return None;
         }
         let Ok(resp) = self.player.get_resolver().resolve(song, true).await else {
-            return;
+            return None;
         };
         if resp.url.is_empty() {
-            return;
+            return None;
         }
-        let Some(song_id) = song.get_id() else {
-            return;
-        };
-
         let new_pb = playback_url_from_response(&resp);
-        self.player_data
-            .update_prefetched_playback_url(song_id.as_ref(), new_pb);
+        if let Some(song_id) = song.get_id() {
+            self.player_data
+                .update_prefetched_playback_url(song_id.as_ref(), new_pb.clone());
+        }
+        Some(new_pb)
     }
 }

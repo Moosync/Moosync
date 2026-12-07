@@ -265,3 +265,20 @@ fn test_autoplay_state_and_handler_new_with_queue() {
         vec!["a1", "a2"]
     );
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_peek_contains_and_take_by_id() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2")]);
+    handler.set_weight(100);
+
+    let peeked = handler.peek_next(false).unwrap();
+    let peeked_id = peeked.get_id().unwrap().into_owned();
+    let still_present = handler.contains_id(&peeked_id);
+    let taken = handler.take_by_id(&peeked_id, HashSet::new());
+
+    assert!(still_present);
+    assert_eq!(taken.unwrap().get_id().as_deref(), Some(peeked_id.as_str()));
+    assert!(!handler.contains_id(&peeked_id));
+    assert_eq!(handler.get_queue().len(), 1);
+}

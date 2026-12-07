@@ -133,6 +133,34 @@ impl AutoplayState {
         Some(self.queue.remove(idx))
     }
 
+    /// Clones a random autoplay candidate without removing it from the queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn peek_random(&self) -> Option<Song> {
+        if self.queue.is_empty() {
+            return None;
+        }
+        let idx = rand::rng().random_range(0..self.queue.len());
+        self.queue.get(idx).cloned()
+    }
+
+    /// Removes and returns the first queued song matching `song_id`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn take_by_id(&mut self, song_id: &str) -> Option<Song> {
+        let idx = self
+            .queue
+            .iter()
+            .position(|s| s.get_id().as_deref() == Some(song_id))?;
+        Some(self.queue.remove(idx))
+    }
+
+    /// Returns `true` if `song_id` is still present in the autoplay queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn contains_id(&self, song_id: &str) -> bool {
+        self.queue
+            .iter()
+            .any(|s| s.get_id().as_deref() == Some(song_id))
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn take_at(&mut self, idx: usize) -> Option<Song> {
         if idx >= self.queue.len() {
@@ -258,6 +286,43 @@ impl AutoplayHandler {
             self.maybe_fetch(exclude_ids);
         }
         song
+    }
+
+    /// Picks a candidate autoplay track for prequeuing without removing it from
+    /// the queue yet. Call `take_by_id` once playback actually transitions
+    /// to the prequeued track.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn peek_next(&self, at_queue_end: bool) -> Option<Song> {
+        let state = self.state.read().unwrap();
+        if !state.should_pick_autoplay(at_queue_end) {
+            return None;
+        }
+        state.peek_random()
+    }
+
+    /// Consumes a previously peeked autoplay song by ID when its transition
+    /// activates, emitting queue updates and refilling recommendations if
+    /// needed.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn take_by_id(&self, song_id: &str, exclude_ids: HashSet<String>) -> Option<Song> {
+        let (song, remaining) = {
+            let mut state = self.state.write().unwrap();
+            let song = state.take_by_id(song_id);
+            let remaining = state.queue();
+            (song, remaining)
+        };
+        if song.is_some() {
+            self.on_queue_updated.emit(remaining);
+            self.maybe_fetch(exclude_ids);
+        }
+        song
+    }
+
+    /// Returns `true` if `song_id` is still queued in autoplay (used to
+    /// validate prequeued tracks).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn contains_id(&self, song_id: &str) -> bool {
+        self.state.read().unwrap().contains_id(song_id)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

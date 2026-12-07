@@ -260,6 +260,11 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn invalidate_pending_ended(&self) { self.playback_epoch.fetch_add(1, Ordering::SeqCst); }
 
+    /// Returns `true` while a track load, stop, or crossfade holds the
+    /// transition lock.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_transitioning(&self) -> bool { self.transition.try_lock().is_err() }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_config(&self) -> PlaybackAudioConfig { *self.audio_config.read().unwrap() }
 

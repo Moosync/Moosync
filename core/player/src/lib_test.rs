@@ -2166,3 +2166,171 @@ async fn test_load_initial_song_skips_when_already_playing() {
     assert_eq!(handler.get_player_state(), PlayerState::Playing as i32);
     assert!(handler.player_data.is_playing());
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_check_prequeue_and_crossfade_skips_while_transitioning() {
+    struct BlockingTransitionPlayer {
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+        block_next_set_src: std::sync::atomic::AtomicBool,
+        crossfade_triggered: std::sync::atomic::AtomicBool,
+        state: std::sync::RwLock<PlayerState>,
+        pos: std::sync::RwLock<Duration>,
+    }
+
+    #[async_trait::async_trait]
+    impl AudioPlayerContext for BlockingTransitionPlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "blocking_transition" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Playing;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Paused;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Stopped;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, pos: Duration) -> Result<(), crate::PlayerError> {
+            *self.pos.write().unwrap() = pos;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, crate::PlayerError> {
+            Ok(*self.pos.read().unwrap())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
+            Ok(*self.state.read().unwrap())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn supports_crossfade(&self) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            _src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), crate::PlayerError> {
+            if self
+                .block_next_set_src
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
+            *self.pos.write().unwrap() = Duration::ZERO;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn fade_in_src<'a>(
+            &self,
+            src: crate::source::ValidSrc<'a>,
+            _duration: Duration,
+            events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), crate::PlayerError> {
+            self.set_src(src, events_tx).await
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn trigger_queued_crossfade(
+            &self,
+            _duration: Duration,
+        ) -> Result<bool, crate::PlayerError> {
+            self.crossfade_triggered
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(true)
+        }
+    }
+
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let player = Arc::new(BlockingTransitionPlayer {
+        entered: Arc::clone(&entered),
+        release: Arc::clone(&release),
+        block_next_set_src: std::sync::atomic::AtomicBool::new(false),
+        crossfade_triggered: std::sync::atomic::AtomicBool::new(false),
+        state: std::sync::RwLock::new(PlayerState::Stopped),
+        pos: std::sync::RwLock::new(Duration::ZERO),
+    });
+    let handler =
+        PlayerHandler::new_with_contexts(vec![player.clone()], Box::new(DummyPersistContext {}));
+    handler.set_config(types::player::PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::from_secs(3),
+        volume_normalization: false,
+        target_lufs: -14.0,
+    });
+    let mut song_a = create_mock_song("a", "Song A");
+    song_a.song.as_mut().unwrap().duration = Some(types::prelude::core_to_proto_duration(
+        Duration::from_secs(240),
+    ));
+    let mut song_b = create_mock_song("b", "Song B");
+    song_b.song.as_mut().unwrap().duration = Some(types::prelude::core_to_proto_duration(
+        Duration::from_secs(200),
+    ));
+    let mut song_c = create_mock_song("c", "Song C");
+    song_c.song.as_mut().unwrap().duration = Some(types::prelude::core_to_proto_duration(
+        Duration::from_secs(180),
+    ));
+    handler.play_now(vec![song_a, song_b]).await;
+    *player.pos.write().unwrap() = Duration::from_secs(210);
+    player
+        .block_next_set_src
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let handler_clone = Arc::clone(&handler);
+    let skip_task = tokio::spawn(async move {
+        handler_clone.play_now(vec![song_c]).await;
+    });
+    entered.notified().await;
+    handler.check_prequeue_and_crossfade().await;
+    release.notify_one();
+    skip_task.await.unwrap();
+
+    assert!(
+        !player
+            .crossfade_triggered
+            .load(std::sync::atomic::Ordering::SeqCst)
+    );
+    assert_eq!(
+        handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("c")
+    );
+}

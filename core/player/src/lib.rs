@@ -891,7 +891,8 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn check_prequeue_and_crossfade(&self) {
-        if self.player.get_player_state() != PlayerState::Playing {
+        if self.player.is_transitioning() || self.player.get_player_state() != PlayerState::Playing
+        {
             return;
         }
         let Some(current) = self.player_data.current_song() else {
@@ -953,7 +954,8 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn emit_current_position(&self) {
-        if self.player.get_player_state() != PlayerState::Playing {
+        if self.player.is_transitioning() || self.player.get_player_state() != PlayerState::Playing
+        {
             return;
         }
         if let Ok(pos) = self.player.get_current_pos() {

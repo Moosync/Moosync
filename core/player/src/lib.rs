@@ -26,7 +26,10 @@ mod source_test;
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -47,6 +50,7 @@ pub use source::{FallbackResolution, SourceResolver};
 use tokio::{
     runtime::Handle,
     sync::mpsc::{UnboundedSender, unbounded_channel},
+    task::AbortHandle,
     time::interval,
 };
 use tracing::{Instrument, debug};
@@ -183,6 +187,7 @@ pub struct PlayerHandler {
     resolve_next_tx: UnboundedSender<()>,
     resolve_next_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>,
     fallback_state: FallbackState,
+    transition_seq: AtomicU64,
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -243,6 +248,7 @@ impl PlayerHandler {
             resolve_next_tx,
             resolve_next_rx: Mutex::new(Some(resolve_next_rx)),
             fallback_state: FallbackState::default(),
+            transition_seq: AtomicU64::new(0),
         });
 
         let ph_queue = ph.clone();
@@ -497,8 +503,21 @@ impl PlayerHandler {
         Ok(())
     }
 
+    /// Allocates a monotonic sequence number for a track transition to detect
+    /// superseding skips.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn next_transition_seq(&self) -> u64 { self.transition_seq.fetch_add(1, Ordering::SeqCst) + 1 }
+
+    /// Returns `true` if no newer track transition or stop has started since
+    /// `seq`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_transition_current(&self, seq: u64) -> bool {
+        self.transition_seq.load(Ordering::SeqCst) == seq
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) -> Result<(), PlayerError> {
+        self.next_transition_seq();
         self.cancel_prequeued_next().await;
         self.player.stop().await?;
         self.player_data.set_is_playing(false);
@@ -561,6 +580,8 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn transition_to_current_song(&self, try_crossfade: bool) {
+        let seq = self.next_transition_seq();
+        self.prequeue.invalidate();
         self.player.invalidate_pending_ended();
         if try_crossfade && let Some(song) = self.player_data.current_song() {
             // Update now-playing UI and state immediately on user click/skip,
@@ -571,13 +592,22 @@ impl PlayerHandler {
             let duration = self.player.get_config().crossfade_duration;
             match self.player.crossfade_to_song(&song, duration).await {
                 Ok(true) => {
+                    if !self.is_transition_current(seq) {
+                        return;
+                    }
                     self.player_data.set_is_playing(true);
                     self.player_data.emit_player_event(Event::Play(true));
                     let _ = self.resolve_next_tx.send(());
                     return;
                 }
                 Ok(false) => {
+                    if !self.is_transition_current(seq) {
+                        return;
+                    }
                     self.load_current_song_without_metadata(&song).await;
+                    if !self.is_transition_current(seq) {
+                        return;
+                    }
                     if let Err(e) = self.play().await {
                         tracing::error!("Failed to play song: {:?}", e);
                     }
@@ -588,7 +618,13 @@ impl PlayerHandler {
                         "Crossfade on skip failed, falling back to hard switch: {:?}",
                         e
                     );
+                    if !self.is_transition_current(seq) {
+                        return;
+                    }
                     self.load_current_song_without_metadata(&song).await;
+                    if !self.is_transition_current(seq) {
+                        return;
+                    }
                     if let Err(e) = self.play().await {
                         tracing::error!("Failed to play song: {:?}", e);
                     }
@@ -598,6 +634,9 @@ impl PlayerHandler {
         }
 
         self.trigger_song_changed().await;
+        if !self.is_transition_current(seq) {
+            return;
+        }
         if let Err(e) = self.play().await {
             tracing::error!("Failed to play song: {:?}", e);
         }
@@ -771,6 +810,7 @@ impl PlayerHandler {
     /// started playing.
     #[tracing::instrument(level = "debug", skip_all)]
     fn apply_prequeued_transition(&self, target: Option<PrequeuedTrack>) {
+        self.next_transition_seq();
         self.player_data
             .emit_player_event(Event::Ended(String::new()));
 
@@ -928,7 +968,7 @@ impl Plugin for PlayerHandler {
 
 impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn run_worker_loop(&self) {
+    async fn run_worker_loop(self: Arc<Self>) {
         let mut transition_rx = self
             .transition_rx
             .lock()
@@ -942,9 +982,25 @@ impl PlayerHandler {
             .take()
             .expect("resolve_next_rx already taken");
         let mut position_ticker = interval(Duration::from_millis(250));
-        let mut prefetch_ticker = interval(Duration::from_secs(2));
+        let mut prequeue_task: Option<AbortHandle> = None;
+
+        let prefetch_worker = Arc::clone(&self);
+        tokio::spawn(
+            async move {
+                let mut prefetch_ticker = interval(Duration::from_secs(2));
+                loop {
+                    prefetch_ticker.tick().await;
+                    for song in prefetch_worker.upcoming_songs_to_prefetch() {
+                        prefetch_worker.prefetch_song(&song).await;
+                    }
+                }
+            }
+            .in_current_span(),
+        );
+
         loop {
             tokio::select! {
+                biased;
                 transition = transition_rx.recv() => {
                     if transition.is_none() {
                         break;
@@ -955,16 +1011,24 @@ impl PlayerHandler {
                     if resolve.is_none() {
                         break;
                     }
-                    self.resolve_and_prequeue_next().await;
+                    while resolve_next_rx.try_recv().is_ok() {}
+                    if let Some(handle) = prequeue_task.take() {
+                        handle.abort();
+                    }
+                    let worker = Arc::clone(&self);
+                    prequeue_task = Some(
+                        tokio::spawn(
+                            async move {
+                                worker.resolve_and_prequeue_next().await;
+                            }
+                            .in_current_span(),
+                        )
+                        .abort_handle(),
+                    );
                 }
                 _ = position_ticker.tick() => {
                     self.emit_current_position();
                     self.check_prequeue_and_crossfade().await;
-                }
-                _ = prefetch_ticker.tick() => {
-                    for song in self.upcoming_songs_to_prefetch() {
-                        self.prefetch_song(&song).await;
-                    }
                 }
             }
         }
@@ -1193,14 +1257,17 @@ impl PlayerHandler {
                 self.on_prequeued_transition().await;
                 return;
             }
-            if let Some(target) = self.select_next_to_prequeue()
-                && let Ok(true) = self
+            if let Some(target) = self.select_next_to_prequeue() {
+                let seq = self.next_transition_seq();
+                if let Ok(true) = self
                     .player
                     .crossfade_to_song(&target.song, cfg.crossfade_duration)
                     .await
-            {
-                self.prequeue.invalidate();
-                self.apply_prequeued_transition(Some(target));
+                    && self.is_transition_current(seq)
+                {
+                    self.prequeue.invalidate();
+                    self.apply_prequeued_transition(Some(target));
+                }
             }
         } else if cfg.crossfade_duration.is_zero()
             && cfg.gapless_enabled

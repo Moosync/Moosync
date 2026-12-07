@@ -2617,3 +2617,157 @@ async fn test_rapid_double_next_with_prequeued_crossfade_advances_by_two() {
         Some("3")
     );
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
+    struct BlockingFallbackCrossfadePlayer {
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+        block_next_fade_in: std::sync::atomic::AtomicBool,
+        state: std::sync::RwLock<PlayerState>,
+        pos: std::sync::RwLock<Duration>,
+    }
+
+    #[async_trait::async_trait]
+    impl AudioPlayerContext for BlockingFallbackCrossfadePlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "blocking_fallback_cf" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Playing;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Paused;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), crate::PlayerError> {
+            *self.state.write().unwrap() = PlayerState::Stopped;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, pos: Duration) -> Result<(), crate::PlayerError> {
+            *self.pos.write().unwrap() = pos;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, crate::PlayerError> {
+            Ok(*self.pos.read().unwrap())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
+            Ok(*self.state.read().unwrap())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn supports_crossfade(&self) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            _src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), crate::PlayerError> {
+            *self.pos.write().unwrap() = Duration::ZERO;
+            Ok(())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn fade_in_src<'a>(
+            &self,
+            _src: crate::source::ValidSrc<'a>,
+            _duration: Duration,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), crate::PlayerError> {
+            if self
+                .block_next_fade_in
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
+            *self.pos.write().unwrap() = Duration::ZERO;
+            Ok(())
+        }
+    }
+
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let player = Arc::new(BlockingFallbackCrossfadePlayer {
+        entered: Arc::clone(&entered),
+        release: Arc::clone(&release),
+        block_next_fade_in: std::sync::atomic::AtomicBool::new(false),
+        state: std::sync::RwLock::new(PlayerState::Stopped),
+        pos: std::sync::RwLock::new(Duration::ZERO),
+    });
+    let handler =
+        PlayerHandler::new_with_contexts(vec![player.clone()], Box::new(DummyPersistContext {}));
+    handler.set_config(types::player::PlaybackAudioConfig {
+        gapless_enabled: false,
+        crossfade_duration: Duration::from_secs(3),
+        volume_normalization: false,
+        target_lufs: -14.0,
+    });
+    let make_timed = |id: &str| {
+        let mut s = create_mock_song(id, id);
+        s.song.as_mut().unwrap().duration = Some(types::prelude::core_to_proto_duration(
+            Duration::from_secs(100),
+        ));
+        s
+    };
+    handler
+        .play_now(vec![make_timed("1"), make_timed("2"), make_timed("3")])
+        .await;
+    *player.pos.write().unwrap() = Duration::from_secs(99);
+    player
+        .block_next_fade_in
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let cf_handler = Arc::clone(&handler);
+    let cf_task = tokio::spawn(async move {
+        cf_handler.check_prequeue_and_crossfade().await;
+    });
+    entered.notified().await;
+    let skip_handler = Arc::clone(&handler);
+    let skip_task = tokio::spawn(async move {
+        skip_handler.next().await;
+    });
+    sleep(Duration::from_millis(20)).await;
+    release.notify_one();
+    cf_task.await.unwrap();
+    skip_task.await.unwrap();
+
+    assert_eq!(
+        handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("2")
+    );
+}

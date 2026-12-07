@@ -76,7 +76,6 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
 
             HorizontalLayout {
                 spacing: Theme.spacingSm;
-                alignment: start;
 
                 Rectangle {
                     width: Theme.mobileButtonSize;
@@ -128,13 +127,16 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
             Rectangle {
                 vertical-stretch: 1;
                 min-height: 0px;
+                preferred-height: details_layout.preferred-height;
                 background: Theme.primary;
                 border-radius: Theme.borderRadiusXl;
                 clip: true;
 
                 ScrollView {
-                    preferred-height: details_layout.preferred-height;
+                    width: 100%;
+                    height: 100%;
                     horizontal-scrollbar-policy: always-off;
+                    mouse-drag-pan-enabled: true;
 
                     details_layout := VerticalLayout {
                         width: parent.visible-width;

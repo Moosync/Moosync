@@ -2751,6 +2751,205 @@ async fn do_mobile_queue_tap_plays_and_more_options_opens_menu(
     assert_eq!(ph.player_data.get_queue().len(), 3);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_extension_details_modal_scrolls_long_permissions(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let binaries = vec![
+        slint_app::ExtensionBinaryPermission {
+            name: "/bin/soloist".into(),
+            hashes: "".into(),
+            justification: "Spotify Soloist playback daemon".into(),
+        },
+        slint_app::ExtensionBinaryPermission {
+            name: "/bin/aaudio_sink".into(),
+            hashes: "".into(),
+            justification: "AAudio shared-memory audio sink".into(),
+        },
+    ];
+    let network = vec![slint_app::ExtensionHostPermission {
+        host: "*".into(),
+        justification: "".into(),
+    }];
+    let filesystem = vec![
+        slint_app::ExtensionPathPermission {
+            source: "".into(),
+            target: "/ext".into(),
+            justification: "".into(),
+        },
+        slint_app::ExtensionPathPermission {
+            source: "/bin".into(),
+            target: "/cache/bin".into(),
+            justification: "".into(),
+        },
+        slint_app::ExtensionPathPermission {
+            source: "/glibc".into(),
+            target: "/cache/glibc".into(),
+            justification: "".into(),
+        },
+        slint_app::ExtensionPathPermission {
+            source: "/soloist_data".into(),
+            target: "/cache/soloist_data".into(),
+            justification: "".into(),
+        },
+    ];
+    let scopes = vec![
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::Accounts,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::Search,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::PlaylistSongs,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::Playlists,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::ArtistSongs,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::AlbumSongs,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::Recommendations,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::PlaybackDetails,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::PlayerUiEvents,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::PlayerDataEvents,
+            justification: "".into(),
+        },
+        slint_app::ExtensionScopePermission {
+            scope: slint_app::ProviderScope::Analytics,
+            justification: "".into(),
+        },
+    ];
+    let item = slint_app::ExtensionItem {
+        package_name: "app.moosync.spotify".into(),
+        name: "Spotify".into(),
+        version: "0.0.3".into(),
+        binaries_permissions: ModelRc::new(VecModel::from(binaries)),
+        network_permissions: ModelRc::new(VecModel::from(network)),
+        filesystem_permissions: ModelRc::new(VecModel::from(filesystem)),
+        scopes: ModelRc::new(VecModel::from(scopes)),
+        ..Default::default()
+    };
+    main_window
+        .window()
+        .set_size(slint::LogicalSize::new(400.0, 760.0));
+    main_window.global::<ExtensionDetailsState>().set_item(item);
+    main_window
+        .global::<ExtensionDetailsState>()
+        .set_show_install_prompt(true);
+    main_window
+        .global::<ExtensionDetailsState>()
+        .set_show_modal(true);
+
+    let opened = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Back").count() > 0
+            && ElementHandle::find_by_accessible_label(
+                &main_window,
+                "Approve Extension Installation",
+            )
+            .count()
+                > 0
+            && ElementHandle::find_by_accessible_label(
+                &main_window,
+                "SECURITY WARNING: NATIVE BINARIES",
+            )
+            .count()
+                > 0
+            && ElementHandle::find_by_accessible_label(&main_window, "Network Permissions").count()
+                > 0
+    })
+    .await;
+    assert!(opened);
+
+    let win_size = main_window.window().size();
+    let scale = main_window.window().scale_factor();
+    let win_logical_w = win_size.width as f32 / scale;
+
+    let back_btn = ElementHandle::find_by_accessible_label(&main_window, "Back")
+        .next()
+        .unwrap();
+    let approve_btn =
+        ElementHandle::find_by_accessible_label(&main_window, "Approve Extension Installation")
+            .next()
+            .unwrap();
+    let warning_el =
+        ElementHandle::find_by_accessible_label(&main_window, "SECURITY WARNING: NATIVE BINARIES")
+            .next()
+            .unwrap();
+    let net_el = ElementHandle::find_by_accessible_label(&main_window, "Network Permissions")
+        .next()
+        .unwrap();
+
+    let back_pos = back_btn.absolute_position();
+    let back_size = back_btn.size();
+    assert!(
+        back_pos.x > win_logical_w * 0.6,
+        "expected close button near right edge, got x={} (win_w={})",
+        back_pos.x,
+        win_logical_w
+    );
+
+    let warning_y = warning_el.absolute_position().y;
+    let header_bottom = back_pos.y + back_size.height;
+    assert!(
+        warning_y > header_bottom,
+        "expected scroll content top below header ({header_bottom}), got warning_y={warning_y}"
+    );
+
+    let initial_net_y = net_el.absolute_position().y;
+    let start_x = win_logical_w * 0.5;
+    let start_y = approve_btn.absolute_position().y - 80.0;
+    let window = main_window.window();
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=8 {
+        let t = step as f32 / 8.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x, start_y - 180.0 * t),
+        });
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x, start_y - 180.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+
+    let scrolled = wait_until(|| {
+        let after_y = ElementHandle::find_by_accessible_label(&main_window, "Network Permissions")
+            .next()
+            .unwrap()
+            .absolute_position()
+            .y;
+        after_y < initial_net_y - 30.0
+    })
+    .await;
+    assert!(
+        scrolled,
+        "expected modal permissions ScrollView to scroll upward"
+    );
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -2795,4 +2994,5 @@ integration_test!(
     test_mobile_queue_slanted_vertical_drag_does_not_swipe => do_mobile_queue_slanted_vertical_drag_does_not_swipe,
     test_mobile_queue_vertical_drag_scrolls_without_swipe => do_mobile_queue_vertical_drag_scrolls_without_swipe,
     test_mobile_queue_tap_plays_and_more_options_opens_menu => do_mobile_queue_tap_plays_and_more_options_opens_menu,
+    test_mobile_extension_details_modal_scrolls_long_permissions => do_mobile_extension_details_modal_scrolls_long_permissions,
 );

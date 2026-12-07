@@ -9,6 +9,9 @@ mod crossfade_test;
 pub(crate) mod decoder;
 #[cfg(test)]
 mod decoder_test;
+pub(crate) mod gapless;
+#[cfg(test)]
+mod gapless_test;
 pub(crate) mod normalization;
 #[cfg(test)]
 mod normalization_test;

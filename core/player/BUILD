@@ -43,6 +43,8 @@ rust_library(
         "src/rodio/crossfade_test.rs",
         "src/rodio/decoder.rs",
         "src/rodio/decoder_test.rs",
+        "src/rodio/gapless.rs",
+        "src/rodio/gapless_test.rs",
         "src/rodio/mod.rs",
         "src/rodio/normalization.rs",
         "src/rodio/normalization_test.rs",

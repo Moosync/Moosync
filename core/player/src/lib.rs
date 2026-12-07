@@ -354,7 +354,9 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn cancel_prequeued_next(&self) {
-        self.prequeue.invalidate();
+        if self.prequeue.take().is_none() {
+            return;
+        }
         if let Err(e) = self.player.cancel_prefetch().await {
             tracing::error!("Failed to cancel prefetched next song: {:?}", e);
         }
@@ -1179,9 +1181,7 @@ impl PlayerHandler {
             return;
         }
 
-        if self.prequeue.get().is_some() {
-            self.cancel_prequeued_next().await;
-        }
+        self.cancel_prequeued_next().await;
         let epoch = self.prequeue.epoch();
 
         if let Some(new_pb) = self.prefetch_song(&target.song).await

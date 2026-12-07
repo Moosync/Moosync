@@ -1,7 +1,7 @@
 use std::{
     sync::{
         Mutex,
-        atomic::{AtomicU16, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -9,6 +9,7 @@ use std::{
 use extensions_proto::moosync::types::player_event::Event as PlayerEvent;
 use rodio::Source;
 use tokio::sync::mpsc::UnboundedSender;
+use types::{player::PlaybackAudioConfig, subscription::SubscriberList};
 
 /// Decoded audio track ready for zero-latency handoff to gapless or crossfade
 /// sources.
@@ -25,6 +26,11 @@ pub(crate) struct PlaybackPosition {
     samples: AtomicU64,
     sample_rate: AtomicU32,
     channels: AtomicU16,
+}
+
+impl Default for PlaybackPosition {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn default() -> Self { Self::new(48000, 2) }
 }
 
 impl PlaybackPosition {
@@ -75,20 +81,84 @@ impl PlaybackPosition {
     }
 }
 
+/// Atomic gapless and crossfade configuration shared between
+/// `RodioPlayerContext` and sources.
+pub(crate) struct TransitionConfig {
+    gapless_enabled: AtomicBool,
+    crossfade_duration_ms: AtomicU64,
+}
+
+impl Default for TransitionConfig {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn default() -> Self { Self::new(PlaybackAudioConfig::default()) }
+}
+
+impl TransitionConfig {
+    /// Creates a transition config initialized from `config`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn new(config: PlaybackAudioConfig) -> Self {
+        Self {
+            gapless_enabled: AtomicBool::new(config.gapless_enabled),
+            crossfade_duration_ms: AtomicU64::new(config.crossfade_duration.as_millis() as u64),
+        }
+    }
+
+    /// Updates gapless and crossfade settings live from `set_config`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn update(&self, config: PlaybackAudioConfig) {
+        self.gapless_enabled
+            .store(config.gapless_enabled, Ordering::Relaxed);
+        self.crossfade_duration_ms.store(
+            config.crossfade_duration.as_millis() as u64,
+            Ordering::Relaxed,
+        );
+    }
+
+    /// Returns `true` when gapless EOF handoff is active (gapless enabled and
+    /// crossfade off).
+    #[inline]
+    // moosync::no_instrument(reason = "called on audio thread at track EOF")
+    pub(crate) fn is_gapless_active(&self) -> bool {
+        self.gapless_enabled.load(Ordering::Relaxed)
+            && self.crossfade_duration_ms.load(Ordering::Relaxed) == 0
+    }
+
+    /// Returns the configured crossfade duration on the audio thread.
+    #[inline]
+    // moosync::no_instrument(reason = "hot loop: read on audio thread")
+    pub(crate) fn crossfade_duration(&self) -> Duration {
+        Duration::from_millis(self.crossfade_duration_ms.load(Ordering::Relaxed))
+    }
+}
+
 #[derive(Default)]
 struct PrefetchSlotInner {
     entry: Option<PrefetchedTrack>,
     generation: u64,
 }
 
-/// Shared prefetch handoff written by `RodioPlayerContext` and read by
-/// transition sources.
+/// Shared prefetch handoff, playback position, transition config, and event
+/// notifier.
 #[derive(Default)]
 pub(crate) struct PrefetchSlot {
     inner: Mutex<PrefetchSlotInner>,
+    pub(crate) position: PlaybackPosition,
+    pub(crate) config: TransitionConfig,
+    pub(crate) on_transition: SubscriberList<()>,
 }
 
 impl PrefetchSlot {
+    /// Creates a `PrefetchSlot` initialized with `config`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn new(config: PlaybackAudioConfig) -> Self {
+        Self {
+            inner: Mutex::new(PrefetchSlotInner::default()),
+            position: PlaybackPosition::default(),
+            config: TransitionConfig::new(config),
+            on_transition: SubscriberList::new(),
+        }
+    }
+
     /// Snapshots the current generation before starting an async decode in
     /// `prefetch_next`.
     #[tracing::instrument(level = "debug", skip_all)]

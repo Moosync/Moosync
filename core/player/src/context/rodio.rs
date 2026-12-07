@@ -18,12 +18,12 @@ use crate::{
     context::AudioPlayerContext,
     error::PlayerError,
     rodio::{
-        crossfade::{CrossfadeConfig, CrossfadeControl, CrossfadeSource},
+        crossfade::{CrossfadeControl, CrossfadeSource},
         decoder::FFMPEGDecoder,
-        gapless::{GaplessConfig, GaplessSource},
+        gapless::GaplessSource,
         get_system_sample_rate,
         normalization::{NormalizationConfigHandle, NormalizedSource},
-        prefetch::{PlaybackPosition, PrefetchSlot, PrefetchedTrack},
+        prefetch::{PrefetchSlot, PrefetchedTrack},
     },
     source::ValidSrc,
 };
@@ -33,15 +33,8 @@ pub const RODIO_PLAYER_ID: &str = "rodio";
 pub struct RodioPlayerContext {
     sink: Mutex<Option<MixerDeviceSink>>,
     primary: Mutex<Option<Player>>,
-    position: Arc<PlaybackPosition>,
     prefetch: Arc<PrefetchSlot>,
     crossfade_control: Mutex<Option<Arc<CrossfadeControl>>>,
-    /// Broadcasts when `GaplessSource` or `CrossfadeSource` auto-transitions to
-    /// the prefetched track.
-    pub on_transition: SubscriberList<()>,
-    config: RwLock<PlaybackAudioConfig>,
-    gapless_config: Arc<GaplessConfig>,
-    crossfade_config: Arc<CrossfadeConfig>,
     norm_config: Arc<NormalizationConfigHandle>,
     volume: RwLock<u8>,
     #[cfg(target_os = "android")]
@@ -61,16 +54,8 @@ impl RodioPlayerContext {
         Self {
             sink: Mutex::new(None),
             primary: Mutex::new(None),
-            position: Arc::new(PlaybackPosition::new(48000, 2)),
-            prefetch: Arc::new(PrefetchSlot::default()),
+            prefetch: Arc::new(PrefetchSlot::new(default_cfg)),
             crossfade_control: Mutex::new(None),
-            on_transition: SubscriberList::new(),
-            config: RwLock::new(default_cfg),
-            gapless_config: Arc::new(GaplessConfig::new(
-                default_cfg.gapless_enabled,
-                !default_cfg.crossfade_duration.is_zero(),
-            )),
-            crossfade_config: Arc::new(CrossfadeConfig::new(default_cfg.crossfade_duration)),
             norm_config: Arc::new(NormalizationConfigHandle::new(
                 default_cfg.volume_normalization,
                 default_cfg.target_lufs,
@@ -226,16 +211,15 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_config(&self, config: PlaybackAudioConfig) {
-        *self.config.write().unwrap() = config;
-        self.gapless_config
-            .update(config.gapless_enabled, !config.crossfade_duration.is_zero());
-        self.crossfade_config.update(config.crossfade_duration);
+        self.prefetch.config.update(config);
         self.norm_config
             .update(config.volume_normalization, config.target_lufs);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_transition_subscriber(&self) -> Option<&SubscriberList<()>> { Some(&self.on_transition) }
+    fn on_transition_subscriber(&self) -> Option<&SubscriberList<()>> {
+        Some(&self.prefetch.on_transition)
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn play(&self) -> Result<(), PlayerError> {
@@ -260,7 +244,7 @@ impl AudioPlayerContext for RodioPlayerContext {
         if let Some(player) = self.primary.lock().unwrap().take() {
             player.stop();
         }
-        self.position.reset(48000, 2);
+        self.prefetch.position.reset(48000, 2);
         Ok(())
     }
 
@@ -295,7 +279,9 @@ impl AudioPlayerContext for RodioPlayerContext {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(self.position.current()) }
+    fn get_current_pos(&self) -> Result<Duration, PlayerError> {
+        Ok(self.prefetch.position.current())
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
@@ -332,28 +318,19 @@ impl AudioPlayerContext for RodioPlayerContext {
         let decoder = self.open_decoder(src, output_sample_rate).await?;
 
         self.prefetch.clear();
-        let sample_rate = decoder.sample_rate().get();
-        let channels = decoder.channels().get();
-        self.position.reset(sample_rate, channels);
+        self.prefetch
+            .position
+            .reset(decoder.sample_rate().get(), decoder.channels().get());
 
         let replay_gain = decoder.replay_gain();
         let normalized = NormalizedSource::new(decoder, replay_gain, Arc::clone(&self.norm_config));
-        let gapless = GaplessSource::new(
-            Box::new(normalized),
-            events_tx,
-            Arc::clone(&self.prefetch),
-            Arc::clone(&self.position),
-            Arc::clone(&self.gapless_config),
-            self.on_transition.clone(),
-        );
+        let gapless =
+            GaplessSource::new(Box::new(normalized), events_tx, Arc::clone(&self.prefetch));
         let control = Arc::new(CrossfadeControl::default());
         let crossfade = CrossfadeSource::new(
             Box::new(gapless),
             Arc::clone(&self.prefetch),
-            Arc::clone(&self.position),
-            Arc::clone(&self.crossfade_config),
             Arc::clone(&control),
-            self.on_transition.clone(),
         );
 
         let player = self.create_deck_player()?;
@@ -374,11 +351,6 @@ impl AudioPlayerContext for RodioPlayerContext {
         src: ValidSrc<'a>,
         events_tx: UnboundedSender<PlayerEvent>,
     ) -> Result<bool, PlayerError> {
-        let cfg = *self.config.read().unwrap();
-        if !cfg.gapless_enabled && cfg.crossfade_duration.is_zero() {
-            return Ok(false);
-        }
-
         let expected_gen = self.prefetch.generation();
         let src_key = src.inner().into_owned();
         let output_sample_rate = self.ensure_sink()?;

@@ -10,9 +10,8 @@ use std::{
 use extensions_proto::moosync::types::player_event::Event as PlayerEvent;
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use tokio::sync::mpsc::UnboundedSender;
-use types::subscription::SubscriberList;
 
-use crate::rodio::prefetch::{PlaybackPosition, PrefetchSlot, PrefetchedTrack};
+use crate::rodio::prefetch::{PrefetchSlot, PrefetchedTrack};
 
 pub struct FadeInSource<S> {
     source: S,
@@ -162,35 +161,6 @@ impl<S: Source<Item = f32>> Source for FadeOutSource<S> {
     }
 }
 
-/// Atomic crossfade duration handle updated live from `set_config`.
-pub(crate) struct CrossfadeConfig {
-    duration_ms: AtomicU64,
-}
-
-impl CrossfadeConfig {
-    /// Creates a crossfade config handle initialized to `duration`.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn new(duration: Duration) -> Self {
-        Self {
-            duration_ms: AtomicU64::new(duration.as_millis() as u64),
-        }
-    }
-
-    /// Updates the crossfade duration live from `set_config`.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn update(&self, duration: Duration) {
-        self.duration_ms
-            .store(duration.as_millis() as u64, Ordering::Relaxed);
-    }
-
-    /// Returns the configured crossfade duration on the audio thread.
-    #[inline]
-    // moosync::no_instrument(reason = "hot loop: read on audio thread")
-    pub(crate) fn duration(&self) -> Duration {
-        Duration::from_millis(self.duration_ms.load(Ordering::Relaxed))
-    }
-}
-
 struct CrossfadeRequest {
     track: PrefetchedTrack,
     duration: Duration,
@@ -216,72 +186,72 @@ impl CrossfadeControl {
     fn take(&self) -> Option<CrossfadeRequest> { self.pending.try_lock().ok()?.take() }
 }
 
-/// Mixes equal-power crossfades for both automatic end-of-track transitions and
-/// manual skips.
-pub(crate) struct CrossfadeSource {
-    active: Box<dyn Source<Item = f32> + Send>,
-    active_total_samples: Option<u64>,
-    active_played_samples: u64,
-    active_events_tx: Option<UnboundedSender<PlayerEvent>>,
-    fading_out: Option<FadeOutSource<Box<dyn Source<Item = f32> + Send>>>,
-    prefetch: Arc<PrefetchSlot>,
-    position: Arc<PlaybackPosition>,
-    config: Arc<CrossfadeConfig>,
-    control: Arc<CrossfadeControl>,
-    on_transition: SubscriberList<()>,
-    channels: ChannelCount,
-    sample_rate: SampleRate,
+struct ActiveTrackProgress {
+    total_samples: Option<u64>,
+    played_samples: u64,
 }
 
-impl CrossfadeSource {
-    /// Wraps `active` with shared `prefetch`, `position`, `config`, and
-    /// `control` handles.
+impl ActiveTrackProgress {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn new(
-        active: Box<dyn Source<Item = f32> + Send>,
-        prefetch: Arc<PrefetchSlot>,
-        position: Arc<PlaybackPosition>,
-        config: Arc<CrossfadeConfig>,
-        control: Arc<CrossfadeControl>,
-        on_transition: SubscriberList<()>,
-    ) -> Self {
-        let channels = active.channels();
-        let sample_rate = active.sample_rate();
-        let active_total_samples = active.total_duration().map(|d| {
-            FadeOutSource::<Box<dyn Source<Item = f32> + Send>>::duration_to_samples(
-                d,
-                sample_rate.get(),
-                channels.get(),
-            )
-        });
+    fn for_source(source: &dyn Source<Item = f32>, override_duration: Option<Duration>) -> Self {
+        let total_samples = override_duration
+            .or_else(|| source.total_duration())
+            .map(|d| {
+                FadeOutSource::<Box<dyn Source<Item = f32> + Send>>::duration_to_samples(
+                    d,
+                    source.sample_rate().get(),
+                    source.channels().get(),
+                )
+            });
         Self {
-            active,
-            active_total_samples,
-            active_played_samples: 0,
-            active_events_tx: None,
-            fading_out: None,
-            prefetch,
-            position,
-            config,
-            control,
-            on_transition,
-            channels,
-            sample_rate,
+            total_samples,
+            played_samples: 0,
         }
     }
 
     #[inline]
     // moosync::no_instrument(reason = "hot loop: checked on audio thread")
-    fn is_in_crossfade_window(&self, duration: Duration) -> bool {
-        let Some(total) = self.active_total_samples else {
+    fn is_in_window(&self, duration: Duration, sample_rate: u32, channels: u16) -> bool {
+        let Some(total) = self.total_samples else {
             return false;
         };
         let fade_samples = FadeOutSource::<Box<dyn Source<Item = f32> + Send>>::duration_to_samples(
             duration,
-            self.sample_rate.get(),
-            self.channels.get(),
+            sample_rate,
+            channels,
         );
-        fade_samples > 0 && total.saturating_sub(self.active_played_samples) <= fade_samples
+        fade_samples > 0 && total.saturating_sub(self.played_samples) <= fade_samples
+    }
+}
+
+/// Mixes equal-power crossfades for both automatic end-of-track transitions and
+/// manual skips.
+pub(crate) struct CrossfadeSource {
+    active: Box<dyn Source<Item = f32> + Send>,
+    progress: ActiveTrackProgress,
+    active_events_tx: Option<UnboundedSender<PlayerEvent>>,
+    fading_out: Option<FadeOutSource<Box<dyn Source<Item = f32> + Send>>>,
+    prefetch: Arc<PrefetchSlot>,
+    control: Arc<CrossfadeControl>,
+}
+
+impl CrossfadeSource {
+    /// Wraps `active` with shared `prefetch` and `control` handles.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn new(
+        active: Box<dyn Source<Item = f32> + Send>,
+        prefetch: Arc<PrefetchSlot>,
+        control: Arc<CrossfadeControl>,
+    ) -> Self {
+        let progress = ActiveTrackProgress::for_source(active.as_ref(), None);
+        Self {
+            active,
+            progress,
+            active_events_tx: None,
+            fading_out: None,
+            prefetch,
+            control,
+        }
     }
 
     #[inline]
@@ -290,42 +260,29 @@ impl CrossfadeSource {
     fn start_crossfade(&mut self, next: PrefetchedTrack, duration: Duration) {
         let out_samples = FadeOutSource::<Box<dyn Source<Item = f32> + Send>>::duration_to_samples(
             duration,
-            self.sample_rate.get(),
-            self.channels.get(),
+            self.active.sample_rate().get(),
+            self.active.channels().get(),
         );
-        let incoming_channels = next.source.channels();
-        let incoming_rate = next.source.sample_rate();
-        let incoming_duration = next.total_duration.or_else(|| next.source.total_duration());
         let incoming: Box<dyn Source<Item = f32> + Send> = if duration.is_zero() {
             next.source
         } else {
             Box::new(FadeInSource::new(next.source, duration))
         };
-
+        let progress = ActiveTrackProgress::for_source(incoming.as_ref(), next.total_duration);
         let outgoing = std::mem::replace(&mut self.active, incoming);
-        if out_samples > 0 {
-            self.fading_out = Some(FadeOutSource::new(
+        self.fading_out = (out_samples > 0).then(|| {
+            FadeOutSource::new(
                 outgoing,
                 Arc::new(AtomicBool::new(true)),
                 Arc::new(AtomicU64::new(out_samples)),
-            ));
-        } else {
-            self.fading_out = None;
-        }
-
-        self.channels = incoming_channels;
-        self.sample_rate = incoming_rate;
-        self.active_total_samples = incoming_duration.map(|d| {
-            FadeOutSource::<Box<dyn Source<Item = f32> + Send>>::duration_to_samples(
-                d,
-                incoming_rate.get(),
-                incoming_channels.get(),
             )
         });
-        self.active_played_samples = 0;
+        self.progress = progress;
         self.active_events_tx = Some(next.events_tx);
-        self.position
-            .reset(incoming_rate.get(), incoming_channels.get());
+        self.prefetch.position.reset(
+            self.active.sample_rate().get(),
+            self.active.channels().get(),
+        );
     }
 }
 
@@ -338,13 +295,17 @@ impl Iterator for CrossfadeSource {
         if let Some(req) = self.control.take() {
             self.start_crossfade(req.track, req.duration);
         } else if self.fading_out.is_none() {
-            let duration = self.config.duration();
+            let duration = self.prefetch.config.crossfade_duration();
             if !duration.is_zero()
-                && self.is_in_crossfade_window(duration)
+                && self.progress.is_in_window(
+                    duration,
+                    self.active.sample_rate().get(),
+                    self.active.channels().get(),
+                )
                 && let Some(next) = self.prefetch.take()
             {
                 self.start_crossfade(next, duration);
-                self.on_transition.emit(());
+                self.prefetch.on_transition.emit(());
             }
         }
 
@@ -356,13 +317,13 @@ impl Iterator for CrossfadeSource {
 
         match (active_sample, fade_sample) {
             (Some(a), Some(b)) => {
-                self.active_played_samples += 1;
-                self.position.advance(1);
+                self.progress.played_samples += 1;
+                self.prefetch.position.advance(1);
                 Some((a + b).clamp(-1.0, 1.0))
             }
             (Some(a), None) => {
-                self.active_played_samples += 1;
-                self.position.advance(1);
+                self.progress.played_samples += 1;
+                self.prefetch.position.advance(1);
                 Some(a)
             }
             (None, Some(b)) => Some(b),
@@ -389,12 +350,12 @@ impl Source for CrossfadeSource {
     #[inline]
     // moosync::no_instrument(reason = "trivial getter called frequently on
     // audio thread")
-    fn channels(&self) -> ChannelCount { self.channels }
+    fn channels(&self) -> ChannelCount { self.active.channels() }
 
     #[inline]
     // moosync::no_instrument(reason = "trivial getter called frequently on
     // audio thread")
-    fn sample_rate(&self) -> SampleRate { self.sample_rate }
+    fn sample_rate(&self) -> SampleRate { self.active.sample_rate() }
 
     #[inline]
     #[tracing::instrument(level = "debug", skip_all)]
@@ -405,13 +366,13 @@ impl Source for CrossfadeSource {
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         self.fading_out = None;
         self.active.try_seek(pos)?;
-        self.active_played_samples =
+        self.progress.played_samples =
             FadeOutSource::<Box<dyn Source<Item = f32> + Send>>::duration_to_samples(
                 pos,
-                self.sample_rate.get(),
-                self.channels.get(),
+                self.active.sample_rate().get(),
+                self.active.channels().get(),
             );
-        self.position.set_duration(pos);
+        self.prefetch.position.set_duration(pos);
         Ok(())
     }
 }

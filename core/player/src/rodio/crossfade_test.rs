@@ -10,11 +10,11 @@ use std::{
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use tokio::sync::mpsc::unbounded_channel;
 use tracing_test::traced_test;
-use types::subscription::SubscriberList;
+use types::player::PlaybackAudioConfig;
 
 use crate::rodio::{
-    crossfade::{CrossfadeConfig, CrossfadeControl, CrossfadeSource, FadeInSource, FadeOutSource},
-    prefetch::{PlaybackPosition, PrefetchSlot, PrefetchedTrack},
+    crossfade::{CrossfadeControl, CrossfadeSource, FadeInSource, FadeOutSource},
+    prefetch::{PrefetchSlot, PrefetchedTrack},
 };
 
 struct ConstantSource {
@@ -145,14 +145,15 @@ impl Source for TimedSource {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_crossfade_source_auto_transitions_from_prefetch_slot() {
-    let prefetch = Arc::new(PrefetchSlot::default());
-    let position = Arc::new(PlaybackPosition::new(1000, 1));
-    let config = Arc::new(CrossfadeConfig::new(Duration::from_millis(20)));
+    let prefetch = Arc::new(PrefetchSlot::new(PlaybackAudioConfig {
+        crossfade_duration: Duration::from_millis(20),
+        ..Default::default()
+    }));
+    prefetch.position.reset(1000, 1);
     let control = Arc::new(CrossfadeControl::default());
-    let on_transition = SubscriberList::new();
     let transitions = Arc::new(AtomicUsize::new(0));
     let transitions_clone = Arc::clone(&transitions);
-    on_transition.listen(move |()| {
+    prefetch.on_transition.listen(move |()| {
         transitions_clone.fetch_add(1, Ordering::SeqCst);
     });
     let (tx, _rx) = unbounded_channel();
@@ -168,36 +169,31 @@ fn test_crossfade_source_auto_transitions_from_prefetch_slot() {
     );
     let source = CrossfadeSource::new(
         Box::new(TimedSource::new(1000, 60)),
-        prefetch,
-        Arc::clone(&position),
-        config,
+        Arc::clone(&prefetch),
         control,
-        on_transition,
     );
 
     let samples: Vec<f32> = source.collect();
 
     assert_eq!(transitions.load(Ordering::SeqCst), 1);
     assert_eq!(samples.len(), 90);
-    assert_eq!(position.current(), Duration::from_millis(50));
+    assert_eq!(prefetch.position.current(), Duration::from_millis(50));
 }
 
 #[test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_crossfade_source_manual_trigger_and_seek_clears_fade_out() {
-    let prefetch = Arc::new(PrefetchSlot::default());
-    let position = Arc::new(PlaybackPosition::new(1000, 1));
-    let config = Arc::new(CrossfadeConfig::new(Duration::ZERO));
-    config.update(Duration::from_millis(20));
+    let prefetch = Arc::new(PrefetchSlot::new(PlaybackAudioConfig {
+        crossfade_duration: Duration::from_millis(20),
+        ..Default::default()
+    }));
+    prefetch.position.reset(1000, 1);
     let control = Arc::new(CrossfadeControl::default());
     let mut source = CrossfadeSource::new(
         Box::new(TimedSource::new(1000, 100)),
-        prefetch,
-        Arc::clone(&position),
-        config,
+        Arc::clone(&prefetch),
         Arc::clone(&control),
-        SubscriberList::new(),
     );
     let _ = (&mut source).take(10).collect::<Vec<_>>();
     let (tx, _rx) = unbounded_channel();
@@ -213,7 +209,7 @@ fn test_crossfade_source_manual_trigger_and_seek_clears_fade_out() {
 
     let overlap: Vec<f32> = (&mut source).take(5).collect();
     assert!(source.try_seek(Duration::from_millis(15)).is_ok());
-    let after_seek = position.current();
+    let after_seek = prefetch.position.current();
 
     assert_eq!(overlap.len(), 5);
     assert!(overlap[2] > 0.5);

@@ -65,6 +65,38 @@ struct TransitionState {
     cross_fade: Option<CrossPlayerFade>,
 }
 
+/// Spawns an abortable volume ramp on `player` from `from_vol` to `to_vol`,
+/// optionally stopping after.
+#[tracing::instrument(level = "debug", skip_all)]
+fn spawn_volume_ramp(
+    player: Arc<dyn AudioPlayerContext>,
+    from_vol: u8,
+    to_vol: u8,
+    duration: Duration,
+    stop_and_restore: Option<u8>,
+) -> AbortHandle {
+    tokio::spawn(
+        async move {
+            let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
+            let step_dur = duration / steps;
+            for step in 1..=steps {
+                let frac = step as f32 / steps as f32;
+                let vol = (from_vol as f32 + (to_vol as f32 - from_vol as f32) * frac)
+                    .round()
+                    .clamp(0.0, 100.0) as u8;
+                let _ = player.set_volume(vol).await;
+                tokio::time::sleep(step_dur).await;
+            }
+            if let Some(restore_vol) = stop_and_restore {
+                let _ = player.stop().await;
+                let _ = player.set_volume(restore_vol).await;
+            }
+        }
+        .in_current_span(),
+    )
+    .abort_handle()
+}
+
 #[derive(Default)]
 pub struct ResolvedSongDetails {
     pub duration: Option<Duration>,
@@ -793,67 +825,41 @@ impl MuxPlayer {
         Ok(())
     }
 
-    /// Spawns an abortable volume ramp on `player` from `from_vol` to `to_vol`,
-    /// optionally stopping after.
+    /// Crossfades within the same player via
+    /// `AudioPlayerContext::crossfade_to`.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn spawn_volume_ramp(
-        player: Arc<dyn AudioPlayerContext>,
-        from_vol: u8,
-        to_vol: u8,
-        duration: Duration,
-        stop_and_restore: Option<u8>,
-    ) -> AbortHandle {
-        tokio::spawn(
-            async move {
-                let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
-                let step_dur = duration / steps;
-                for step in 1..=steps {
-                    let frac = step as f32 / steps as f32;
-                    let vol = (from_vol as f32 + (to_vol as f32 - from_vol as f32) * frac)
-                        .round()
-                        .clamp(0.0, 100.0) as u8;
-                    let _ = player.set_volume(vol).await;
-                    tokio::time::sleep(step_dur).await;
-                }
-                if let Some(restore_vol) = stop_and_restore {
-                    let _ = player.stop().await;
-                    let _ = player.set_volume(restore_vol).await;
-                }
-            }
-            .in_current_span(),
-        )
-        .abort_handle()
-    }
-
-    /// Crossfades to `song` over `duration`: delegates same-player crossfade to
-    /// `crossfade_to` and uses abortable volume ramps for cross-player
-    /// transitions.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn crossfade_to_song(
+    async fn crossfade_same_player<'a>(
         &self,
-        song: &Song,
+        transition: &mut TransitionState,
+        player: &Arc<dyn AudioPlayerContext>,
+        src: ValidSrc<'a>,
         duration: Duration,
     ) -> Result<bool, PlayerError> {
-        let mut transition = self.transition.lock().await;
-        let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
-        let current_idx = transition.active.idx;
-        let current_player = self.get_active_player();
-
-        if target_idx == current_idx {
-            let (new_events_tx, new_events_rx) = unbounded_channel();
-            if !target_player
-                .crossfade_to(src, duration, new_events_tx.clone())
-                .await?
-            {
-                return Ok(false);
-            }
-            self.replace_events_listener(&mut transition, new_events_tx, new_events_rx);
-            return Ok(true);
+        let (new_events_tx, new_events_rx) = unbounded_channel();
+        if !player
+            .crossfade_to(src, duration, new_events_tx.clone())
+            .await?
+        {
+            return Ok(false);
         }
+        self.replace_events_listener(transition, new_events_tx, new_events_rx);
+        Ok(true)
+    }
 
+    /// Crossfades across two different players using abortable volume ramps.
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn crossfade_across_players<'a>(
+        &self,
+        transition: &mut TransitionState,
+        target_idx: usize,
+        target_player: &Arc<dyn AudioPlayerContext>,
+        src: ValidSrc<'a>,
+        duration: Duration,
+    ) -> Result<bool, PlayerError> {
         if let Some(prev) = transition.cross_fade.take() {
             prev.stop().await;
         }
+        let current_player = self.get_active_player();
         let target_vol = target_player.get_volume().unwrap_or(100);
         let (new_events_tx, new_events_rx) = unbounded_channel();
         if !duration.is_zero() && target_vol > 0 {
@@ -862,24 +868,15 @@ impl MuxPlayer {
         target_player.set_src(src, new_events_tx.clone()).await?;
         target_player.play().await?;
 
-        let fade_in_task = if !duration.is_zero() && target_vol > 0 {
-            Some(Self::spawn_volume_ramp(
-                Arc::clone(&target_player),
-                0,
-                target_vol,
-                duration,
-                None,
-            ))
-        } else {
-            None
-        };
+        let fade_in_task = (!duration.is_zero() && target_vol > 0)
+            .then(|| spawn_volume_ramp(Arc::clone(target_player), 0, target_vol, duration, None));
 
         if let Some(current) = current_player {
             let current_vol = current.get_volume().unwrap_or(100);
             if duration.is_zero() || current_vol == 0 {
                 let _ = current.stop().await;
             } else {
-                let fade_out_task = Some(Self::spawn_volume_ramp(
+                let fade_out_task = Some(spawn_volume_ramp(
                     Arc::clone(&current),
                     current_vol,
                     0,
@@ -895,10 +892,30 @@ impl MuxPlayer {
             }
         }
 
-        self.replace_events_listener(&mut transition, new_events_tx, new_events_rx);
+        self.replace_events_listener(transition, new_events_tx, new_events_rx);
         transition.active.idx = target_idx;
         self.active_idx.store(target_idx, Ordering::Release);
         Ok(true)
+    }
+
+    /// Crossfades to `song` over `duration`: delegates same-player crossfade to
+    /// `crossfade_to` and uses abortable volume ramps for cross-player
+    /// transitions.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn crossfade_to_song(
+        &self,
+        song: &Song,
+        duration: Duration,
+    ) -> Result<bool, PlayerError> {
+        let mut transition = self.transition.lock().await;
+        let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
+        if target_idx == transition.active.idx {
+            return self
+                .crossfade_same_player(&mut transition, &target_player, src, duration)
+                .await;
+        }
+        self.crossfade_across_players(&mut transition, target_idx, &target_player, src, duration)
+            .await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

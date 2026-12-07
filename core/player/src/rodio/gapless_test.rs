@@ -11,11 +11,11 @@ use extensions_proto::moosync::types::player_event::Event as PlayerEvent;
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use tokio::sync::mpsc::unbounded_channel;
 use tracing_test::traced_test;
-use types::subscription::SubscriberList;
+use types::player::PlaybackAudioConfig;
 
 use crate::rodio::{
-    gapless::{GaplessConfig, GaplessSource},
-    prefetch::{PlaybackPosition, PrefetchSlot, PrefetchedTrack},
+    gapless::GaplessSource,
+    prefetch::{PrefetchSlot, PrefetchedTrack},
 };
 
 struct ToneSource {
@@ -54,13 +54,14 @@ impl Source for ToneSource {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_gapless_source_transitions_seamlessly_from_prefetch_slot() {
-    let prefetch = Arc::new(PrefetchSlot::default());
-    let position = Arc::new(PlaybackPosition::new(1000, 1));
-    let config = Arc::new(GaplessConfig::new(true, false));
-    let on_transition = SubscriberList::new();
+    let prefetch = Arc::new(PrefetchSlot::new(PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::ZERO,
+        ..Default::default()
+    }));
     let transitions = Arc::new(AtomicUsize::new(0));
     let transitions_clone = Arc::clone(&transitions);
-    on_transition.listen(move |()| {
+    prefetch.on_transition.listen(move |()| {
         transitions_clone.fetch_add(1, Ordering::SeqCst);
     });
     let (tx1, mut rx1) = unbounded_channel();
@@ -75,14 +76,7 @@ fn test_gapless_source_transitions_seamlessly_from_prefetch_slot() {
             events_tx: tx2,
         },
     );
-    let source = GaplessSource::new(
-        Box::new(ToneSource::new(1.0, 2)),
-        tx1,
-        prefetch,
-        Arc::clone(&position),
-        config,
-        on_transition,
-    );
+    let source = GaplessSource::new(Box::new(ToneSource::new(1.0, 2)), tx1, prefetch);
 
     let samples: Vec<f32> = source.collect();
 
@@ -96,9 +90,11 @@ fn test_gapless_source_transitions_seamlessly_from_prefetch_slot() {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_gapless_source_emits_ended_when_prefetch_cleared_or_disabled() {
-    let prefetch = Arc::new(PrefetchSlot::default());
-    let position = Arc::new(PlaybackPosition::new(1000, 1));
-    let config = Arc::new(GaplessConfig::new(true, false));
+    let prefetch = Arc::new(PrefetchSlot::new(PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::ZERO,
+        ..Default::default()
+    }));
     let (tx1, mut rx1) = unbounded_channel();
     let (tx2, _rx2) = unbounded_channel();
     let generation = prefetch.generation();
@@ -112,34 +108,10 @@ fn test_gapless_source_emits_ended_when_prefetch_cleared_or_disabled() {
         },
     );
     prefetch.clear();
-    let source = GaplessSource::new(
-        Box::new(ToneSource::new(1.0, 2)),
-        tx1,
-        prefetch,
-        position,
-        config,
-        SubscriberList::new(),
-    );
+    let source = GaplessSource::new(Box::new(ToneSource::new(1.0, 2)), tx1, prefetch);
 
     let samples: Vec<f32> = source.collect();
 
     assert_eq!(samples, vec![1.0, 1.0]);
     assert!(matches!(rx1.try_recv(), Ok(PlayerEvent::Ended(_))));
-}
-
-#[test]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_gapless_config_suppressed_when_crossfade_active() {
-    let config = GaplessConfig::new(true, false);
-
-    let initially_active = config.is_active();
-    config.update(true, true);
-    let active_with_crossfade = config.is_active();
-    config.update(false, false);
-    let active_when_disabled = config.is_active();
-
-    assert!(initially_active);
-    assert!(!active_with_crossfade);
-    assert!(!active_when_disabled);
 }

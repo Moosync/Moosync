@@ -3,8 +3,9 @@ use std::{num::NonZero, time::Duration};
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use tokio::sync::mpsc::unbounded_channel;
 use tracing_test::traced_test;
+use types::player::PlaybackAudioConfig;
 
-use crate::rodio::prefetch::{PlaybackPosition, PrefetchSlot, PrefetchedTrack};
+use crate::rodio::prefetch::{PlaybackPosition, PrefetchSlot, PrefetchedTrack, TransitionConfig};
 
 struct DummySource;
 
@@ -82,4 +83,24 @@ fn test_playback_position_advance_seek_and_reset() {
     assert_eq!(after_advance, Duration::from_secs(1));
     assert_eq!(after_seek, Duration::from_secs(5));
     assert_eq!(after_reset, Duration::ZERO);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_transition_config_tracks_gapless_and_crossfade() {
+    let config = TransitionConfig::new(PlaybackAudioConfig::default());
+
+    let initially_gapless = config.is_gapless_active();
+    config.update(PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::from_secs(3),
+        ..Default::default()
+    });
+    let gapless_with_crossfade = config.is_gapless_active();
+    let duration = config.crossfade_duration();
+
+    assert!(initially_gapless);
+    assert!(!gapless_with_crossfade);
+    assert_eq!(duration, Duration::from_secs(3));
 }

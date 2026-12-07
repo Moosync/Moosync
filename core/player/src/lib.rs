@@ -626,32 +626,41 @@ impl PlayerHandler {
         }
     }
 
+    /// Consumes a valid non-repeat prequeued track so manual `next` can
+    /// crossfade into it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn try_advance_prequeued_for_crossfade(&self) -> bool {
+        let Some(target) = self.prequeue.get() else {
+            return false;
+        };
+        if target.origin == PrequeueOrigin::Repeat || !self.is_prequeued_track_valid(&target) {
+            return false;
+        }
+        self.prequeue.take();
+        match target.origin {
+            PrequeueOrigin::Autoplay => {
+                if let Some(id) = target.song.get_id() {
+                    let _ = self
+                        .autoplay
+                        .take_by_id(id.as_ref(), self.player_data.queue_song_ids());
+                }
+                self.player_data.promote_next_song(target.song);
+            }
+            PrequeueOrigin::QueueNext => self.player_data.advance_index(),
+            PrequeueOrigin::Repeat => {}
+        }
+        true
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
         let should_crossfade = self.should_crossfade_on_skip();
-        if should_crossfade
-            && let Some(target) = self.prequeue.get()
-            && target.origin != PrequeueOrigin::Repeat
-            && self.is_prequeued_track_valid(&target)
-        {
-            self.prequeue.take();
-            match target.origin {
-                PrequeueOrigin::Autoplay => {
-                    if let Some(id) = target.song.get_id() {
-                        let _ = self
-                            .autoplay
-                            .take_by_id(id.as_ref(), self.player_data.queue_song_ids());
-                    }
-                    self.player_data.promote_next_song(target.song);
-                }
-                PrequeueOrigin::QueueNext => self.player_data.advance_index(),
-                PrequeueOrigin::Repeat => {}
-            }
+        if should_crossfade && self.try_advance_prequeued_for_crossfade() {
             self.transition_to_current_song(true).await;
             return;
         }
 
-        self.cancel_prequeued_next().await;
+        self.prequeue.invalidate();
         let at_queue_end = self.player_data.is_queue_empty()
             || self.player_data.get_current_idx() + 1 >= self.player_data.queue_len();
         if let Some(song) = self
@@ -1154,15 +1163,9 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn resolve_and_prequeue_next(&self) {
-        let cfg = self.player.get_config();
-        if !cfg.gapless_enabled && cfg.crossfade_duration.is_zero() {
-            self.cancel_prequeued_next().await;
-            return;
-        }
         if self.player.is_transitioning() {
             return;
         }
-        let epoch = self.prequeue.epoch();
         let Some(mut target) = self.select_next_to_prequeue() else {
             self.cancel_prequeued_next().await;
             return;
@@ -1175,6 +1178,11 @@ impl PlayerHandler {
         {
             return;
         }
+
+        if self.prequeue.get().is_some() {
+            self.cancel_prequeued_next().await;
+        }
+        let epoch = self.prequeue.epoch();
 
         if let Some(new_pb) = self.prefetch_song(&target.song).await
             && let Some(inner) = target.song.song.as_mut()

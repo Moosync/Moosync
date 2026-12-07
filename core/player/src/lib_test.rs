@@ -1571,10 +1571,7 @@ async fn test_next_triggers_prequeued_crossfade() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn supports_crossfade(&self) -> bool { true }
-
-        #[tracing::instrument(level = "debug", skip_all)]
-        async fn queue_next_src<'a>(
+        async fn prefetch_next<'a>(
             &self,
             _src: crate::source::ValidSrc<'a>,
             _events_tx: tokio::sync::mpsc::UnboundedSender<
@@ -1585,9 +1582,13 @@ async fn test_next_triggers_prequeued_crossfade() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        async fn trigger_queued_crossfade(
+        async fn crossfade_to<'a>(
             &self,
+            _src: crate::source::ValidSrc<'a>,
             _duration: Duration,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
         ) -> Result<bool, crate::PlayerError> {
             self.triggered
                 .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1595,7 +1596,7 @@ async fn test_next_triggers_prequeued_crossfade() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        async fn cancel_queued_next(&self) -> Result<(), crate::PlayerError> {
+        async fn cancel_prefetch(&self) -> Result<(), crate::PlayerError> {
             self.cancelled
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
@@ -2230,9 +2231,6 @@ async fn test_check_prequeue_and_crossfade_skips_while_transitioning() {
         async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn supports_crossfade(&self) -> bool { true }
-
-        #[tracing::instrument(level = "debug", skip_all)]
         async fn set_src<'a>(
             &self,
             _src: crate::source::ValidSrc<'a>,
@@ -2252,22 +2250,21 @@ async fn test_check_prequeue_and_crossfade_skips_while_transitioning() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        async fn fade_in_src<'a>(
+        async fn crossfade_to<'a>(
             &self,
             src: crate::source::ValidSrc<'a>,
             _duration: Duration,
             events_tx: tokio::sync::mpsc::UnboundedSender<
                 extensions_proto::moosync::types::player_event::Event,
             >,
-        ) -> Result<(), crate::PlayerError> {
-            self.set_src(src, events_tx).await
-        }
-
-        #[tracing::instrument(level = "debug", skip_all)]
-        async fn trigger_queued_crossfade(
-            &self,
-            _duration: Duration,
         ) -> Result<bool, crate::PlayerError> {
+            if self
+                .block_next_set_src
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                self.set_src(src, events_tx).await?;
+                return Ok(true);
+            }
             self.crossfade_triggered
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(true)
@@ -2398,9 +2395,6 @@ impl AudioPlayerContext for RecordingPrequeuePlayer {
     async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn supports_crossfade(&self) -> bool { true }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     async fn set_src<'a>(
         &self,
         _src: crate::source::ValidSrc<'a>,
@@ -2412,7 +2406,7 @@ impl AudioPlayerContext for RecordingPrequeuePlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn queue_next_src<'a>(
+    async fn prefetch_next<'a>(
         &self,
         src: crate::source::ValidSrc<'a>,
         _events_tx: tokio::sync::mpsc::UnboundedSender<
@@ -2427,17 +2421,26 @@ impl AudioPlayerContext for RecordingPrequeuePlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn trigger_queued_crossfade(
+    async fn crossfade_to<'a>(
         &self,
+        src: crate::source::ValidSrc<'a>,
         _duration: Duration,
+        _events_tx: tokio::sync::mpsc::UnboundedSender<
+            extensions_proto::moosync::types::player_event::Event,
+        >,
     ) -> Result<bool, crate::PlayerError> {
-        self.triggered_count
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut queued = self.queued_srcs.lock().unwrap();
+        if queued.last().map(String::as_str) == Some(src.inner().as_ref()) {
+            queued.clear();
+            self.triggered_count
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(true)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn cancel_queued_next(&self) -> Result<(), crate::PlayerError> {
+    async fn cancel_prefetch(&self) -> Result<(), crate::PlayerError> {
+        self.queued_srcs.lock().unwrap().clear();
         self.cancelled_count
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
@@ -2680,9 +2683,6 @@ async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
         async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn supports_crossfade(&self) -> bool { true }
-
-        #[tracing::instrument(level = "debug", skip_all)]
         async fn set_src<'a>(
             &self,
             _src: crate::source::ValidSrc<'a>,
@@ -2695,14 +2695,14 @@ async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        async fn fade_in_src<'a>(
+        async fn crossfade_to<'a>(
             &self,
             _src: crate::source::ValidSrc<'a>,
             _duration: Duration,
             _events_tx: tokio::sync::mpsc::UnboundedSender<
                 extensions_proto::moosync::types::player_event::Event,
             >,
-        ) -> Result<(), crate::PlayerError> {
+        ) -> Result<bool, crate::PlayerError> {
             if self
                 .block_next_fade_in
                 .swap(false, std::sync::atomic::Ordering::SeqCst)
@@ -2711,7 +2711,7 @@ async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
                 self.release.notified().await;
             }
             *self.pos.write().unwrap() = Duration::ZERO;
-            Ok(())
+            Ok(true)
         }
     }
 

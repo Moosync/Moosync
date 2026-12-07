@@ -242,38 +242,33 @@ pub trait AudioPlayerContext: Send + Sync {
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_audio_cache_context(&self, _context: Arc<dyn AudioCacheContext>) {}
     #[tracing::instrument(level = "debug", skip_all)]
-    fn supports_gapless(&self) -> bool { false }
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn supports_crossfade(&self) -> bool { false }
-    #[tracing::instrument(level = "debug", skip_all)]
     fn supports_normalization(&self) -> bool { false }
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_config(&self, _config: PlaybackAudioConfig) {}
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_transition_subscriber(&self) -> Option<&SubscriberList<()>> { None }
+    /// Prefetches `src` so transition sources can consume it without blocking
+    /// the audio thread.
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn queue_next_src<'a>(
+    async fn prefetch_next<'a>(
         &self,
         _src: ValidSrc<'a>,
         _events_tx: UnboundedSender<PlayerEvent>,
     ) -> Result<bool, PlayerError> {
         Ok(false)
     }
+    /// Clears any previously prefetched next track.
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn trigger_queued_crossfade(&self, _duration: Duration) -> Result<bool, PlayerError> {
-        Ok(false)
-    }
+    async fn cancel_prefetch(&self) -> Result<(), PlayerError> { Ok(()) }
+    /// Crossfades from the active track to `src` over `duration`; returns
+    /// `Ok(false)` if unsupported.
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn cancel_queued_next(&self) -> Result<(), PlayerError> { Ok(()) }
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn fade_out(&self, _duration: Duration) -> Result<(), PlayerError> { Ok(()) }
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn fade_in_src<'a>(
+    async fn crossfade_to<'a>(
         &self,
-        src: ValidSrc<'a>,
+        _src: ValidSrc<'a>,
         _duration: Duration,
-        events_tx: UnboundedSender<PlayerEvent>,
-    ) -> Result<(), PlayerError> {
-        self.set_src(src, events_tx).await
+        _events_tx: UnboundedSender<PlayerEvent>,
+    ) -> Result<bool, PlayerError> {
+        Ok(false)
     }
 }

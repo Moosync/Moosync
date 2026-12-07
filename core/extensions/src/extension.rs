@@ -1035,12 +1035,6 @@ impl AudioPlayerContext for Extension {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn supports_gapless(&self) -> bool {
-        self.manifest
-            .contains_scope(ExtensionProviderScope::PlayerProvider)
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     fn supports_normalization(&self) -> bool {
         self.manifest
             .contains_scope(ExtensionProviderScope::PlayerProvider)
@@ -1088,7 +1082,7 @@ impl AudioPlayerContext for Extension {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn queue_next_src<'a>(
+    async fn prefetch_next<'a>(
         &self,
         src: ValidSrc<'a>,
         _events_tx: UnboundedSender<PlayerEvent>,
@@ -1116,101 +1110,5 @@ impl AudioPlayerContext for Extension {
                 Ok(false)
             }
         }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn fade_out(&self, duration: Duration) -> Result<(), PlayerError> {
-        let start_volume = self.player_data.volume.load(Ordering::SeqCst);
-        if duration.is_zero() || start_volume == 0 {
-            return self.stop().await;
-        }
-        let context = Arc::clone(&self.context);
-        let package_name = self.manifest.package_name.clone();
-        tokio::spawn(
-            async move {
-                let Ok(ctx) = context.wait().await else {
-                    return;
-                };
-                let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
-                let step_dur = duration / steps;
-                for step in 1..=steps {
-                    let frac = 1.0 - (step as f32 / steps as f32);
-                    let vol = ((start_volume as f32) * frac).round() as u8;
-                    let _ = ctx
-                        .execute_command(ExtensionCommand {
-                            package_name: package_name.clone(),
-                            event: Some(extension_command::Event::PlayerSetVolume(
-                                PlayerSetVolumeRequest { volume: vol as u32 },
-                            )),
-                        })
-                        .await;
-                    tokio::time::sleep(step_dur).await;
-                }
-                let _ = ctx
-                    .execute_command(ExtensionCommand {
-                        package_name: package_name.clone(),
-                        event: Some(extension_command::Event::PlayerStop(PlayerStopRequest {})),
-                    })
-                    .await;
-                let _ = ctx
-                    .execute_command(ExtensionCommand {
-                        package_name,
-                        event: Some(extension_command::Event::PlayerSetVolume(
-                            PlayerSetVolumeRequest {
-                                volume: start_volume as u32,
-                            },
-                        )),
-                    })
-                    .await;
-            }
-            .in_current_span(),
-        );
-        Ok(())
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn fade_in_src<'a>(
-        &self,
-        src: ValidSrc<'a>,
-        duration: Duration,
-        events_tx: UnboundedSender<PlayerEvent>,
-    ) -> Result<(), PlayerError> {
-        let target_volume = self.player_data.volume.load(Ordering::SeqCst);
-        if duration.is_zero() || target_volume == 0 {
-            self.set_src(src, events_tx).await?;
-            return self.play().await;
-        }
-        let _ = self
-            .player_set_volume(PlayerSetVolumeRequest { volume: 0 })
-            .await;
-        self.set_src(src, events_tx).await?;
-        self.play().await?;
-
-        let context = Arc::clone(&self.context);
-        let package_name = self.manifest.package_name.clone();
-        tokio::spawn(
-            async move {
-                let Ok(ctx) = context.wait().await else {
-                    return;
-                };
-                let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
-                let step_dur = duration / steps;
-                for step in 1..=steps {
-                    let frac = step as f32 / steps as f32;
-                    let vol = ((target_volume as f32) * frac).round() as u8;
-                    let _ = ctx
-                        .execute_command(ExtensionCommand {
-                            package_name: package_name.clone(),
-                            event: Some(extension_command::Event::PlayerSetVolume(
-                                PlayerSetVolumeRequest { volume: vol as u32 },
-                            )),
-                        })
-                        .await;
-                    tokio::time::sleep(step_dur).await;
-                }
-            }
-            .in_current_span(),
-        );
-        Ok(())
     }
 }

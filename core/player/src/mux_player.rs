@@ -33,11 +33,36 @@ struct ActivePlayer {
     listener_handle: AbortHandle,
 }
 
+/// Active cross-player volume ramp tasks (e.g. Rodio <-> Spotify) aborted on
+/// stop/seek/skip.
+struct CrossPlayerFade {
+    outgoing: Arc<dyn AudioPlayerContext>,
+    outgoing_volume: u8,
+    fade_out_task: Option<AbortHandle>,
+    fade_in_task: Option<AbortHandle>,
+}
+
+impl CrossPlayerFade {
+    /// Aborts any active cross-player volume ramps, stops the outgoing player,
+    /// and restores its volume.
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn stop(mut self) {
+        if let Some(handle) = self.fade_out_task.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.fade_in_task.take() {
+            handle.abort();
+        }
+        if let Err(err) = self.outgoing.stop().await {
+            tracing::error!("Failed to stop fading-out player: {:?}", err);
+        }
+        let _ = self.outgoing.set_volume(self.outgoing_volume).await;
+    }
+}
+
 struct TransitionState {
     active: ActivePlayer,
-    /// Outgoing player during a cross-player crossfade (e.g. Rodio -> Spotify)
-    /// that is currently fading out while the new active player fades in.
-    fading_out_player: Option<Arc<dyn AudioPlayerContext>>,
+    cross_fade: Option<CrossPlayerFade>,
 }
 
 #[derive(Default)]
@@ -182,7 +207,7 @@ impl MuxPlayer {
                     idx: 0,
                     listener_handle,
                 },
-                fading_out_player: None,
+                cross_fade: None,
             }),
             audio_config: RwLock::new(PlaybackAudioConfig::default()),
             events_tx: RwLock::new(events_tx),
@@ -333,10 +358,8 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn stop_other_players(&self, transition: &mut TransitionState, keep_idx: Option<usize>) {
-        if let Some(fading_out) = transition.fading_out_player.take()
-            && let Err(err) = fading_out.stop().await
-        {
-            tracing::error!("Failed to stop fading-out player: {:?}", err);
+        if let Some(fade) = transition.cross_fade.take() {
+            fade.stop().await;
         }
 
         let players = self.players.read().unwrap().clone();
@@ -658,20 +681,6 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn supports_gapless(&self) -> bool {
-        self.get_active_player()
-            .map(|p| p.supports_gapless())
-            .unwrap_or(false)
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn supports_crossfade(&self) -> bool {
-        self.get_active_player()
-            .map(|p| p.supports_crossfade())
-            .unwrap_or(false)
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     async fn find_player_for_src(
         &self,
         src: &ValidSrc<'_>,
@@ -762,36 +771,63 @@ impl MuxPlayer {
         Err(PlayerError::NoPlayerFound(Box::new(song.clone())))
     }
 
+    /// Prefetches `song` on the active player so its transition sources can
+    /// consume it.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn queue_next_song(&self, song: &Song) -> Result<bool, PlayerError> {
+    pub async fn prefetch_next_song(&self, song: &Song) -> Result<bool, PlayerError> {
         let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
         let current_idx = self.active_idx.load(Ordering::Acquire);
         if target_idx != current_idx {
             return Ok(false);
         }
-        if !target_player.supports_gapless() && !target_player.supports_crossfade() {
-            return Ok(false);
-        }
         let events_tx = self.events_tx.read().unwrap().clone();
-        target_player.queue_next_src(src, events_tx).await
+        target_player.prefetch_next(src, events_tx).await
     }
 
+    /// Clears any prefetched track on the active player.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn trigger_queued_crossfade(&self, duration: Duration) -> Result<bool, PlayerError> {
-        let Some(player) = self.get_active_player() else {
-            return Ok(false);
-        };
-        player.trigger_queued_crossfade(duration).await
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn cancel_queued_next(&self) -> Result<(), PlayerError> {
+    pub async fn cancel_prefetch(&self) -> Result<(), PlayerError> {
         if let Some(player) = self.get_active_player() {
-            player.cancel_queued_next().await?;
+            player.cancel_prefetch().await?;
         }
         Ok(())
     }
 
+    /// Spawns an abortable volume ramp on `player` from `from_vol` to `to_vol`,
+    /// optionally stopping after.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn spawn_volume_ramp(
+        player: Arc<dyn AudioPlayerContext>,
+        from_vol: u8,
+        to_vol: u8,
+        duration: Duration,
+        stop_and_restore: Option<u8>,
+    ) -> AbortHandle {
+        tokio::spawn(
+            async move {
+                let steps = (duration.as_millis() / 50).clamp(4, 60) as u32;
+                let step_dur = duration / steps;
+                for step in 1..=steps {
+                    let frac = step as f32 / steps as f32;
+                    let vol = (from_vol as f32 + (to_vol as f32 - from_vol as f32) * frac)
+                        .round()
+                        .clamp(0.0, 100.0) as u8;
+                    let _ = player.set_volume(vol).await;
+                    tokio::time::sleep(step_dur).await;
+                }
+                if let Some(restore_vol) = stop_and_restore {
+                    let _ = player.stop().await;
+                    let _ = player.set_volume(restore_vol).await;
+                }
+            }
+            .in_current_span(),
+        )
+        .abort_handle()
+    }
+
+    /// Crossfades to `song` over `duration`: delegates same-player crossfade to
+    /// `crossfade_to` and uses abortable volume ramps for cross-player
+    /// transitions.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn crossfade_to_song(
         &self,
@@ -803,45 +839,60 @@ impl MuxPlayer {
         let current_idx = transition.active.idx;
         let current_player = self.get_active_player();
 
-        // Scenario 1: Same player (e.g. Rodio -> Rodio, or Spotify -> Spotify).
-        // If the player supports internal crossfading (Rodio), fade out the
-        // outgoing deck and fade in the incoming deck in parallel. If not
-        // (e.g. Spotify Soloist), return false so normal loading is used.
         if target_idx == current_idx {
-            if !target_player.supports_crossfade() {
+            let (new_events_tx, new_events_rx) = unbounded_channel();
+            if !target_player
+                .crossfade_to(src, duration, new_events_tx.clone())
+                .await?
+            {
                 return Ok(false);
             }
-            let (new_events_tx, new_events_rx) = unbounded_channel();
-            let (out_res, in_res) = tokio::join!(
-                target_player.fade_out(duration),
-                target_player.fade_in_src(src, duration, new_events_tx.clone()),
-            );
-            out_res?;
-            in_res?;
             self.replace_events_listener(&mut transition, new_events_tx, new_events_rx);
             return Ok(true);
         }
 
-        // Scenario 2: Cross-player transition (e.g. Rodio -> Spotify Soloist or
-        // Spotify Soloist -> Rodio). Stop any previous fading-out player, then
-        // fade out the outgoing player in parallel with fading in the incoming
-        // player.
-        if let Some(prev) = transition.fading_out_player.take() {
-            let _ = prev.stop().await;
+        if let Some(prev) = transition.cross_fade.take() {
+            prev.stop().await;
         }
+        let target_vol = target_player.get_volume().unwrap_or(100);
         let (new_events_tx, new_events_rx) = unbounded_channel();
-        if let Some(current) = current_player {
-            let (out_res, in_res) = tokio::join!(
-                current.fade_out(duration),
-                target_player.fade_in_src(src, duration, new_events_tx.clone()),
-            );
-            out_res?;
-            in_res?;
-            transition.fading_out_player = Some(current);
+        if !duration.is_zero() && target_vol > 0 {
+            let _ = target_player.set_volume(0).await;
+        }
+        target_player.set_src(src, new_events_tx.clone()).await?;
+        target_player.play().await?;
+
+        let fade_in_task = if !duration.is_zero() && target_vol > 0 {
+            Some(Self::spawn_volume_ramp(
+                Arc::clone(&target_player),
+                0,
+                target_vol,
+                duration,
+                None,
+            ))
         } else {
-            target_player
-                .fade_in_src(src, duration, new_events_tx.clone())
-                .await?;
+            None
+        };
+
+        if let Some(current) = current_player {
+            let current_vol = current.get_volume().unwrap_or(100);
+            if duration.is_zero() || current_vol == 0 {
+                let _ = current.stop().await;
+            } else {
+                let fade_out_task = Some(Self::spawn_volume_ramp(
+                    Arc::clone(&current),
+                    current_vol,
+                    0,
+                    duration,
+                    Some(current_vol),
+                ));
+                transition.cross_fade = Some(CrossPlayerFade {
+                    outgoing: current,
+                    outgoing_volume: current_vol,
+                    fade_out_task,
+                    fade_in_task,
+                });
+            }
         }
 
         self.replace_events_listener(&mut transition, new_events_tx, new_events_rx);
@@ -855,9 +906,15 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
-        let fading_out = self.transition.lock().await.fading_out_player.clone();
-        if let Some(fading_out) = fading_out {
-            let _ = fading_out.play().await;
+        let outgoing = self
+            .transition
+            .lock()
+            .await
+            .cross_fade
+            .as_ref()
+            .map(|f| Arc::clone(&f.outgoing));
+        if let Some(outgoing) = outgoing {
+            let _ = outgoing.play().await;
         }
         player.play().await
     }
@@ -867,9 +924,15 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
-        let fading_out = self.transition.lock().await.fading_out_player.clone();
-        if let Some(fading_out) = fading_out {
-            let _ = fading_out.pause().await;
+        let outgoing = self
+            .transition
+            .lock()
+            .await
+            .cross_fade
+            .as_ref()
+            .map(|f| Arc::clone(&f.outgoing));
+        if let Some(outgoing) = outgoing {
+            let _ = outgoing.pause().await;
         }
         player.pause().await
     }
@@ -891,18 +954,23 @@ impl MuxPlayer {
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);
         };
-        let fading_out = self.transition.lock().await.fading_out_player.clone();
-        if let Some(fading_out) = fading_out {
-            let _ = fading_out.set_volume(volume).await;
+        let outgoing = self
+            .transition
+            .lock()
+            .await
+            .cross_fade
+            .as_ref()
+            .map(|f| Arc::clone(&f.outgoing));
+        if let Some(outgoing) = outgoing {
+            let _ = outgoing.set_volume(volume).await;
         }
         player.set_volume(volume).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn seek(&self, position: Duration) -> Result<(), PlayerError> {
-        let fading_out = self.transition.lock().await.fading_out_player.take();
-        if let Some(fading_out) = fading_out {
-            let _ = fading_out.stop().await;
+        if let Some(fade) = self.transition.lock().await.cross_fade.take() {
+            fade.stop().await;
         }
         let Some(player) = self.get_active_player() else {
             return Err(PlayerError::NoActivePlayer);

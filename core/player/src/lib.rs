@@ -355,8 +355,8 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn cancel_prequeued_next(&self) {
         self.prequeue.invalidate();
-        if let Err(e) = self.player.cancel_queued_next().await {
-            tracing::error!("Failed to cancel queued next song: {:?}", e);
+        if let Err(e) = self.player.cancel_prefetch().await {
+            tracing::error!("Failed to cancel prefetched next song: {:?}", e);
         }
     }
 
@@ -377,8 +377,8 @@ impl PlayerHandler {
                     if player_handler.prequeue.epoch() != epoch {
                         return;
                     }
-                    if let Err(e) = player_handler.player.cancel_queued_next().await {
-                        tracing::error!("Failed to cancel stale prequeued song: {:?}", e);
+                    if let Err(e) = player_handler.player.cancel_prefetch().await {
+                        tracing::error!("Failed to cancel stale prefetched song: {:?}", e);
                     }
                     if player_handler.player.get_player_state() == PlayerState::Playing
                         && !player_handler.player.is_transitioning()
@@ -554,31 +554,6 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn try_prequeued_crossfade_on_skip(&self) -> bool {
-        if !self.should_crossfade_on_skip() || self.player.is_transitioning() {
-            return false;
-        }
-        let Some(target) = self.prequeue.get() else {
-            return false;
-        };
-        if target.origin == PrequeueOrigin::Repeat || !self.is_prequeued_track_valid(&target) {
-            return false;
-        }
-        let duration = self.player.get_config().crossfade_duration;
-        match self.player.trigger_queued_crossfade(duration).await {
-            Ok(true) => {
-                self.on_prequeued_transition().await;
-                true
-            }
-            Ok(false) => false,
-            Err(err) => {
-                tracing::error!("Failed to trigger prequeued crossfade on skip: {:?}", err);
-                false
-            }
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
     async fn transition_to_current_song(&self, try_crossfade: bool) {
         let seq = self.next_transition_seq();
         self.prequeue.invalidate();
@@ -653,11 +628,30 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
-        if self.try_prequeued_crossfade_on_skip().await {
+        let should_crossfade = self.should_crossfade_on_skip();
+        if should_crossfade
+            && let Some(target) = self.prequeue.get()
+            && target.origin != PrequeueOrigin::Repeat
+            && self.is_prequeued_track_valid(&target)
+        {
+            self.prequeue.take();
+            match target.origin {
+                PrequeueOrigin::Autoplay => {
+                    if let Some(id) = target.song.get_id() {
+                        let _ = self
+                            .autoplay
+                            .take_by_id(id.as_ref(), self.player_data.queue_song_ids());
+                    }
+                    self.player_data.promote_next_song(target.song);
+                }
+                PrequeueOrigin::QueueNext => self.player_data.advance_index(),
+                PrequeueOrigin::Repeat => {}
+            }
+            self.transition_to_current_song(true).await;
             return;
         }
+
         self.cancel_prequeued_next().await;
-        let should_crossfade = self.should_crossfade_on_skip();
         let at_queue_end = self.player_data.is_queue_empty()
             || self.player_data.get_current_idx() + 1 >= self.player_data.queue_len();
         if let Some(song) = self
@@ -1191,17 +1185,17 @@ impl PlayerHandler {
             return;
         }
 
-        match self.player.queue_next_song(&target.song).await {
+        match self.player.prefetch_next_song(&target.song).await {
             Ok(true) => {
                 if !self.prequeue.store_if_current(epoch, target)
-                    && let Err(e) = self.player.cancel_queued_next().await
+                    && let Err(e) = self.player.cancel_prefetch().await
                 {
-                    tracing::error!("Failed to cancel stale prequeued song: {:?}", e);
+                    tracing::error!("Failed to cancel stale prefetched song: {:?}", e);
                 }
             }
             Ok(false) => {}
             Err(e) => {
-                tracing::debug!("Could not pre-queue next song: {:?}", e);
+                tracing::debug!("Could not prefetch next song: {:?}", e);
             }
         }
     }
@@ -1246,39 +1240,20 @@ impl PlayerHandler {
             self.resolve_and_prequeue_next().await;
         }
 
-        if !cfg.crossfade_duration.is_zero() && remaining <= cfg.crossfade_duration {
-            if let Some(target) = self.prequeue.get()
-                && self.is_prequeued_track_valid(&target)
-                && let Ok(true) = self
-                    .player
-                    .trigger_queued_crossfade(cfg.crossfade_duration)
-                    .await
-            {
-                self.on_prequeued_transition().await;
-                return;
-            }
-            if let Some(target) = self.select_next_to_prequeue() {
-                let seq = self.next_transition_seq();
-                if let Ok(true) = self
-                    .player
-                    .crossfade_to_song(&target.song, cfg.crossfade_duration)
-                    .await
-                    && self.is_transition_current(seq)
-                {
-                    self.prequeue.invalidate();
-                    self.apply_prequeued_transition(Some(target));
-                }
-            }
-        } else if cfg.crossfade_duration.is_zero()
-            && cfg.gapless_enabled
-            && remaining <= Duration::from_secs(2)
+        if !cfg.crossfade_duration.is_zero()
+            && remaining <= cfg.crossfade_duration
+            && self.prequeue.get().is_none()
+            && let Some(target) = self.select_next_to_prequeue()
         {
-            if let Some(target) = self.prequeue.get()
-                && self.is_prequeued_track_valid(&target)
+            let seq = self.next_transition_seq();
+            if let Ok(true) = self
+                .player
+                .crossfade_to_song(&target.song, cfg.crossfade_duration)
+                .await
+                && self.is_transition_current(seq)
             {
-                let _ = self.player.trigger_queued_crossfade(Duration::ZERO).await;
-            } else {
-                self.cancel_prequeued_next().await;
+                self.prequeue.invalidate();
+                self.apply_prequeued_transition(Some(target));
             }
         }
     }

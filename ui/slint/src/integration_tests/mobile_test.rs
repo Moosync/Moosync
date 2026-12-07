@@ -2269,6 +2269,488 @@ async fn do_mobile_extension_details_modal_floating_and_pill_buttons(
     assert!(approve_pos.x + approve_size.width < win_logical_w);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_fast_swipe_right_removes_without_scroll(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..20)
+        .map(|i| {
+            create_test_song(
+                &format!("sr_{i}"),
+                &format!("Swipe Right {i}"),
+                "Alb",
+                "Art",
+            )
+        })
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 0").count() == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 2").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row0 = ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 0")
+        .next()
+        .unwrap();
+    let row2 = ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 2")
+        .next()
+        .unwrap();
+    let pos = row0.absolute_position();
+    let size = row0.size();
+    let init_row2_y = row2.absolute_position().y;
+    let start_x = pos.x + 80.0;
+    let start_y = pos.y + size.height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=6 {
+        let t = step as f32 / 6.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x + 180.0 * t, start_y + 16.0 * t),
+        });
+    }
+    let mid_drag_x: f32 = ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 0")
+        .next()
+        .and_then(|h| h.accessible_value())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x + 180.0, start_y + 16.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let removed = wait_until_timeout(Duration::from_secs(3), || {
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_count()
+            == 19
+            && ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 0").count() == 0
+    })
+    .await;
+
+    assert!(
+        mid_drag_x > 100.0,
+        "expected mid_drag_x > 100.0, got {mid_drag_x}"
+    );
+    assert!(removed);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 0").count(),
+        0
+    );
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_data(0)
+            .map(|s| s.title.to_string()),
+        Some("Swipe Right 1".to_string())
+    );
+    assert_eq!(ph.player_data.get_queue().len(), 19);
+    let after_row2_y = ElementHandle::find_by_accessible_label(&main_window, "Swipe Right 2")
+        .next()
+        .map(|h| h.absolute_position().y)
+        .expect("Swipe Right 2 must stay visible without vertical scroll");
+    assert!(
+        (after_row2_y - init_row2_y).abs() < 80.0,
+        "queue list unexpectedly scrolled (init_row2_y={init_row2_y}, after_row2_y={after_row2_y})"
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_fast_swipe_left_removes_across_children(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..20)
+        .map(|i| create_test_song(&format!("sl_{i}"), &format!("Swipe Left {i}"), "Alb", "Art"))
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Swipe Left 0").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row0 = ElementHandle::find_by_accessible_label(&main_window, "Swipe Left 0")
+        .next()
+        .unwrap();
+    let pos = row0.absolute_position();
+    let size = row0.size();
+    let start_x = pos.x + size.width - 24.0;
+    let start_y = pos.y + size.height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=6 {
+        let t = step as f32 / 6.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x - 200.0 * t, start_y + 16.0 * t),
+        });
+    }
+    let mid_drag_x: f32 = ElementHandle::find_by_accessible_label(&main_window, "Swipe Left 0")
+        .next()
+        .and_then(|h| h.accessible_value())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x - 200.0, start_y + 16.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let removed = wait_until_timeout(Duration::from_secs(3), || {
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_count()
+            == 19
+            && ElementHandle::find_by_accessible_label(&main_window, "Swipe Left 0").count() == 0
+    })
+    .await;
+
+    assert!(
+        mid_drag_x < -100.0,
+        "expected mid_drag_x < -100.0, got {mid_drag_x}"
+    );
+    assert!(removed);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Swipe Left 0").count(),
+        0
+    );
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_count(),
+        19
+    );
+    assert_eq!(ph.player_data.get_queue().len(), 19);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_swipe_below_threshold_snaps_back(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..20)
+        .map(|i| create_test_song(&format!("sb_{i}"), &format!("Snap Song {i}"), "Alb", "Art"))
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Snap Song 0").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row0 = ElementHandle::find_by_accessible_label(&main_window, "Snap Song 0")
+        .next()
+        .unwrap();
+    let pos = row0.absolute_position();
+    let size = row0.size();
+    let center_x = pos.x + size.width / 2.0;
+    let center_y = pos.y + size.height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(center_x, center_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(center_x + 48.0 * t, center_y),
+        });
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(center_x + 48.0, center_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(center_x, center_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(center_x - 48.0 * t, center_y),
+        });
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(center_x - 48.0, center_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let snapped_back = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Snap Song 0")
+            .next()
+            .and_then(|h| h.accessible_value())
+            .and_then(|v| v.parse::<f32>().ok())
+            .is_some_and(|x| x.abs() < 1.0)
+    })
+    .await;
+
+    assert!(snapped_back);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Snap Song 0").count(),
+        1
+    );
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_count(),
+        20
+    );
+    assert_eq!(ph.player_data.get_queue().len(), 20);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_slanted_vertical_drag_does_not_swipe(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..20)
+        .map(|i| create_test_song(&format!("sv_{i}"), &format!("Slant Song {i}"), "Alb", "Art"))
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Slant Song 1").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row1 = ElementHandle::find_by_accessible_label(&main_window, "Slant Song 1")
+        .next()
+        .unwrap();
+    let pos = row1.absolute_position();
+    let size = row1.size();
+    let start_x = pos.x + size.width / 2.0;
+    let start_y = pos.y + size.height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x + 14.0 * t, start_y - 36.0 * t),
+        });
+    }
+    let mid_drag_x: f32 = ElementHandle::find_by_accessible_label(&main_window, "Slant Song 1")
+        .next()
+        .and_then(|h| h.accessible_value())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(999.0);
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x + 14.0, start_y - 36.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    assert!(
+        mid_drag_x.abs() < 1.0,
+        "expected mid_drag_x ~ 0.0, got {mid_drag_x}"
+    );
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Slant Song 1").count(),
+        1
+    );
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_count(),
+        20
+    );
+    assert_eq!(ph.player_data.get_queue().len(), 20);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_vertical_drag_scrolls_without_swipe(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..20)
+        .map(|i| {
+            create_test_song(
+                &format!("vd_{i}"),
+                &format!("Scroll Song {i}"),
+                "Alb",
+                "Art",
+            )
+        })
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Scroll Song 3").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row3 = ElementHandle::find_by_accessible_label(&main_window, "Scroll Song 3")
+        .next()
+        .unwrap();
+    let pos = row3.absolute_position();
+    let size = row3.size();
+    let initial_y = pos.y;
+    let start_x = pos.x + 200.0;
+    let start_y = pos.y + size.height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    tokio::time::sleep(Duration::from_millis(130)).await;
+    for step in 1..=6 {
+        let t = step as f32 / 6.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x + 12.0 * t, start_y - 160.0 * t),
+        });
+    }
+    let mid_drag_x: f32 = ElementHandle::find_by_accessible_label(&main_window, "Scroll Song 3")
+        .next()
+        .and_then(|h| h.accessible_value())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x + 12.0, start_y - 160.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let scrolled = wait_until_timeout(Duration::from_secs(2), || {
+        let row3_moved = ElementHandle::find_by_accessible_label(&main_window, "Scroll Song 3")
+            .next()
+            .is_none_or(|h| h.absolute_position().y < initial_y - 40.0);
+        let row14_visible =
+            ElementHandle::find_by_accessible_label(&main_window, "Scroll Song 14").count() > 0;
+        row3_moved || row14_visible
+    })
+    .await;
+
+    assert!(
+        mid_drag_x.abs() < 1.0,
+        "expected mid_drag_x ~ 0.0, got {mid_drag_x}"
+    );
+    assert!(scrolled, "expected list to scroll vertically upward");
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_count(),
+        20
+    );
+    assert_eq!(ph.player_data.get_queue().len(), 20);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_tap_plays_and_more_options_opens_menu(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..3)
+        .map(|i| create_test_song(&format!("tap_{i}"), &format!("Tap Song {i}"), "Alb", "Art"))
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Tap Song 1").count() == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "More options").count() >= 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+
+    let tap_row = ElementHandle::find_by_accessible_label(&main_window, "Tap Song 1")
+        .next()
+        .unwrap();
+    let tap_row_pos = tap_row.absolute_position();
+    let tap_row_size = tap_row.size();
+    click_element(&tap_row).await;
+    let played = wait_until(|| main_window.global::<QueuePageProps>().get_active_idx() == 1).await;
+    assert!(played);
+    let more_btn = ElementHandle::find_by_accessible_label(&main_window, "More options")
+        .find(|h| {
+            let p = h.absolute_position();
+            p.y >= tap_row_pos.y && p.y <= tap_row_pos.y + tap_row_size.height
+        })
+        .unwrap();
+    click_element(&more_btn).await;
+    let menu_opened = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Context Menu Drag Handle").count()
+            == 1
+    })
+    .await;
+    let window = main_window.window();
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(10.0, 10.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(10.0, 10.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let menu_closed = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Context Menu Drag Handle").count()
+            == 0
+    })
+    .await;
+
+    assert!(menu_opened);
+    assert!(menu_closed);
+    assert_eq!(main_window.global::<QueuePageProps>().get_active_idx(), 1);
+    assert_eq!(ph.player_data.get_queue().len(), 3);
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -2307,4 +2789,10 @@ integration_test!(
     test_mobile_oauth_modal_submitting_shows_spinner => do_mobile_oauth_modal_submitting_shows_spinner,
     test_mobile_playlist_long_press_context_menu => do_mobile_playlist_long_press_context_menu,
     test_mobile_extension_details_modal_floating_and_pill_buttons => do_mobile_extension_details_modal_floating_and_pill_buttons,
+    test_mobile_queue_fast_swipe_right_removes_without_scroll => do_mobile_queue_fast_swipe_right_removes_without_scroll,
+    test_mobile_queue_fast_swipe_left_removes_across_children => do_mobile_queue_fast_swipe_left_removes_across_children,
+    test_mobile_queue_swipe_below_threshold_snaps_back => do_mobile_queue_swipe_below_threshold_snaps_back,
+    test_mobile_queue_slanted_vertical_drag_does_not_swipe => do_mobile_queue_slanted_vertical_drag_does_not_swipe,
+    test_mobile_queue_vertical_drag_scrolls_without_swipe => do_mobile_queue_vertical_drag_scrolls_without_swipe,
+    test_mobile_queue_tap_plays_and_more_options_opens_menu => do_mobile_queue_tap_plays_and_more_options_opens_menu,
 );

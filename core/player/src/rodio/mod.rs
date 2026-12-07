@@ -12,6 +12,9 @@ mod decoder_test;
 pub(crate) mod normalization;
 #[cfg(test)]
 mod normalization_test;
+pub(crate) mod prefetch;
+#[cfg(test)]
+mod prefetch_test;
 
 #[cfg(target_os = "linux")]
 mod pulse_monitor;

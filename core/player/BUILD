@@ -46,6 +46,8 @@ rust_library(
         "src/rodio/mod.rs",
         "src/rodio/normalization.rs",
         "src/rodio/normalization_test.rs",
+        "src/rodio/prefetch.rs",
+        "src/rodio/prefetch_test.rs",
         "src/rodio/pulse_monitor.rs",
         "src/rodio/pulse_monitor_test.rs",
         "src/source.rs",

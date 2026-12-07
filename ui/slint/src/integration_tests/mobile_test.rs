@@ -2950,6 +2950,37 @@ async fn do_mobile_extension_details_modal_scrolls_long_permissions(
     );
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_now_playing_playback_source_subtitle(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let mut song = create_test_song("ps_mobile_1", "Mobile Source Track", "Album", "Artist");
+    song.song.as_mut().unwrap().extension = Some("app.moosync.test.mobile".to_string());
+    let player_handler = state_manager.get_player_handler();
+    player_handler.play_now(vec![song]).await;
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    main_window.global::<QueuePageProps>().set_active_tab(0);
+
+    let expected_text = player_handler.get_playback_source();
+    let prop_updated = wait_until(|| {
+        main_window.global::<QueuePageProps>().get_playback_source() == expected_text
+    })
+    .await;
+    let element_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, &expected_text).count() == 1
+    })
+    .await;
+
+    assert!(expected_text.starts_with("Resolved by: app.moosync.test.mobile • Player: "));
+    assert!(prop_updated);
+    assert!(element_visible);
+    let handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &expected_text).collect();
+    assert_eq!(handles.len(), 1);
+    assert!(handles[0].is_valid());
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -2995,4 +3026,5 @@ integration_test!(
     test_mobile_queue_vertical_drag_scrolls_without_swipe => do_mobile_queue_vertical_drag_scrolls_without_swipe,
     test_mobile_queue_tap_plays_and_more_options_opens_menu => do_mobile_queue_tap_plays_and_more_options_opens_menu,
     test_mobile_extension_details_modal_scrolls_long_permissions => do_mobile_extension_details_modal_scrolls_long_permissions,
+    test_mobile_now_playing_playback_source_subtitle => do_mobile_now_playing_playback_source_subtitle,
 );

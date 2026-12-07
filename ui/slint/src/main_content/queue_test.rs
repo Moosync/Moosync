@@ -785,3 +785,42 @@ fn test_lyrics_consistent_line_margin_across_multiline_text(main_window: MainWin
     assert!((gaps[1] - gaps[2]).abs() <= 1.0);
     assert!((gaps[2] - gaps[3]).abs() <= 1.0);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_page_handler_initializes_playback_source(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("ps_init_1".into()),
+            title: Some("Source Song".into()),
+            playback_url: Some(songs_proto::moosync::types::PlaybackUrl {
+                url: "https://example.com/ps_init_1.mp3".into(),
+                ..Default::default()
+            }),
+            extension: Some("ext.test".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let player_handler = sm.get_player_handler();
+    player_handler.play_now(vec![song]).await;
+    let expected = player_handler.get_playback_source();
+
+    let handler = QueuePageHandler::new(&main_window, &sm);
+    handler.initialize();
+
+    assert!(!expected.is_empty());
+    assert_eq!(
+        main_window
+            .global::<QueuePageProps>()
+            .get_playback_source()
+            .as_str(),
+        expected
+    );
+}

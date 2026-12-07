@@ -22,7 +22,6 @@ use preferences::keys::{
     NormalizationLevel, PERSIST_PLAYBACK_STATE, PreferenceItemExt, VOLUME_NORMALIZATION,
 };
 use songs_proto::moosync::types::Song;
-use tokio::sync::Notify;
 use tracing::{Instrument, error};
 use types::player::{AudioPlayerContext, PlaybackAudioConfig};
 
@@ -218,33 +217,28 @@ impl PlayerHook {
         player_handler: &Arc<PlayerHandler>,
         persist_playback_state: bool,
     ) {
-        let sync_notify = Arc::new(Notify::new());
-        sync_notify.notify_one();
-
-        let notify_listener = Arc::clone(&sync_notify);
-        let extension_handler = state_manager.get_extension_handler();
-        extension_handler.on_extensions_updated.listen(move |_| {
-            notify_listener.notify_one();
-        });
-
-        let state_manager = state_manager.clone();
-        let player_handler = Arc::clone(player_handler);
-        tokio::spawn(
-            async move {
-                loop {
-                    sync_notify.notified().await;
-                    Self::sync_extension_players_once(&state_manager, &player_handler).await;
-                    if player_handler.get_player_state() == PlayerState::Stopped as i32
-                        && player_handler.player_data.current_song().is_some()
-                    {
-                        player_handler
-                            .load_initial_song(persist_playback_state)
-                            .await;
+        let state_manager_clone = state_manager.clone();
+        let player_handler_clone = Arc::clone(player_handler);
+        state_manager
+            .get_extension_handler()
+            .on_extensions_updated
+            .listen(move |_| {
+                let state_manager = state_manager_clone.clone();
+                let player_handler = Arc::clone(&player_handler_clone);
+                tokio::spawn(
+                    async move {
+                        Self::sync_extension_players_once(&state_manager, &player_handler).await;
+                        if player_handler.get_player_state() == PlayerState::Stopped as i32
+                            && player_handler.player_data.current_song().is_some()
+                        {
+                            player_handler
+                                .load_initial_song(persist_playback_state)
+                                .await;
+                        }
                     }
-                }
-            }
-            .in_current_span(),
-        );
+                    .in_current_span(),
+                );
+            });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

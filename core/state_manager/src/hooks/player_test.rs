@@ -456,6 +456,7 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
 
     let hook = PlayerHook::new();
     assert_ok!(hook.on_startup(&sm).await);
+    sm.get_extension_handler().trigger_extensions_updated();
     tokio::time::timeout(Duration::from_secs(1), async {
         while player_handler.get_player_state() != PlayerState::Paused as i32 {
             tokio::time::sleep(Duration::from_millis(10)).await;

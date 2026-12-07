@@ -220,6 +220,14 @@ impl PlayerHandler {
     pub fn get_active_player_id(&self) -> Option<String> { self.player.get_active_player_id() }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_playback_source(&self) -> String { self.player.get_playback_source() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn on_playback_source_changed(&self) -> &SubscriberList<String> {
+        &self.player.on_playback_source_changed
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_player_state(&self) -> i32 { self.player.get_player_state() as i32 }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -710,6 +718,7 @@ impl PlayerHandler {
         self.player_data.on_song_changed.emit(current.clone());
         self.player_data
             .emit_player_event(Event::TimeUpdate(Default::default()));
+        self.player.set_playback_source(String::new());
 
         if let Some(song) = current.as_ref() {
             self.player_data

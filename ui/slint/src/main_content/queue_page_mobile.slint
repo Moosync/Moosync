@@ -629,6 +629,17 @@ export component QueuePageMobile inherits Rectangle {
 
                     SongDetailsMobile {
                         song: PlayerProps.current_song;
+
+                        if QueuePageProps.playback_source != "": Text {
+                            width: 100%;
+                            min-width: 0px;
+                            accessible-label: QueuePageProps.playback_source;
+                            text: QueuePageProps.playback_source;
+                            font-size: Theme.caption;
+                            color: Theme.textSecondary;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
                     }
 
                     PlaybackProgressBarMobile {

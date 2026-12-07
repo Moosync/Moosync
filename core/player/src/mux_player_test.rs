@@ -914,3 +914,34 @@ async fn test_mux_player_ignores_stale_ended_after_invalidate() {
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(ended_count.load(Ordering::SeqCst), 1);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mux_player_playback_source_string() {
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+    );
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: Some("https://example.com/a.mp3".to_string()),
+        fallback_url: None,
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("src_song".to_string()),
+            extension: Some("ext_a".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    assert_ok!(mux.load_song(&song).await);
+    let resolved = mux.get_playback_source();
+    let _ = mux.stop().await;
+    let cleared = mux.get_playback_source();
+
+    assert_eq!(resolved, "Resolved by: ext_a • Player: dummy");
+    assert_eq!(cleared, "");
+}

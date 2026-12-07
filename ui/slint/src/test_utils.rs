@@ -246,6 +246,9 @@ pub mod integration {
         main_window.global::<QueuePageProps>().set_show_queue(false);
         main_window
             .global::<QueuePageProps>()
+            .set_playback_source("".into());
+        main_window
+            .global::<QueuePageProps>()
             .set_show_lyrics(false);
         main_window.global::<QueuePageProps>().set_active_tab(0);
         main_window

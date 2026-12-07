@@ -249,6 +249,15 @@ export component QueuePage inherits Rectangle {
         if (!QueuePageProps.show_lyrics): SongDetails {
             song: PlayerProps.current_song;
 
+            if QueuePageProps.playback_source != "": Text {
+                accessible-label: QueuePageProps.playback_source;
+                text: QueuePageProps.playback_source;
+                color: Theme.textSecondary;
+                font-size: Theme.caption;
+                overflow: elide;
+                width: 100%;
+            }
+
             HorizontalLayout {
                 alignment: end;
                 padding-top: Theme.spacingSm;

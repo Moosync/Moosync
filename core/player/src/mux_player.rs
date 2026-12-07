@@ -96,6 +96,8 @@ pub struct MuxPlayer {
     /// firing `Ended("track_id")` or `Error(...)`).
     pub on_player_event: SubscriberList<ProtoPlayerEvent>,
     source_resolver: Arc<SourceResolverHolder>,
+    playback_source: RwLock<String>,
+    pub on_playback_source_changed: SubscriberList<String>,
 }
 
 impl MuxPlayer {
@@ -189,7 +191,45 @@ impl MuxPlayer {
             on_transition,
             on_player_event,
             source_resolver: Arc::new(SourceResolverHolder::new()),
+            playback_source: RwLock::new(String::new()),
+            on_playback_source_changed: SubscriberList::new(),
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_playback_source(&self) -> String { self.playback_source.read().unwrap().clone() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn set_playback_source(&self, source: String) {
+        let changed = {
+            let mut guard = self.playback_source.write().unwrap();
+            if *guard == source {
+                false
+            } else {
+                *guard = source.clone();
+                true
+            }
+        };
+        if changed {
+            self.on_playback_source_changed.emit(source);
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn record_playback_source(&self, url_extension: Option<&str>) {
+        let player_id = self.get_active_player_id();
+        let player_label = player_id
+            .as_deref()
+            .map(|id| id.strip_prefix("extension:").unwrap_or(id));
+        let source = match (url_extension, player_label) {
+            (Some(extension), Some(player)) => {
+                format!("Resolved by: {extension} • Player: {player}")
+            }
+            (Some(extension), None) => format!("Resolved by: {extension}"),
+            (None, Some(player)) => format!("Player: {player}"),
+            (None, None) => String::new(),
+        };
+        self.set_playback_source(source);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -465,10 +505,15 @@ impl MuxPlayer {
         let mut transition = self.transition.lock().await;
         // 1. Check if we already have a playback url/valid src, if yes try to
         //    play it
-        if let Ok(src) = get_valid_src(song)
-            && self.load_src_locked(&mut transition, src).await.is_ok()
-        {
-            return Ok(ResolvedSongDetails::default());
+        if let Ok(src) = get_valid_src(song) {
+            let url_extension = match src {
+                ValidSrc::Url { .. } => song.song.as_ref().and_then(|s| s.extension.clone()),
+                ValidSrc::Path(_) => None,
+            };
+            if self.load_src_locked(&mut transition, src).await.is_ok() {
+                self.record_playback_source(url_extension.as_deref());
+                return Ok(ResolvedSongDetails::default());
+            }
         }
 
         // 2. If no, check if the same extension which gave us the song can
@@ -477,6 +522,9 @@ impl MuxPlayer {
         if let Ok(resp) = self.source_resolver.resolve(song, false).await {
             let (details, src) = details_from_response(resp);
             if self.load_src_locked(&mut transition, src).await.is_ok() {
+                self.record_playback_source(
+                    song.song.as_ref().and_then(|s| s.extension.as_deref()),
+                );
                 return Ok(details);
             }
         }
@@ -497,6 +545,7 @@ impl MuxPlayer {
             && let Some(ref src) = candidate_src
             && self.try_player_by_id(&mut transition, target_id, src).await
         {
+            self.record_playback_source(None);
             return Ok(ResolvedSongDetails::default());
         }
 
@@ -529,6 +578,7 @@ impl MuxPlayer {
             };
             let (details, src) = details_from_response(resolved.response);
             if self.load_src_locked(transition, src).await.is_ok() {
+                self.record_playback_source(resolved.extension.as_deref());
                 return Some(FallbackLoadResult {
                     extension: resolved.extension,
                     details,
@@ -551,6 +601,7 @@ impl MuxPlayer {
         let extension = self
             .try_other_extension_players(transition, blacklist, &src)
             .await?;
+        self.record_playback_source(None);
         Some(FallbackLoadResult {
             extension: Some(extension),
             details: ResolvedSongDetails::default(),
@@ -823,6 +874,7 @@ impl MuxPlayer {
         let mut transition = self.transition.lock().await;
         let active_player = self.get_active_player();
         self.stop_other_players(&mut transition, None).await;
+        self.set_playback_source(String::new());
         if active_player.is_none() {
             return Err(PlayerError::NoActivePlayer);
         }

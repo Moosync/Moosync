@@ -441,6 +441,39 @@ async fn do_queue_song_change_fetches_lyrics_when_hidden(
     assert_eq!(props.get_lyrics_lines().row_count(), 2);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_queue_playback_source_subtitle(main_window: MainWindow, state_manager: StateManager) {
+    let mut song = create_test_song("ps_desktop_1", "Source Track", "Album", "Artist");
+    song.song.as_mut().unwrap().extension = Some("app.moosync.test.source".to_string());
+    let player_handler = state_manager.get_player_handler();
+    player_handler.play_now(vec![song]).await;
+
+    let queue_button = ElementHandle::find_by_accessible_label(&main_window, "Queue")
+        .next()
+        .unwrap();
+    click_element(&queue_button).await;
+    let opened = wait_until(|| main_window.global::<QueuePageProps>().get_show_queue()).await;
+    assert!(opened);
+
+    let expected_text = player_handler.get_playback_source();
+    let prop_updated = wait_until(|| {
+        main_window.global::<QueuePageProps>().get_playback_source() == expected_text
+    })
+    .await;
+    let element_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, &expected_text).count() == 1
+    })
+    .await;
+
+    assert!(expected_text.starts_with("Resolved by: app.moosync.test.source • Player: "));
+    assert!(prop_updated);
+    assert!(element_visible);
+    let handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &expected_text).collect();
+    assert_eq!(handles.len(), 1);
+    assert!(handles[0].is_valid());
+}
+
 integration_test!(
     test_queue_toggle_overlay => do_queue_toggle_overlay,
     test_queue_display_items => do_queue_display_items,
@@ -450,4 +483,5 @@ integration_test!(
     test_queue_lyrics_update_while_open => do_queue_lyrics_update_while_open,
     test_queue_on_show_does_not_fetch_lyrics => do_queue_on_show_does_not_fetch_lyrics,
     test_queue_song_change_fetches_lyrics_when_hidden => do_queue_song_change_fetches_lyrics_when_hidden,
+    test_queue_playback_source_subtitle => do_queue_playback_source_subtitle,
 );

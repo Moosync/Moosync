@@ -1,7 +1,10 @@
 use std::{
     error::Error,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use async_trait::async_trait;
@@ -95,8 +98,28 @@ pub trait SourceResolver: Send + Sync {
     }
 }
 
+struct ActiveResolutionGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl ActiveResolutionGuard {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn enter(counter: &Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::AcqRel);
+        Self {
+            counter: Arc::clone(counter),
+        }
+    }
+}
+
+impl Drop for ActiveResolutionGuard {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn drop(&mut self) { self.counter.fetch_sub(1, Ordering::AcqRel); }
+}
+
 pub(crate) struct SourceResolverHolder {
     resolver: Mutex<Option<Arc<dyn SourceResolver>>>,
+    active_resolutions: Arc<AtomicUsize>,
 }
 
 impl SourceResolverHolder {
@@ -104,7 +127,13 @@ impl SourceResolverHolder {
     pub fn new() -> Self {
         Self {
             resolver: Mutex::new(None),
+            active_resolutions: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn is_resolving_active(&self) -> bool {
+        self.active_resolutions.load(Ordering::Acquire) > 0
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -128,6 +157,7 @@ impl SourceResolverHolder {
             };
             resolver.clone()
         };
+        let _guard = (!is_prefetch).then(|| ActiveResolutionGuard::enter(&self.active_resolutions));
         tracing::debug!("Resolving playback details for song: {:?}", song);
         resolver.resolve(song, is_prefetch).await.map_err(|e| {
             PlayerError::PlaybackUrlResolutionFailed(format!("Resolver failed: {}", e))
@@ -149,6 +179,7 @@ impl SourceResolverHolder {
             };
             resolver.clone()
         };
+        let _guard = (!is_prefetch).then(|| ActiveResolutionGuard::enter(&self.active_resolutions));
         tracing::debug!("Resolving fallback playback details for song: {:?}", song);
         resolver
             .resolve_fallback(song, is_prefetch)
@@ -174,6 +205,7 @@ impl SourceResolverHolder {
             };
             resolver.clone()
         };
+        let _guard = (!is_prefetch).then(|| ActiveResolutionGuard::enter(&self.active_resolutions));
         tracing::debug!(
             "Resolving fallback playback details for song (excluding {:?}): {:?}",
             excluded_extensions,

@@ -10,6 +10,7 @@ use std::{
 use async_trait::async_trait;
 use extensions_proto::moosync::types::PlaybackDetailsRequestedResponse;
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
+use tokio::sync::Notify;
 use types::prelude::SongsExt;
 
 use crate::{
@@ -244,4 +245,73 @@ async fn test_prefetch_handler_tracks_active_prefetching_ids() {
     assert_eq!(recorded.len(), 2);
     assert!(recorded[0].contains("yt_active"));
     assert!(recorded[1].is_empty());
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_upcoming_pauses_while_active_resolution_in_progress() {
+    struct BlockingActiveResolver {
+        started: Arc<Notify>,
+        release: Arc<Notify>,
+        prefetch_calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl SourceResolver for BlockingActiveResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+            if is_prefetch {
+                self.prefetch_calls.fetch_add(1, Ordering::SeqCst);
+            } else {
+                self.started.notify_one();
+                self.release.notified().await;
+            }
+            Ok(PlaybackDetailsRequestedResponse {
+                url: Some("https://example.com/audio.mp3".to_string()),
+                ..Default::default()
+            })
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+            Ok(PlaybackDetailsRequestedResponse::default())
+        }
+    }
+
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let current = make_song("curr", "youtube");
+    let next = make_song("next", "youtube");
+    state.clear_and_set(vec![current.clone(), next]);
+    let prefetch = PrefetchHandler::new(state);
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let resolver = Arc::new(BlockingActiveResolver {
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+        prefetch_calls: AtomicUsize::new(0),
+    });
+    let holder = Arc::new(SourceResolverHolder::new());
+    holder.set_resolver(resolver.clone());
+
+    let holder_for_active = Arc::clone(&holder);
+    let active_task = tokio::spawn(async move { holder_for_active.resolve(&current, false).await });
+    started.notified().await;
+
+    assert!(holder.is_resolving_active());
+    prefetch.prefetch_upcoming(&holder).await;
+    assert_eq!(resolver.prefetch_calls.load(Ordering::SeqCst), 0);
+
+    release.notify_one();
+    assert!(active_task.await.unwrap().is_ok());
+    assert!(!holder.is_resolving_active());
+    prefetch.prefetch_upcoming(&holder).await;
+    assert_eq!(resolver.prefetch_calls.load(Ordering::SeqCst), 1);
 }

@@ -120,7 +120,13 @@ impl PrefetchHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn prefetch_upcoming(&self, resolver: &SourceResolverHolder) {
+        if resolver.is_resolving_active() {
+            return;
+        }
         for song in self.player_data.upcoming_songs_to_prefetch() {
+            if resolver.is_resolving_active() {
+                return;
+            }
             self.prefetch_song(resolver, &song).await;
         }
     }

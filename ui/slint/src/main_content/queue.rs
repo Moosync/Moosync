@@ -364,6 +364,29 @@ impl QueuePageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn register_cache_status_listener(&self) {
+        let player_handler = self.state_manager.get_player_handler();
+        let initial_status = player_handler.get_cache_status();
+        self.main_window
+            .global::<QueuePageProps>()
+            .set_cache_status(initial_status.into());
+
+        let main_window_weak = self.main_window.as_weak();
+        player_handler
+            .on_cache_status_changed()
+            .listen(move |status| {
+                let main_window_weak = main_window_weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(main_window) = main_window_weak.upgrade() {
+                        main_window
+                            .global::<QueuePageProps>()
+                            .set_cache_status(status.into());
+                    }
+                });
+            });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn fetch_initial_state(state_manager: StateManager, main_window_weak: slint::Weak<MainWindow>) {
         tokio::spawn(
             async move {
@@ -840,6 +863,7 @@ impl PageHandler for QueuePageHandler {
         self.register_context_menu_callbacks();
         self.register_lyrics_callbacks();
         self.register_playback_source_listener();
+        self.register_cache_status_listener();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

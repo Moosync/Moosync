@@ -189,6 +189,14 @@ impl PlayerEventExt for PlayerEvent {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AudioCacheStatus {
+    #[default]
+    None,
+    Downloading,
+    Cached,
+}
+
 pub trait CachedStream: Read + Seek + Send {
     fn total_size(&self) -> Option<u64>;
 }
@@ -208,6 +216,19 @@ pub trait AudioCacheContext: Send + Sync {
         _decryption_key: Option<&str>,
     ) -> bool {
         false
+    }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn cache_status(
+        &self,
+        _url: &str,
+        _cache_key: Option<&str>,
+        _decryption_key: Option<&str>,
+    ) -> AudioCacheStatus {
+        AudioCacheStatus::None
+    }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
+        None
     }
 }
 

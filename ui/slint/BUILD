@@ -108,6 +108,7 @@ rust_test(
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
+        "//core/types",
         "//core/types/protos:songs_rs",
         "@crates//:i-slint-backend-testing",
         "@crates//:slint",
@@ -124,6 +125,7 @@ rust_test(
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
+        "//core/types",
         "//core/types/protos:songs_rs",
         "@crates//:i-slint-backend-testing",
         "@crates//:slint",
@@ -159,6 +161,7 @@ rust_test(
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
+        "//core/types",
         "//core/types/protos:songs_rs",
         "@crates//:i-slint-backend-testing",
         "@crates//:slint",
@@ -176,6 +179,7 @@ rust_test(
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
+        "//core/types",
         "//core/types/protos:songs_rs",
         "@crates//:i-slint-backend-testing",
         "@crates//:slint",
@@ -256,6 +260,7 @@ rust_test(
     deps = [
         ":slint_app_lib_mobile",
         "//core/state_manager",
+        "//core/types",
         "//core/types/protos:songs_rs",
         "@crates//:i-slint-backend-testing",
         "@crates//:slint",

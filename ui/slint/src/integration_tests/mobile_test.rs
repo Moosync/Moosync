@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -14,6 +14,10 @@ use slint_app::{
 };
 use songs_proto::moosync::types::Playlist;
 use state_manager::StateManager;
+use types::{
+    player::{AudioCacheContext, AudioCacheStatus, CachedStream},
+    subscription::SubscriberList,
+};
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_mobile_bottom_nav_target(
@@ -2981,6 +2985,74 @@ async fn do_mobile_now_playing_playback_source_subtitle(
     assert!(handles[0].is_valid());
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_now_playing_cache_status_subtitle(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    struct MockCacheContext {
+        notifier: SubscriberList<(String, AudioCacheStatus)>,
+    }
+
+    impl AudioCacheContext for MockCacheContext {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn register_key(&self, _url: &str, _cache_key: &str) {}
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn open_stream(
+            &self,
+            _url: &str,
+            _decryption_key: Option<&str>,
+        ) -> std::io::Result<Box<dyn CachedStream>> {
+            Err(std::io::Error::other("unused"))
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn cache_status(
+            &self,
+            _url: &str,
+            _cache_key: Option<&str>,
+            _decryption_key: Option<&str>,
+        ) -> AudioCacheStatus {
+            AudioCacheStatus::Downloading
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
+            Some(&self.notifier)
+        }
+    }
+
+    let notifier = SubscriberList::new();
+    let player_handler = state_manager.get_player_handler();
+    player_handler.set_audio_cache_context(Arc::new(MockCacheContext {
+        notifier: notifier.clone(),
+    }));
+    let mut song = create_test_song("cs_mobile_1", "Mobile Cache Track", "Album", "Artist");
+    song.song.as_mut().unwrap().path = None;
+    player_handler.play_now(vec![song]).await;
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    main_window.global::<QueuePageProps>().set_active_tab(0);
+
+    let downloading_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Cache: Downloading").count() == 1
+    })
+    .await;
+    notifier.emit((
+        "https://example.com/cs_mobile_1".to_string(),
+        AudioCacheStatus::Cached,
+    ));
+    let cached_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Cache: Cached").count() == 1
+    })
+    .await;
+
+    assert!(downloading_visible);
+    assert!(cached_visible);
+    assert_eq!(
+        main_window.global::<QueuePageProps>().get_cache_status(),
+        "Cache: Cached"
+    );
+    assert_eq!(player_handler.get_cache_status(), "Cache: Cached");
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -3027,4 +3099,5 @@ integration_test!(
     test_mobile_queue_tap_plays_and_more_options_opens_menu => do_mobile_queue_tap_plays_and_more_options_opens_menu,
     test_mobile_extension_details_modal_scrolls_long_permissions => do_mobile_extension_details_modal_scrolls_long_permissions,
     test_mobile_now_playing_playback_source_subtitle => do_mobile_now_playing_playback_source_subtitle,
+    test_mobile_now_playing_cache_status_subtitle => do_mobile_now_playing_cache_status_subtitle,
 );

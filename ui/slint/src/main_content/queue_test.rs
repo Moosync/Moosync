@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use assertables::{assert_len_eq_x, assert_ok};
 use i_slint_backend_testing::ElementHandle;
@@ -6,6 +6,10 @@ use rstest::rstest;
 use slint::{ComponentHandle, Model};
 use songs_proto::moosync::types::{InnerSong, LyricLine, Lyrics, Playlist, Song};
 use tracing_test::traced_test;
+use types::{
+    player::{AudioCacheContext, AudioCacheStatus, CachedStream},
+    subscription::SubscriberList,
+};
 
 use crate::{
     AppCallbacks, ContextMenuCallbacks, MainWindow, QueuePageProps, SongModel, WindowInfo,
@@ -823,4 +827,75 @@ async fn test_queue_page_handler_initializes_playback_source(
             .as_str(),
         expected
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_page_handler_initializes_and_updates_cache_status(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    struct MockCacheContext {
+        notifier: SubscriberList<(String, AudioCacheStatus)>,
+    }
+
+    impl AudioCacheContext for MockCacheContext {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn register_key(&self, _url: &str, _cache_key: &str) {}
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn open_stream(
+            &self,
+            _url: &str,
+            _decryption_key: Option<&str>,
+        ) -> std::io::Result<Box<dyn CachedStream>> {
+            Err(std::io::Error::other("unused"))
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn cache_status(
+            &self,
+            _url: &str,
+            _cache_key: Option<&str>,
+            _decryption_key: Option<&str>,
+        ) -> AudioCacheStatus {
+            AudioCacheStatus::Downloading
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
+            Some(&self.notifier)
+        }
+    }
+
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let notifier = SubscriberList::new();
+    let player_handler = sm.get_player_handler();
+    player_handler.set_audio_cache_context(Arc::new(MockCacheContext {
+        notifier: notifier.clone(),
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("cs_init_1".into()),
+            title: Some("Cache Song".into()),
+            playback_url: Some(songs_proto::moosync::types::PlaybackUrl {
+                url: "https://example.com/cs_init_1.mp3".into(),
+                cache_key: Some("cs_init_key".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    player_handler.play_now(vec![song]).await;
+
+    let handler = QueuePageHandler::new(&main_window, &sm);
+    handler.initialize();
+    let initial = main_window
+        .global::<QueuePageProps>()
+        .get_cache_status()
+        .to_string();
+    notifier.emit(("cs_init_key".to_string(), AudioCacheStatus::Cached));
+
+    assert_eq!(initial, "Cache: Downloading");
+    assert_eq!(player_handler.get_cache_status(), "Cache: Cached");
 }

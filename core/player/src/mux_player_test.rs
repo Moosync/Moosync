@@ -19,7 +19,10 @@ use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
 use tempdir::TempDir;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing_test::traced_test;
-use types::subscription::SubscriberList;
+use types::{
+    player::{AudioCacheContext, AudioCacheStatus},
+    subscription::SubscriberList,
+};
 
 use crate::{
     cache::{DiskAudioCacheContext, sparse_file::SparseCacheFile},
@@ -1104,4 +1107,108 @@ async fn test_expired_cached_url_prefetch_next_song_falls_back_when_resolve_fail
         player.last_prefetch_src.lock().unwrap().as_deref(),
         Some("https://example.com/expired.mp3")
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mux_player_cache_status_tracks_cached_and_clears() {
+    let cache_dir = TempDir::new("mux_cache_status").unwrap();
+    let url = "https://example.com/cached_status.mp3";
+    write_complete_cache_entry(cache_dir.path(), url);
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+    );
+    mux.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(
+        cache_dir.path().to_path_buf(),
+    )));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("cached_status_song".to_string()),
+            playback_url: Some(PlaybackUrl {
+                url: url.to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    assert_ok!(mux.load_song(&song).await);
+    let active = mux.get_cache_status();
+    let _ = mux.stop().await;
+    let cleared = mux.get_cache_status();
+
+    assert_eq!(active, "Cache: Cached");
+    assert_eq!(cleared, "");
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mux_player_cache_status_filters_by_active_key() {
+    struct MockCacheContext {
+        notifier: SubscriberList<(String, AudioCacheStatus)>,
+    }
+
+    impl AudioCacheContext for MockCacheContext {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn register_key(&self, _url: &str, _cache_key: &str) {}
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn open_stream(
+            &self,
+            _url: &str,
+            _decryption_key: Option<&str>,
+        ) -> std::io::Result<Box<dyn types::player::CachedStream>> {
+            Err(std::io::Error::other("unused"))
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn cache_status(
+            &self,
+            _url: &str,
+            _cache_key: Option<&str>,
+            _decryption_key: Option<&str>,
+        ) -> AudioCacheStatus {
+            AudioCacheStatus::Downloading
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
+            Some(&self.notifier)
+        }
+    }
+
+    let notifier = SubscriberList::new();
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+    );
+    mux.set_audio_cache_context(Arc::new(MockCacheContext {
+        notifier: notifier.clone(),
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("active_key_song".to_string()),
+            playback_url: Some(PlaybackUrl {
+                url: "https://example.com/active.mp3".to_string(),
+                cache_key: Some("active_key".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    assert_ok!(mux.load_song(&song).await);
+    let initial = mux.get_cache_status();
+    notifier.emit(("other_key".to_string(), AudioCacheStatus::Cached));
+    let after_other = mux.get_cache_status();
+    notifier.emit(("active_key".to_string(), AudioCacheStatus::Cached));
+    let after_active = mux.get_cache_status();
+
+    assert_eq!(initial, "Cache: Downloading");
+    assert_eq!(after_other, "Cache: Downloading");
+    assert_eq!(after_active, "Cache: Cached");
 }

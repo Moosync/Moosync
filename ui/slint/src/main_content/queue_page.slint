@@ -258,6 +258,15 @@ export component QueuePage inherits Rectangle {
                 width: 100%;
             }
 
+            if QueuePageProps.cache_status != "": Text {
+                accessible-label: QueuePageProps.cache_status;
+                text: QueuePageProps.cache_status;
+                color: Theme.textSecondary;
+                font-size: Theme.caption;
+                overflow: elide;
+                width: 100%;
+            }
+
             HorizontalLayout {
                 alignment: end;
                 padding-top: Theme.spacingSm;

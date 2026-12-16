@@ -1,7 +1,7 @@
 use std::{
     collections::HashSet,
     sync::{
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -21,8 +21,8 @@ use tokio::{
 };
 use tracing::Instrument;
 use types::{
-    player::{AudioCacheContext, PlaybackAudioConfig},
-    subscription::SubscriberList,
+    player::{AudioCacheContext, AudioCacheStatus, PlaybackAudioConfig},
+    subscription::{CancelHandle, SubscriberList},
 };
 
 use crate::{
@@ -162,6 +162,11 @@ pub struct MuxPlayer {
     audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
     playback_source: RwLock<String>,
     pub on_playback_source_changed: SubscriberList<String>,
+    active_cache_key: Arc<RwLock<Option<String>>>,
+    prequeued_src: RwLock<Option<ValidSrc<'static>>>,
+    cache_status: Arc<RwLock<String>>,
+    pub on_cache_status_changed: SubscriberList<String>,
+    cache_status_cancel_handle: Mutex<Option<CancelHandle>>,
 }
 
 impl MuxPlayer {
@@ -258,6 +263,93 @@ impl MuxPlayer {
             audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
             playback_source: RwLock::new(String::new()),
             on_playback_source_changed: SubscriberList::new(),
+            active_cache_key: Arc::new(RwLock::new(None)),
+            prequeued_src: RwLock::new(None),
+            cache_status: Arc::new(RwLock::new(String::new())),
+            on_cache_status_changed: SubscriberList::new(),
+            cache_status_cancel_handle: Mutex::new(None),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_cache_status(&self) -> String { self.cache_status.read().unwrap().clone() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn format_cache_status(status: AudioCacheStatus) -> String {
+        match status {
+            AudioCacheStatus::None => String::new(),
+            AudioCacheStatus::Downloading => "Cache: Downloading".to_string(),
+            AudioCacheStatus::Cached => "Cache: Cached".to_string(),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn update_cache_status_if_changed(
+        cache_status: &RwLock<String>,
+        on_cache_status_changed: &SubscriberList<String>,
+        status: String,
+    ) {
+        let changed = {
+            let mut guard = cache_status.write().unwrap();
+            if *guard == status {
+                false
+            } else {
+                *guard = status.clone();
+                true
+            }
+        };
+        if changed {
+            on_cache_status_changed.emit(status);
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn set_cache_status(&self, status: String) {
+        Self::update_cache_status_if_changed(
+            &self.cache_status,
+            &self.on_cache_status_changed,
+            status,
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn clear_cache_status(&self) {
+        *self.active_cache_key.write().unwrap() = None;
+        self.set_cache_status(String::new());
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn record_cache_status_for_src(&self, src: &ValidSrc<'_>) {
+        match src {
+            ValidSrc::Path(_) => {
+                self.clear_cache_status();
+            }
+            ValidSrc::Url {
+                url,
+                decryption_key,
+                cache_key,
+            } => {
+                let resolved_key = cache_key
+                    .as_deref()
+                    .filter(|k| !k.is_empty())
+                    .unwrap_or(url.as_ref())
+                    .to_string();
+                *self.active_cache_key.write().unwrap() = Some(resolved_key);
+                let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+                let status = audio_cache.cache_status(
+                    url.as_ref(),
+                    cache_key.as_deref(),
+                    decryption_key.as_deref(),
+                );
+                self.set_cache_status(Self::format_cache_status(status));
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn promote_prequeued_cache_status(&self) {
+        if let Some(src) = self.prequeued_src.write().unwrap().take() {
+            self.record_cache_status_for_src(&src);
         }
     }
 
@@ -461,6 +553,8 @@ impl MuxPlayer {
             match player.set_src(src.clone(), new_events_tx.clone()).await {
                 Ok(()) => {
                     self.replace_events_listener(transition, new_events_tx, new_events_rx);
+                    *self.prequeued_src.write().unwrap() = None;
+                    self.record_cache_status_for_src(&src);
                     return Ok(());
                 }
                 Err(e) => {
@@ -480,7 +574,11 @@ impl MuxPlayer {
             }
             if player.can_play(&src).await {
                 match self.switch_to_player(transition, idx, &player, &src).await {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => {
+                        *self.prequeued_src.write().unwrap() = None;
+                        self.record_cache_status_for_src(&src);
+                        return Ok(());
+                    }
                     Err(e) => {
                         tracing::error!("Failed to set src on player {}: {:?}", idx, e);
                     }
@@ -500,7 +598,27 @@ impl MuxPlayer {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_audio_cache_context(&self, context: Arc<dyn AudioCacheContext>) {
+        if let Some(prev) = self.cache_status_cancel_handle.lock().unwrap().take() {
+            prev.cancel();
+        }
         *self.audio_cache.write().unwrap() = Arc::clone(&context);
+        if let Some(sub) = context.on_cache_status_changed() {
+            let active_cache_key = Arc::clone(&self.active_cache_key);
+            let cache_status = Arc::clone(&self.cache_status);
+            let on_cache_status_changed = self.on_cache_status_changed.clone();
+            let handle = sub.listen(move |(key, status)| {
+                let matches_active =
+                    active_cache_key.read().unwrap().as_deref() == Some(key.as_str());
+                if matches_active {
+                    Self::update_cache_status_if_changed(
+                        &cache_status,
+                        &on_cache_status_changed,
+                        Self::format_cache_status(status),
+                    );
+                }
+            });
+            *self.cache_status_cancel_handle.lock().unwrap() = Some(handle);
+        }
         let players = self.players.read().unwrap().clone();
         for player in players {
             player.set_audio_cache_context(Arc::clone(&context));
@@ -847,12 +965,17 @@ impl MuxPlayer {
             return Ok(false);
         }
         let events_tx = self.events_tx.read().unwrap().clone();
-        target_player.prefetch_next(src, events_tx).await
+        let prefetched = target_player.prefetch_next(src.clone(), events_tx).await?;
+        if prefetched {
+            *self.prequeued_src.write().unwrap() = Some(src);
+        }
+        Ok(prefetched)
     }
 
     /// Clears any prefetched track on the active player.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn cancel_prefetch(&self) -> Result<(), PlayerError> {
+        *self.prequeued_src.write().unwrap() = None;
         if let Some(player) = self.get_active_player() {
             player.cancel_prefetch().await?;
         }
@@ -943,13 +1066,24 @@ impl MuxPlayer {
     ) -> Result<bool, PlayerError> {
         let mut transition = self.transition.lock().await;
         let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
-        if target_idx == transition.active.idx {
-            return self
-                .crossfade_same_player(&mut transition, &target_player, src, duration)
-                .await;
+        let transitioned = if target_idx == transition.active.idx {
+            self.crossfade_same_player(&mut transition, &target_player, src.clone(), duration)
+                .await?
+        } else {
+            self.crossfade_across_players(
+                &mut transition,
+                target_idx,
+                &target_player,
+                src.clone(),
+                duration,
+            )
+            .await?
+        };
+        if transitioned {
+            *self.prequeued_src.write().unwrap() = None;
+            self.record_cache_status_for_src(&src);
         }
-        self.crossfade_across_players(&mut transition, target_idx, &target_player, src, duration)
-            .await
+        Ok(transitioned)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -993,7 +1127,9 @@ impl MuxPlayer {
         let mut transition = self.transition.lock().await;
         let active_player = self.get_active_player();
         self.stop_other_players(&mut transition, None).await;
+        *self.prequeued_src.write().unwrap() = None;
         self.set_playback_source(String::new());
+        self.clear_cache_status();
         if active_player.is_none() {
             return Err(PlayerError::NoActivePlayer);
         }

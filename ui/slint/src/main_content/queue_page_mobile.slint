@@ -640,6 +640,17 @@ export component QueuePageMobile inherits Rectangle {
                             horizontal-alignment: center;
                             overflow: elide;
                         }
+
+                        if QueuePageProps.cache_status != "": Text {
+                            width: 100%;
+                            min-width: 0px;
+                            accessible-label: QueuePageProps.cache_status;
+                            text: QueuePageProps.cache_status;
+                            font-size: Theme.caption;
+                            color: Theme.textSecondary;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
                     }
 
                     PlaybackProgressBarMobile {

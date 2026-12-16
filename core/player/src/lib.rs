@@ -322,6 +322,14 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_cache_status(&self) -> String { self.player.get_cache_status() }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn on_cache_status_changed(&self) -> &SubscriberList<String> {
+        &self.player.on_cache_status_changed
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_player_state(&self) -> i32 { self.player.get_player_state() as i32 }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -826,6 +834,7 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn apply_prequeued_transition(&self, target: Option<PrequeuedTrack>) {
         self.next_transition_seq();
+        self.player.promote_prequeued_cache_status();
         self.player_data
             .emit_player_event(Event::Ended(String::new()));
 
@@ -937,6 +946,7 @@ impl PlayerHandler {
         self.player_data
             .emit_player_event(Event::TimeUpdate(Default::default()));
         self.player.set_playback_source(String::new());
+        self.player.clear_cache_status();
 
         if let Some(song) = current.as_ref() {
             self.player_data

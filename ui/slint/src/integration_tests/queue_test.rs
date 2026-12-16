@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -14,6 +14,10 @@ use songs_proto::{
 };
 use state_manager::StateManager;
 use tracing::Instrument;
+use types::{
+    player::{AudioCacheContext, AudioCacheStatus, CachedStream},
+    subscription::SubscriberList,
+};
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_queue_toggle_overlay(main_window: MainWindow, _state_manager: StateManager) {
@@ -474,6 +478,76 @@ async fn do_queue_playback_source_subtitle(main_window: MainWindow, state_manage
     assert!(handles[0].is_valid());
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_queue_cache_status_subtitle(main_window: MainWindow, state_manager: StateManager) {
+    struct MockCacheContext {
+        notifier: SubscriberList<(String, AudioCacheStatus)>,
+    }
+
+    impl AudioCacheContext for MockCacheContext {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn register_key(&self, _url: &str, _cache_key: &str) {}
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn open_stream(
+            &self,
+            _url: &str,
+            _decryption_key: Option<&str>,
+        ) -> std::io::Result<Box<dyn CachedStream>> {
+            Err(std::io::Error::other("unused"))
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn cache_status(
+            &self,
+            _url: &str,
+            _cache_key: Option<&str>,
+            _decryption_key: Option<&str>,
+        ) -> AudioCacheStatus {
+            AudioCacheStatus::Downloading
+        }
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
+            Some(&self.notifier)
+        }
+    }
+
+    let notifier = SubscriberList::new();
+    let player_handler = state_manager.get_player_handler();
+    player_handler.set_audio_cache_context(Arc::new(MockCacheContext {
+        notifier: notifier.clone(),
+    }));
+    let mut song = create_test_song("cs_desktop_1", "Cache Track", "Album", "Artist");
+    song.song.as_mut().unwrap().path = None;
+    player_handler.play_now(vec![song]).await;
+
+    let queue_button = ElementHandle::find_by_accessible_label(&main_window, "Queue")
+        .next()
+        .unwrap();
+    click_element(&queue_button).await;
+    let opened = wait_until(|| main_window.global::<QueuePageProps>().get_show_queue()).await;
+    assert!(opened);
+
+    let downloading_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Cache: Downloading").count() == 1
+    })
+    .await;
+    notifier.emit((
+        "https://example.com/cs_desktop_1".to_string(),
+        AudioCacheStatus::Cached,
+    ));
+    let cached_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Cache: Cached").count() == 1
+    })
+    .await;
+
+    assert!(downloading_visible);
+    assert!(cached_visible);
+    assert_eq!(
+        main_window.global::<QueuePageProps>().get_cache_status(),
+        "Cache: Cached"
+    );
+    assert_eq!(player_handler.get_cache_status(), "Cache: Cached");
+}
+
 integration_test!(
     test_queue_toggle_overlay => do_queue_toggle_overlay,
     test_queue_display_items => do_queue_display_items,
@@ -484,4 +558,5 @@ integration_test!(
     test_queue_on_show_does_not_fetch_lyrics => do_queue_on_show_does_not_fetch_lyrics,
     test_queue_song_change_fetches_lyrics_when_hidden => do_queue_song_change_fetches_lyrics_when_hidden,
     test_queue_playback_source_subtitle => do_queue_playback_source_subtitle,
+    test_queue_cache_status_subtitle => do_queue_cache_status_subtitle,
 );

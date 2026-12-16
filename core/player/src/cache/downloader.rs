@@ -15,6 +15,7 @@ use reqwest::{
 };
 use tokio::sync::Notify;
 use tracing::{Instrument, debug, error, info, trace};
+use types::{player::AudioCacheStatus, subscription::SubscriberList};
 
 use super::sparse_file::SparseCacheFile;
 
@@ -56,6 +57,20 @@ impl ChunkCacheSession {
         cache_key: String,
         decryption_key_hash: Option<String>,
     ) -> IoResult<Self> {
+        Self::open_with_notifier(url, cache_manager, cache_key, decryption_key_hash, None)
+    }
+
+    /// Opens or resumes caching `url` under `cache_key`, spawning the
+    /// background downloader if incomplete and notifying `on_status_changed` on
+    /// transitions.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn open_with_notifier(
+        url: String,
+        cache_manager: Arc<CacheManager>,
+        cache_key: String,
+        decryption_key_hash: Option<String>,
+        on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
+    ) -> IoResult<Self> {
         let store =
             SparseCacheFile::open_or_create(cache_manager, &cache_key, decryption_key_hash)?;
         let already_complete = store.meta.complete;
@@ -73,11 +88,18 @@ impl ChunkCacheSession {
             cancel: AtomicBool::new(false),
         });
 
-        if !already_complete {
+        if already_complete {
+            if let Some(ref notifier) = on_status_changed {
+                notifier.emit((cache_key, AudioCacheStatus::Cached));
+            }
+        } else {
+            if let Some(ref notifier) = on_status_changed {
+                notifier.emit((cache_key.clone(), AudioCacheStatus::Downloading));
+            }
             let shared_clone = Arc::clone(&shared);
             tokio::spawn(
                 async move {
-                    run_downloader(url, shared_clone).await;
+                    run_downloader(url, cache_key, shared_clone, on_status_changed).await;
                 }
                 .in_current_span(),
             );
@@ -221,7 +243,12 @@ fn record_fatal_error(shared: &SessionShared, url: &str, err: &IoError) {
 /// Runs the background download loop until the file completes, errors, or
 /// outlives its grace period.
 #[tracing::instrument(level = "debug", skip_all)]
-async fn run_downloader(url: String, shared: Arc<SessionShared>) {
+async fn run_downloader(
+    url: String,
+    cache_key: String,
+    shared: Arc<SessionShared>,
+    on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
+) {
     let client = Client::new();
     let download_started = Instant::now();
     let mut grace_deadline: Option<tokio::time::Instant> = None;
@@ -280,7 +307,17 @@ async fn run_downloader(url: String, shared: Arc<SessionShared>) {
 
     let cache_state = shared.state.lock().unwrap();
     let _ = cache_state.store.persist_meta();
+    let is_complete = cache_state.store.meta.complete;
+    drop(cache_state);
     shared.condvar.notify_all();
+    if let Some(notifier) = on_status_changed {
+        let status = if is_complete {
+            AudioCacheStatus::Cached
+        } else {
+            AudioCacheStatus::None
+        };
+        notifier.emit((cache_key, status));
+    }
 }
 
 /// Sends an HTTP GET request for `url`, adding a `Range` header when

@@ -13,7 +13,7 @@ use cache::CacheManager;
 use rodio::Source;
 use tempdir::TempDir;
 use tokio::runtime::Runtime;
-use types::player::AudioCacheContext;
+use types::player::{AudioCacheContext, AudioCacheStatus};
 use wiremock::{
     Mock, MockServer, Request, Respond, ResponseTemplate,
     matchers::{method, path},
@@ -406,4 +406,51 @@ fn test_is_completely_cached_tracks_completion_and_key_match() {
         Some("key-complete"),
         None
     ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_status_tracks_downloading_and_cached() {
+    let payload = test_mp3_bytes();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/status.mp3"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Length", payload.len().to_string().as_str())
+                .set_body_bytes(payload.clone()),
+        )
+        .mount(&server)
+        .await;
+    let cache_dir = TempDir::new("cache_status_test").unwrap();
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    let url = format!("{}/status.mp3", server.uri());
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_clone = Arc::clone(&seen);
+    let _handle = cache_ctx
+        .on_cache_status_changed()
+        .unwrap()
+        .listen(move |(key, status)| {
+            seen_clone.lock().unwrap().push((key, status));
+        });
+
+    let mut stream = cache_ctx
+        .open_stream(&url, None)
+        .unwrap_or_else(|e| panic!("open_stream failed: {e}"));
+    let mut buf = [0u8; 64];
+    let _ = assert_ok!(stream.read(&mut buf));
+    for _ in 0..50 {
+        if cache_ctx.cache_status(&url, None, None) == AudioCacheStatus::Cached {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    assert_eq!(
+        cache_ctx.cache_status(&url, None, None),
+        AudioCacheStatus::Cached
+    );
+    let recorded = seen.lock().unwrap().clone();
+    assert!(recorded.contains(&(url.clone(), AudioCacheStatus::Downloading)));
+    assert!(recorded.contains(&(url, AudioCacheStatus::Cached)));
 }

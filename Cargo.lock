@@ -5870,6 +5870,7 @@ dependencies = [
  "assertables",
  "async-trait",
  "auto-launch",
+ "base64 0.22.1",
  "bitcode",
  "blake3",
  "chacha20poly1305 0.11.0",
@@ -5923,6 +5924,7 @@ dependencies = [
  "rsmpeg",
  "rstest",
  "rusty_ffmpeg",
+ "sabr",
  "semver",
  "serde",
  "serde_json",
@@ -8678,6 +8680,15 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
+name = "sabr"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "444f9ebb5b4b1480a2870745b9023cb7f2f08df908bcc51eef09c617988b9fde"
+dependencies = [
+ "prost",
+]
 
 [[package]]
 name = "same-file"

@@ -47,6 +47,7 @@ configure_make(
         "--enable-demuxer=ogg",
         "--enable-demuxer=wav",
         "--enable-demuxer=hls",
+        "--enable-demuxer=matroska",
         # https://www.mail-archive.com/ffmpeg-devel@ffmpeg.org/msg33510.html
         "--enable-demuxer=w64",
         "--enable-muxer=adts",

@@ -14,6 +14,7 @@ path = "core/types/src/lib.rs"
 async-trait = "0.1.92"
 assertables = "10.1.0"
 auto-launch = "0.6.0"
+base64 = "0.22.1"
 bitcode = "0.6.9"
 blake3 = { version = "1.8.7", default-features = false }
 chacha20poly1305 = "0.11.0"
@@ -65,6 +66,7 @@ reqwest = { version = "0.12.28", features = ["json", "stream"] }
 rfd = { version = "0.17.2", features = ["xdg-portal"] }
 rstest = { version = "0.28.0", default-features = false }
 rusty_ffmpeg = { version = "0.16.7+ffmpeg.8", default-features = false, features = ["ffmpeg8"] }
+sabr = "0.1.0"
 semver = "1.0.28"
 serde = { version = "1.0.229", default-features = false, features = ["derive"] }
 serde_json = "1.0"

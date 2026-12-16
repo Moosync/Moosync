@@ -3,7 +3,7 @@
     "protoc-gen-prost 0.5.0",
     "slint-lsp 1.19.0"
   ],
-  "checksum": "516c34f77bb17a39b69bdbcac5acf13eb1eb9ea915f473eb8bf553f1baef504d",
+  "checksum": "53505929ba6d56ff2c5b27fa002cbacd1e3beb52609e2d19447caed95653a3d1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -27610,6 +27610,10 @@
             "target": "auto_launch"
           },
           {
+            "id": "base64 0.22.1",
+            "target": "base64"
+          },
+          {
             "id": "bitcode 0.6.9",
             "target": "bitcode"
           },
@@ -27820,6 +27824,10 @@
           {
             "id": "rusty_ffmpeg 0.16.7+ffmpeg.8",
             "target": "rusty_ffmpeg"
+          },
+          {
+            "id": "sabr 0.1.0",
+            "target": "sabr"
           },
           {
             "id": "semver 1.0.28",
@@ -40793,6 +40801,40 @@
         }
       ],
       "version": "1.0.23"
+    },
+    "sabr 0.1.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "prost 0.14.4",
+            "target": "prost"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "sabr",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "sabr",
+      "package_url": "https://github.com/AghastyGD/gunda",
+      "repository": {
+        "Http": {
+          "sha256": "444f9ebb5b4b1480a2870745b9023cb7f2f08df908bcc51eef09c617988b9fde",
+          "url": "https://static.crates.io/crates/sabr/0.1.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "sabr",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.1.0"
     },
     "same-file 1.0.6": {
       "common_attrs": {
@@ -61219,6 +61261,7 @@
     "assertables 10.1.0",
     "async-trait 0.1.92",
     "auto-launch 0.6.0",
+    "base64 0.22.1",
     "bitcode 0.6.9",
     "blake3 1.8.7",
     "chacha20poly1305 0.11.0",
@@ -61272,6 +61315,7 @@
     "rsmpeg 0.18.0+ffmpeg.8.0",
     "rstest 0.28.0",
     "rusty_ffmpeg 0.16.7+ffmpeg.8",
+    "sabr 0.1.0",
     "semver 1.0.28",
     "serde 1.0.229",
     "serde_json 1.0.154",

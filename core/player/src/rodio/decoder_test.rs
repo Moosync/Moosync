@@ -1,11 +1,26 @@
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use assertables::{assert_len_eq_x, assert_not_empty, assert_ok};
+use prost::Message;
 use rodio::Source;
 use rstest::rstest;
+use sabr::{
+    proto::{
+        FormatId, FormatInitializationMetadata, MediaHeader, NextRequestPolicy,
+        VideoPlaybackAbrRequest,
+    },
+    ump::{PartType, write_part},
+};
 use tokio::fs;
 use tracing_test::traced_test;
-use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::method};
 
 use crate::rodio::decoder::FFMPEGDecoder;
 
@@ -303,4 +318,242 @@ fn test_parse_replay_gain_metadata() {
     assert!((r128.unwrap() - 3.0).abs() < 1e-4);
     assert!((peak.unwrap() - 0.985).abs() < 1e-4);
     assert!(invalid_peak.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_decoder_sabr_stream_and_seek() {
+    use prost::Message;
+    use sabr::{
+        proto::{FormatId, FormatInitializationMetadata, MediaHeader},
+        ump::{PartType, write_part},
+    };
+
+    let audio_bytes = fs::read(PATH_44K).await.unwrap();
+    let split = audio_bytes.len() / 2;
+    let mut ump_body = Vec::new();
+    write_part(
+        PartType::FORMAT_INITIALIZATION_METADATA,
+        &FormatInitializationMetadata {
+            format_id: Some(FormatId {
+                itag: Some(140),
+                last_modified: Some(1000),
+                xtags: None,
+            }),
+            end_segment_num: Some(1),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        &mut ump_body,
+    )
+    .unwrap();
+    write_part(
+        PartType::MEDIA_HEADER,
+        &MediaHeader {
+            header_id: Some(1),
+            itag: Some(140),
+            lmt: Some(1000),
+            is_initialization_segment: Some(true),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        &mut ump_body,
+    )
+    .unwrap();
+    let mut init_data = vec![1u8];
+    init_data.extend_from_slice(&audio_bytes[..split]);
+    write_part(PartType::MEDIA, &init_data, &mut ump_body).unwrap();
+    write_part(PartType::MEDIA_END, &[1u8], &mut ump_body).unwrap();
+    write_part(
+        PartType::MEDIA_HEADER,
+        &MediaHeader {
+            header_id: Some(2),
+            itag: Some(140),
+            lmt: Some(1000),
+            is_initialization_segment: Some(false),
+            segment_num: Some(1),
+            start_ms: Some(0),
+            duration_ms: Some(1000),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        &mut ump_body,
+    )
+    .unwrap();
+    let mut seg_data = vec![2u8];
+    seg_data.extend_from_slice(&audio_bytes[split..]);
+    write_part(PartType::MEDIA, &seg_data, &mut ump_body).unwrap();
+    write_part(PartType::MEDIA_END, &[2u8], &mut ump_body).unwrap();
+    write_part(PartType::END_OF_TRACK, &[], &mut ump_body).unwrap();
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(ump_body))
+        .mount(&server)
+        .await;
+    let sabr_url = format!(
+        "sabr://stream?url={}%2Fsabr&ustreamer_config=AQID&itag=140&lmt=1000",
+        server.uri().replace(':', "%3A").replace('/', "%2F")
+    );
+
+    let mut decoder = FFMPEGDecoder::open(&sabr_url, None, 48000, None).unwrap();
+    let first_chunk: Vec<f32> = decoder.by_ref().take(48_000).collect();
+    let seek_res = Source::try_seek(&mut decoder, Duration::from_secs(0));
+    let reseeked_chunk: Vec<f32> = decoder.take(48_000).collect();
+
+    assert_len_eq_x!(&first_chunk, 48_000);
+    assert!(first_chunk.iter().any(|&s| s != 0.0));
+    assert_ok!(seek_res);
+    assert_len_eq_x!(&reseeked_chunk, 48_000);
+    assert!(reseeked_chunk.iter().any(|&s| s != 0.0));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_decoder_sabr_invalid_url_error() {
+    let result = FFMPEGDecoder::open("sabr://stream?itag=140", None, 48000, None);
+
+    assert!(matches!(
+        result,
+        Err(crate::rodio::decoder::DecoderError::Sabr(_))
+    ));
+}
+
+struct LiveSeekSabrResponder {
+    audio_bytes: Vec<u8>,
+    saw_seek_90s: Arc<AtomicBool>,
+}
+
+impl Respond for LiveSeekSabrResponder {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let req = VideoPlaybackAbrRequest::decode(request.body.as_slice()).unwrap();
+        let player_time = req
+            .client_abr_state
+            .as_ref()
+            .and_then(|state| state.player_time_ms)
+            .unwrap_or(0);
+        let split = self.audio_bytes.len() / 2;
+        let mut ump_body = Vec::new();
+
+        if player_time >= 90_000 && req.buffered_ranges.is_empty() {
+            self.saw_seek_90s.store(true, Ordering::SeqCst);
+        }
+
+        if req.buffered_ranges.is_empty() {
+            write_part(
+                PartType::FORMAT_INITIALIZATION_METADATA,
+                &FormatInitializationMetadata {
+                    format_id: Some(FormatId {
+                        itag: Some(140),
+                        last_modified: Some(1000),
+                        xtags: None,
+                    }),
+                    end_segment_num: Some(20),
+                    end_time_ms: Some(200_000),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+                &mut ump_body,
+            )
+            .unwrap();
+            write_part(
+                PartType::MEDIA_HEADER,
+                &MediaHeader {
+                    header_id: Some(1),
+                    itag: Some(140),
+                    lmt: Some(1000),
+                    is_initialization_segment: Some(true),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+                &mut ump_body,
+            )
+            .unwrap();
+            let mut init_data = vec![1u8];
+            init_data.extend_from_slice(&self.audio_bytes[..split]);
+            write_part(PartType::MEDIA, &init_data, &mut ump_body).unwrap();
+            write_part(PartType::MEDIA_END, &[1u8], &mut ump_body).unwrap();
+
+            let seg_num = if player_time >= 90_000 { 10 } else { 1 };
+            write_part(
+                PartType::MEDIA_HEADER,
+                &MediaHeader {
+                    header_id: Some(2),
+                    itag: Some(140),
+                    lmt: Some(1000),
+                    is_initialization_segment: Some(false),
+                    segment_num: Some(seg_num),
+                    start_ms: Some(player_time),
+                    duration_ms: Some(10_000),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+                &mut ump_body,
+            )
+            .unwrap();
+            let mut seg_data = vec![2u8];
+            seg_data.extend_from_slice(&self.audio_bytes[split..]);
+            write_part(PartType::MEDIA, &seg_data, &mut ump_body).unwrap();
+            write_part(PartType::MEDIA_END, &[2u8], &mut ump_body).unwrap();
+            if player_time >= 90_000 {
+                write_part(PartType::END_OF_TRACK, &[], &mut ump_body).unwrap();
+            }
+        } else {
+            write_part(
+                PartType::NEXT_REQUEST_POLICY,
+                &NextRequestPolicy {
+                    backoff_time_ms: Some(5000),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+                &mut ump_body,
+            )
+            .unwrap();
+        }
+
+        ResponseTemplate::new(200).set_body_bytes(ump_body)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_decoder_sabr_live_subsecond_open_and_time_seek() {
+    let audio_bytes = fs::read(PATH_48K).await.unwrap();
+    let saw_seek_90s = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(LiveSeekSabrResponder {
+            audio_bytes,
+            saw_seek_90s: Arc::clone(&saw_seek_90s),
+        })
+        .mount(&server)
+        .await;
+    let sabr_url = format!(
+        "sabr://stream?url={}%2Fsabr&ustreamer_config=AQID&itag=140&lmt=1000",
+        server.uri().replace(':', "%3A").replace('/', "%2F")
+    );
+
+    let open_started = Instant::now();
+    let mut decoder = FFMPEGDecoder::open(&sabr_url, None, 48000, None).unwrap();
+    let open_elapsed = open_started.elapsed();
+    let first_chunk: Vec<f32> = decoder.by_ref().take(48_000).collect();
+    let (mut decoder, seek_res) = thread::spawn(move || {
+        let res = Source::try_seek(&mut decoder, Duration::from_secs(90));
+        (decoder, res)
+    })
+    .join()
+    .unwrap();
+    let seek_chunk: Vec<f32> = decoder.take(48_000).collect();
+
+    assert!(open_elapsed < Duration::from_secs(1));
+    assert_len_eq_x!(&first_chunk, 48_000);
+    assert!(first_chunk.iter().any(|&s| s != 0.0));
+    assert_ok!(seek_res);
+    assert!(saw_seek_90s.load(Ordering::SeqCst));
+    assert_len_eq_x!(&seek_chunk, 48_000);
+    assert!(seek_chunk.iter().any(|&s| s != 0.0));
 }

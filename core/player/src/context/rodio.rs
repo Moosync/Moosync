@@ -18,12 +18,14 @@ use crate::{
     context::AudioPlayerContext,
     error::PlayerError,
     rodio::{
+        buffered::BufferedSource,
         crossfade::{CrossfadeControl, CrossfadeSource},
         decoder::FFMPEGDecoder,
         gapless::GaplessSource,
         get_system_sample_rate,
         normalization::{NormalizationConfigHandle, NormalizedSource},
         prefetch::{PrefetchSlot, PrefetchedTrack},
+        sabr::config::is_sabr_url,
     },
     source::ValidSrc,
 };
@@ -180,7 +182,9 @@ impl RodioPlayerContext {
     ) -> PrefetchedTrack {
         let replay_gain = decoder.replay_gain();
         let total_duration = decoder.total_duration();
-        let normalized = NormalizedSource::new(decoder, replay_gain, Arc::clone(&self.norm_config));
+        let buffered = BufferedSource::new(decoder);
+        let normalized =
+            NormalizedSource::new(buffered, replay_gain, Arc::clone(&self.norm_config));
         PrefetchedTrack {
             src_key,
             source: Box::new(normalized),
@@ -304,7 +308,9 @@ impl AudioPlayerContext for RodioPlayerContext {
             #[cfg(target_os = "android")]
             ValidSrc::Path(path) if path.to_string_lossy().starts_with("content://") => true,
             ValidSrc::Path(path) => path.exists(),
-            ValidSrc::Url { url, .. } => url.starts_with("http://") || url.starts_with("https://"),
+            ValidSrc::Url { url, .. } => {
+                url.starts_with("http://") || url.starts_with("https://") || is_sabr_url(url)
+            }
         }
     }
 

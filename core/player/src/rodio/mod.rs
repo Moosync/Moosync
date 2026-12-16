@@ -3,6 +3,9 @@ use rodio::cpal::{
     traits::{DeviceTrait, HostTrait},
 };
 
+pub(crate) mod buffered;
+#[cfg(test)]
+mod buffered_test;
 pub(crate) mod crossfade;
 #[cfg(test)]
 mod crossfade_test;
@@ -18,6 +21,7 @@ mod normalization_test;
 pub(crate) mod prefetch;
 #[cfg(test)]
 mod prefetch_test;
+pub(crate) mod sabr;
 
 #[cfg(target_os = "linux")]
 mod pulse_monitor;

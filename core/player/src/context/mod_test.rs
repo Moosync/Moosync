@@ -131,5 +131,11 @@ async fn test_rodio_player_context_operations() {
         ctx.can_play(&ValidSrc::new_url("http://example.com/stream.mp3"))
             .await
     );
+    assert!(
+        ctx.can_play(&ValidSrc::new_url(
+            "sabr://stream?url=https%3A%2F%2Fexample.com&ustreamer_config=AQID&itag=140&lmt=1"
+        ))
+        .await
+    );
     assert!(!ctx.can_play(&ValidSrc::new_url("file:///test")).await);
 }

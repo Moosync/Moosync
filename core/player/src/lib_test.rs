@@ -2771,3 +2771,185 @@ async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
         Some("2")
     );
 }
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn create_unresolved_provider_song(id: &str, provider: &str) -> Song {
+    Song {
+        song: Some(InnerSong {
+            id: Some(id.to_string()),
+            title: Some(id.to_string()),
+            extension: Some(provider.to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+struct ConfigurablePrefetchResolver {
+    prefetch_calls: AtomicUsize,
+    fail_prefetch_for: Mutex<HashSet<String>>,
+    fail_manual_for: Mutex<HashSet<String>>,
+}
+
+impl ConfigurablePrefetchResolver {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new(fail_prefetch_for: &[&str], fail_manual_for: &[&str]) -> Self {
+        Self {
+            prefetch_calls: AtomicUsize::new(0),
+            fail_prefetch_for: Mutex::new(
+                fail_prefetch_for.iter().map(|s| (*s).to_string()).collect(),
+            ),
+            fail_manual_for: Mutex::new(fail_manual_for.iter().map(|s| (*s).to_string()).collect()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl SourceResolver for ConfigurablePrefetchResolver {
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve(
+        &self,
+        song: &Song,
+        is_prefetch: bool,
+    ) -> Result<
+        extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        use extensions_proto::moosync::types::PlaybackDetailsRequestedResponse;
+        let provider = song
+            .song
+            .as_ref()
+            .and_then(|s| s.extension.as_deref())
+            .unwrap_or_default();
+        if is_prefetch {
+            self.prefetch_calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail_prefetch_for.lock().unwrap().contains(provider) {
+                return Err("prefetch failed".into());
+            }
+        } else if self.fail_manual_for.lock().unwrap().contains(provider) {
+            return Err("manual load failed".into());
+        }
+        Ok(PlaybackDetailsRequestedResponse {
+            url: format!(
+                "https://example.com/{}.mp3",
+                song.get_id().unwrap_or_default()
+            ),
+            ..Default::default()
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve_fallback(
+        &self,
+        _song: &Song,
+        _is_prefetch: bool,
+    ) -> Result<
+        extensions_proto::moosync::types::PlaybackDetailsRequestedResponse,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        Err("no fallback".into())
+    }
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_stops_after_two_failures_for_provider() {
+    let dummy_context = Arc::new(DummyAudioPlayerContext::new());
+    let handler =
+        PlayerHandler::new_with_contexts(vec![dummy_context], Box::new(DummyPersistContext {}));
+    let resolver = Arc::new(ConfigurablePrefetchResolver::new(&["youtube"], &[]));
+    handler.set_resolver(resolver.clone());
+    let yt_song = create_unresolved_provider_song("yt_1", "youtube");
+    let spotify_song = create_unresolved_provider_song("sp_1", "spotify");
+
+    let first = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song)
+        .await;
+    let second = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song)
+        .await;
+    let third = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song)
+        .await;
+    let other_provider = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &spotify_song)
+        .await;
+
+    assert!(first.is_none());
+    assert!(second.is_none());
+    assert!(third.is_none());
+    assert!(other_provider.is_some());
+    assert_eq!(resolver.prefetch_calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_resets_when_manual_load_succeeds() {
+    let dummy_context = Arc::new(DummyAudioPlayerContext::new());
+    let handler =
+        PlayerHandler::new_with_contexts(vec![dummy_context], Box::new(DummyPersistContext {}));
+    let resolver = Arc::new(ConfigurablePrefetchResolver::new(&["youtube"], &[]));
+    handler.set_resolver(resolver.clone());
+    let yt_song_1 = create_unresolved_provider_song("yt_1", "youtube");
+    let yt_song_2 = create_unresolved_provider_song("yt_2", "youtube");
+
+    let _ = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .await;
+    let _ = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .await;
+    let blocked = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .await;
+    resolver.fail_prefetch_for.lock().unwrap().clear();
+    handler.play_now(vec![yt_song_1]).await;
+    let after_manual_load = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_2)
+        .await;
+
+    assert!(blocked.is_none());
+    assert!(after_manual_load.is_some());
+    assert_eq!(resolver.prefetch_calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_remains_blocked_when_manual_load_fails() {
+    let dummy_context = Arc::new(DummyAudioPlayerContext::new());
+    let handler =
+        PlayerHandler::new_with_contexts(vec![dummy_context], Box::new(DummyPersistContext {}));
+    let resolver = Arc::new(ConfigurablePrefetchResolver::new(
+        &["youtube"],
+        &["youtube"],
+    ));
+    handler.set_resolver(resolver.clone());
+    let yt_song_1 = create_unresolved_provider_song("yt_1", "youtube");
+    let yt_song_2 = create_unresolved_provider_song("yt_2", "youtube");
+
+    let _ = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .await;
+    let _ = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .await;
+    handler.play_now(vec![yt_song_1]).await;
+    resolver.fail_prefetch_for.lock().unwrap().clear();
+    let after_failed_manual_load = handler
+        .prefetch
+        .prefetch_song(&handler.player.get_resolver(), &yt_song_2)
+        .await;
+
+    assert!(after_failed_manual_load.is_none());
+    assert_eq!(resolver.prefetch_calls.load(Ordering::SeqCst), 2);
+}

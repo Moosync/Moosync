@@ -39,6 +39,8 @@ rust_library(
         "src/player_data_ext_test.rs",
         "src/player_data_state.rs",
         "src/player_data_state_test.rs",
+        "src/prefetch.rs",
+        "src/prefetch_test.rs",
         "src/rodio/crossfade.rs",
         "src/rodio/crossfade_test.rs",
         "src/rodio/decoder.rs",

@@ -5,6 +5,7 @@ pub mod error;
 pub mod mux_player;
 pub mod player_data_ext;
 pub mod player_data_state;
+mod prefetch;
 mod rodio;
 mod source;
 
@@ -20,6 +21,8 @@ mod mux_player_test;
 mod player_data_ext_test;
 #[cfg(test)]
 mod player_data_state_test;
+#[cfg(test)]
+mod prefetch_test;
 #[cfg(test)]
 mod source_test;
 
@@ -39,12 +42,12 @@ pub use context::{AudioPlayerContext, RodioPlayerContext};
 #[cfg(any(test, feature = "test"))]
 pub use context::{DummyAudioPlayerContext, DummyPersistContext};
 use extensions_proto::moosync::types::{LoadingEvent, PlayerState, player_event::Event};
-use mux_player::playback_url_from_response;
 pub use mux_player::{MuxPlayer, ResolvedSongDetails};
 pub use player_data_ext::PlayerDataExt;
 pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
-use songs_proto::moosync::types::{PlaybackUrl, Song};
+use prefetch::PrefetchHandler;
+use songs_proto::moosync::types::Song;
 use source::get_valid_src;
 pub use source::{FallbackResolution, SourceResolver};
 use tokio::{
@@ -187,6 +190,7 @@ pub struct PlayerHandler {
     resolve_next_tx: UnboundedSender<()>,
     resolve_next_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>,
     fallback_state: FallbackState,
+    pub(crate) prefetch: PrefetchHandler,
     transition_seq: AtomicU64,
 }
 
@@ -239,6 +243,7 @@ impl PlayerHandler {
             let _ = transition_tx.send(());
         });
         let (resolve_next_tx, resolve_next_rx) = unbounded_channel();
+        let prefetch = PrefetchHandler::new(player_data.clone());
         let ph = Arc::new(PlayerHandler {
             player_data,
             player,
@@ -248,6 +253,7 @@ impl PlayerHandler {
             resolve_next_tx,
             resolve_next_rx: Mutex::new(Some(resolve_next_rx)),
             fallback_state: FallbackState::default(),
+            prefetch,
             transition_seq: AtomicU64::new(0),
         });
 
@@ -572,6 +578,7 @@ impl PlayerHandler {
                     if !self.is_transition_current(seq) {
                         return;
                     }
+                    self.prefetch.reset_for_song(&song);
                     self.player_data.set_is_playing(true);
                     self.player_data.emit_player_event(Event::Play(true));
                     let _ = self.resolve_next_tx.send(());
@@ -621,10 +628,13 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn load_current_song_without_metadata(&self, song: &Song) {
-        if let Err(e) = self.player.set_src(song).await {
-            tracing::error!("Failed to load song: {:?}", e);
-            let _ = self.player.stop().await;
-            self.player_data.emit_player_event(Event::Pause(true));
+        match self.player.set_src(song).await {
+            Ok(()) => self.prefetch.reset_for_song(song),
+            Err(e) => {
+                tracing::error!("Failed to load song: {:?}", e);
+                let _ = self.player.stop().await;
+                self.player_data.emit_player_event(Event::Pause(true));
+            }
         }
     }
 
@@ -912,6 +922,7 @@ impl PlayerHandler {
             self.player_data
                 .update_prefetched_playback_url(song_id.as_ref(), pb);
         }
+        self.prefetch.reset_for_song(song);
         Ok(())
     }
 
@@ -995,9 +1006,10 @@ impl PlayerHandler {
                 let mut prefetch_ticker = interval(Duration::from_secs(2));
                 loop {
                     prefetch_ticker.tick().await;
-                    for song in prefetch_worker.upcoming_songs_to_prefetch() {
-                        prefetch_worker.prefetch_song(&song).await;
-                    }
+                    prefetch_worker
+                        .prefetch
+                        .prefetch_upcoming(&prefetch_worker.player.get_resolver())
+                        .await;
                 }
             }
             .in_current_span(),
@@ -1184,10 +1196,19 @@ impl PlayerHandler {
         self.cancel_prequeued_next().await;
         let epoch = self.prequeue.epoch();
 
-        if let Some(new_pb) = self.prefetch_song(&target.song).await
+        if get_valid_src(&target.song).is_err() && self.prefetch.is_blocked(&target.song) {
+            return;
+        }
+        if let Some(new_pb) = self
+            .prefetch
+            .prefetch_song(&self.player.get_resolver(), &target.song)
+            .await
             && let Some(inner) = target.song.song.as_mut()
         {
             inner.playback_url = Some(new_pb);
+        }
+        if get_valid_src(&target.song).is_err() && self.prefetch.is_blocked(&target.song) {
+            return;
         }
         if self.prequeue.epoch() != epoch || self.player.is_transitioning() {
             return;
@@ -1276,29 +1297,5 @@ impl PlayerHandler {
             self.player_data
                 .emit_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
         }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn upcoming_songs_to_prefetch(&self) -> Vec<Song> {
-        self.player_data.upcoming_songs_to_prefetch()
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn prefetch_song(&self, song: &Song) -> Option<PlaybackUrl> {
-        if get_valid_src(song).is_ok() {
-            return None;
-        }
-        let Ok(resp) = self.player.get_resolver().resolve(song, true).await else {
-            return None;
-        };
-        if resp.url.is_empty() {
-            return None;
-        }
-        let new_pb = playback_url_from_response(&resp);
-        if let Some(song_id) = song.get_id() {
-            self.player_data
-                .update_prefetched_playback_url(song_id.as_ref(), new_pb.clone());
-        }
-        Some(new_pb)
     }
 }

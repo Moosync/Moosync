@@ -40,5 +40,6 @@
   },
   "search.exclude": {
     "**/bazel-*/**": true
-  }
+  },
+  "antigravity.enableInlineDiff": false
 }

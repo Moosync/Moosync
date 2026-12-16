@@ -58,11 +58,50 @@ fn test_to_song_model() {
 
     assert_eq!(model.id, "id123");
     assert_eq!(model.title, "Song Title");
+    assert!(!model.is_prefetched);
     assert_eq!(model.album_name, "Album Name");
     assert_eq!(model.album_coverpath_high, "https://example.com/cover.jpg");
     assert_eq!(model.artists.row_count(), 1);
     assert_eq!(model.genre.row_count(), 1);
     assert_eq!(model.duration_ms, 240_000);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_song_model_is_prefetched_tracks_valid_playback_url() {
+    let valid = Song {
+        song: Some(InnerSong {
+            id: Some("valid_pb".to_string()),
+            playback_url: Some(songs_proto::moosync::types::PlaybackUrl {
+                url: "https://example.com/valid.mp3".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut expired_pb = songs_proto::moosync::types::PlaybackUrl {
+        url: "https://example.com/expired.mp3".to_string(),
+        expires_at: Some(Default::default()),
+        ..Default::default()
+    };
+    if let Some(ts) = expired_pb.expires_at.as_mut() {
+        ts.seconds = 1;
+    }
+    let expired = Song {
+        song: Some(InnerSong {
+            id: Some("expired_pb".to_string()),
+            playback_url: Some(expired_pb),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let valid_model = SongModel::from(valid);
+    let expired_model = SongModel::from(expired);
+
+    assert!(valid_model.is_prefetched);
+    assert!(!expired_model.is_prefetched);
 }
 
 #[test]

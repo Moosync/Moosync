@@ -239,6 +239,7 @@ impl CachedStream for CachedHttpReader {
         while cache_state.store.meta.total_size.is_none()
             && cache_state.fatal_error.is_none()
             && !cache_state.stream_eof
+            && cache_state.store.meta.bitmap.is_empty()
         {
             let (next_state, timeout) = self
                 .session
@@ -252,5 +253,11 @@ impl CachedStream for CachedHttpReader {
             }
         }
         cache_state.store.meta.total_size
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_seekable(&self) -> bool {
+        let cache_state = self.session.shared.state.lock().unwrap();
+        cache_state.seekable_while_downloading || cache_state.store.meta.total_size.is_some()
     }
 }

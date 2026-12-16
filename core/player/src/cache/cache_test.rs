@@ -454,3 +454,107 @@ async fn test_cache_status_tracks_downloading_and_cached() {
     assert!(recorded.contains(&(url.clone(), AudioCacheStatus::Downloading)));
     assert!(recorded.contains(&(url, AudioCacheStatus::Cached)));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_disk_audio_cache_sabr_stream_and_offline_replay() {
+    use prost::Message;
+    use sabr::{
+        proto::{FormatId, FormatInitializationMetadata, MediaHeader},
+        ump::{PartType, write_part},
+    };
+
+    let tmp = TempDir::new("sabr_cache_test").unwrap();
+    let audio_bytes = test_mp3_bytes();
+    let split = audio_bytes.len() / 2;
+    let mut ump_body = Vec::new();
+    write_part(
+        PartType::FORMAT_INITIALIZATION_METADATA,
+        &FormatInitializationMetadata {
+            format_id: Some(FormatId {
+                itag: Some(140),
+                last_modified: Some(1000),
+                xtags: None,
+            }),
+            end_segment_num: Some(1),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        &mut ump_body,
+    )
+    .unwrap();
+    write_part(
+        PartType::MEDIA_HEADER,
+        &MediaHeader {
+            header_id: Some(1),
+            itag: Some(140),
+            lmt: Some(1000),
+            is_initialization_segment: Some(true),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        &mut ump_body,
+    )
+    .unwrap();
+    let mut init_data = vec![1u8];
+    init_data.extend_from_slice(&audio_bytes[..split]);
+    write_part(PartType::MEDIA, &init_data, &mut ump_body).unwrap();
+    write_part(PartType::MEDIA_END, &[1u8], &mut ump_body).unwrap();
+    write_part(
+        PartType::MEDIA_HEADER,
+        &MediaHeader {
+            header_id: Some(2),
+            itag: Some(140),
+            lmt: Some(1000),
+            is_initialization_segment: Some(false),
+            segment_num: Some(1),
+            start_ms: Some(0),
+            duration_ms: Some(1000),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        &mut ump_body,
+    )
+    .unwrap();
+    let mut seg_data = vec![2u8];
+    seg_data.extend_from_slice(&audio_bytes[split..]);
+    write_part(PartType::MEDIA, &seg_data, &mut ump_body).unwrap();
+    write_part(PartType::MEDIA_END, &[2u8], &mut ump_body).unwrap();
+    write_part(PartType::END_OF_TRACK, &[], &mut ump_body).unwrap();
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(ump_body))
+        .mount(&server)
+        .await;
+    let sabr_url = format!(
+        "sabr://stream?url={}%2Fsabr&ustreamer_config=AQID&itag=140&lmt=1000&mime=audio%2Fmpeg",
+        server.uri().replace(':', "%3A").replace('/', "%2F")
+    );
+    let cache = DiskAudioCacheContext::new(tmp.path().to_path_buf());
+    cache.register_key(&sabr_url, "youtube:sabr_test_vid");
+
+    let mut stream = cache
+        .open_stream(&sabr_url, None)
+        .unwrap_or_else(|e| panic!("open_stream failed: {e}"));
+    let mut downloaded = Vec::new();
+    assert_ok!(stream.read_to_end(&mut downloaded));
+    drop(stream);
+    drop(server);
+    let offline_stream_res = cache.open_stream(&sabr_url, None);
+    let mut offline_stream =
+        offline_stream_res.unwrap_or_else(|e| panic!("offline open_stream failed: {e}"));
+    let mut replayed = Vec::new();
+    assert_ok!(offline_stream.read_to_end(&mut replayed));
+
+    let persisted = SparseCacheFile::open_or_create(
+        Arc::clone(&cache.cache_manager),
+        "youtube:sabr_test_vid",
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(downloaded, audio_bytes);
+    assert!(persisted.meta.complete);
+    assert_eq!(replayed, audio_bytes);
+}

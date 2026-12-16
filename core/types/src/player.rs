@@ -199,6 +199,9 @@ pub enum AudioCacheStatus {
 
 pub trait CachedStream: Read + Seek + Send {
     fn total_size(&self) -> Option<u64>;
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_seekable(&self) -> bool { self.total_size().is_some() }
 }
 
 pub trait AudioCacheContext: Send + Sync {

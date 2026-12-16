@@ -1,9 +1,14 @@
 pub mod downloader;
+pub(crate) mod hls;
+pub(crate) mod http;
 pub mod reader;
+pub(crate) mod sabr;
 pub mod sparse_file;
 
 #[cfg(test)]
 mod cache_test;
+#[cfg(test)]
+mod hls_test;
 
 use std::{
     collections::HashMap,

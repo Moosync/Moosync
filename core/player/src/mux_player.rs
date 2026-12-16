@@ -20,12 +20,18 @@ use tokio::{
     task::AbortHandle,
 };
 use tracing::Instrument;
-use types::{player::PlaybackAudioConfig, subscription::SubscriberList};
+use types::{
+    player::{AudioCacheContext, PlaybackAudioConfig},
+    subscription::SubscriberList,
+};
 
 use crate::{
+    cache::NoopAudioCacheContext,
     context::AudioPlayerContext,
     error::PlayerError,
-    source::{SourceResolver, SourceResolverHolder, ValidSrc, get_valid_src},
+    source::{
+        SourceResolver, SourceResolverHolder, ValidSrc, get_cached_expired_src, get_valid_src,
+    },
 };
 
 struct ActivePlayer {
@@ -153,6 +159,7 @@ pub struct MuxPlayer {
     /// firing `Ended("track_id")` or `Error(...)`).
     pub on_player_event: SubscriberList<ProtoPlayerEvent>,
     source_resolver: Arc<SourceResolverHolder>,
+    audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
     playback_source: RwLock<String>,
     pub on_playback_source_changed: SubscriberList<String>,
 }
@@ -248,6 +255,7 @@ impl MuxPlayer {
             on_transition,
             on_player_event,
             source_resolver: Arc::new(SourceResolverHolder::new()),
+            audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
             playback_source: RwLock::new(String::new()),
             on_playback_source_changed: SubscriberList::new(),
         }
@@ -491,11 +499,18 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn set_audio_cache_context(&self, context: Arc<dyn types::player::AudioCacheContext>) {
+    pub fn set_audio_cache_context(&self, context: Arc<dyn AudioCacheContext>) {
+        *self.audio_cache.write().unwrap() = Arc::clone(&context);
         let players = self.players.read().unwrap().clone();
         for player in players {
             player.set_audio_cache_context(Arc::clone(&context));
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn has_completely_cached_src(&self, song: &Song) -> bool {
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        get_cached_expired_src(song, audio_cache.as_ref()).is_some()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -587,6 +602,16 @@ impl MuxPlayer {
                 );
                 return Ok(details);
             }
+        }
+
+        // 2b. If resolution failed, fall back to an expired playback URL when
+        //     it is completely cached on disk.
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref())
+            && self.load_src_locked(&mut transition, src).await.is_ok()
+        {
+            self.record_playback_source(song.song.as_ref().and_then(|s| s.extension.as_deref()));
+            return Ok(ResolvedSongDetails::default());
         }
 
         let origin_ext = song.song.as_ref().and_then(|s| s.extension.as_deref());
@@ -753,6 +778,15 @@ impl MuxPlayer {
             if let Some((idx, player)) = self.find_player_for_src(&src).await {
                 return Ok((idx, player, src.into_owned()));
             }
+        }
+
+        // 2b. If resolution failed, fall back to an expired playback URL when
+        //     it is completely cached on disk.
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref())
+            && let Some((idx, player)) = self.find_player_for_src(&src).await
+        {
+            return Ok((idx, player, src.into_owned()));
         }
 
         let origin_ext = song.song.as_ref().and_then(|s| s.extension.as_deref());

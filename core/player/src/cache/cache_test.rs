@@ -354,3 +354,56 @@ fn test_reader_preloads_two_chunks_and_discards_on_seek() {
     let reloaded_indices: Vec<usize> = reader.prefetched.iter().map(|c| c.index).collect();
     assert_eq!(reloaded_indices, vec![4, 5]);
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_completely_cached_tracks_completion_and_key_match() {
+    let cache_dir = TempDir::new("cache_complete_check").unwrap();
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    let manager = Arc::new(CacheManager::new(cache_dir.path().to_path_buf()));
+
+    assert!(!cache_ctx.is_completely_cached("https://example.com/1.mp3", Some("key-1"), None));
+
+    let mut incomplete = assert_ok!(SparseCacheFile::open_or_create(
+        Arc::clone(&manager),
+        "key-incomplete",
+        None
+    ));
+    assert_ok!(incomplete.write_chunk(0, b"partial"));
+    incomplete.meta.total_size = Some(1024);
+    assert_ok!(incomplete.persist_meta());
+    drop(incomplete);
+
+    assert!(!cache_ctx.is_completely_cached(
+        "https://example.com/2.mp3",
+        Some("key-incomplete"),
+        None
+    ));
+
+    let mut complete = assert_ok!(SparseCacheFile::open_or_create(
+        Arc::clone(&manager),
+        "key-complete",
+        Some(hash_key("secret"))
+    ));
+    assert_ok!(complete.write_chunk(0, b"full"));
+    complete.meta.total_size = Some(4);
+    assert!(complete.meta.check_complete());
+    assert_ok!(complete.persist_meta());
+    drop(complete);
+
+    assert!(cache_ctx.is_completely_cached(
+        "https://example.com/3.mp3",
+        Some("key-complete"),
+        Some("secret")
+    ));
+    assert!(!cache_ctx.is_completely_cached(
+        "https://example.com/3.mp3",
+        Some("key-complete"),
+        Some("wrong")
+    ));
+    assert!(!cache_ctx.is_completely_cached(
+        "https://example.com/3.mp3",
+        Some("key-complete"),
+        None
+    ));
+}

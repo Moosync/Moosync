@@ -1,24 +1,28 @@
 use std::{
     error::Error,
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use assertables::{assert_err, assert_ok};
 use async_trait::async_trait;
+use cache::CacheManager;
 use extensions_proto::moosync::types::{
     PlaybackDetailsRequestedResponse, PlayerState, player_event::Event,
 };
 use rstest::{fixture, rstest};
-use songs_proto::moosync::types::{InnerSong, Song};
+use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
+use tempdir::TempDir;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing_test::traced_test;
 use types::subscription::SubscriberList;
 
 use crate::{
+    cache::{DiskAudioCacheContext, sparse_file::SparseCacheFile},
     context::{AudioPlayerContext, DummyAudioPlayerContext},
     error::PlayerError,
     mux_player::MuxPlayer,
@@ -685,6 +689,8 @@ struct TrackingPlayer {
     scheme: &'static str,
     stop_count: Arc<AtomicUsize>,
     events_tx: Mutex<Option<UnboundedSender<Event>>>,
+    last_src: Mutex<Option<String>>,
+    last_prefetch_src: Mutex<Option<String>>,
 }
 
 impl TrackingPlayer {
@@ -694,6 +700,8 @@ impl TrackingPlayer {
             scheme,
             stop_count: Arc::new(AtomicUsize::new(0)),
             events_tx: Mutex::new(None),
+            last_src: Mutex::new(None),
+            last_prefetch_src: Mutex::new(None),
         }
     }
 
@@ -713,11 +721,20 @@ impl AudioPlayerContext for TrackingPlayer {
     async fn can_play(&self, src: &ValidSrc<'_>) -> bool { src.inner().starts_with(self.scheme) }
     async fn set_src<'a>(
         &self,
-        _src: ValidSrc<'a>,
+        src: ValidSrc<'a>,
         events_tx: UnboundedSender<Event>,
     ) -> Result<(), PlayerError> {
+        *self.last_src.lock().unwrap() = Some(src.inner().into_owned());
         *self.events_tx.lock().unwrap() = Some(events_tx);
         Ok(())
+    }
+    async fn prefetch_next<'a>(
+        &self,
+        src: ValidSrc<'a>,
+        _events_tx: UnboundedSender<Event>,
+    ) -> Result<bool, PlayerError> {
+        *self.last_prefetch_src.lock().unwrap() = Some(src.inner().into_owned());
+        Ok(true)
     }
     async fn play(&self) -> Result<(), PlayerError> { Ok(()) }
     async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
@@ -944,4 +961,147 @@ async fn test_mux_player_playback_source_string() {
 
     assert_eq!(resolved, "Resolved by: ext_a • Player: dummy");
     assert_eq!(cleared, "");
+}
+
+fn write_complete_cache_entry(cache_dir: &Path, cache_key: &str) {
+    let manager = Arc::new(CacheManager::new(cache_dir.to_path_buf()));
+    let mut store = SparseCacheFile::open_or_create(manager, cache_key, None).unwrap();
+    store.write_chunk(0, b"cached-audio").unwrap();
+    store.meta.total_size = Some(12);
+    assert!(store.meta.check_complete());
+    store.persist_meta().unwrap();
+}
+
+fn expired_song(url: &str, cache_key: Option<&str>) -> Song {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let mut playback_url = PlaybackUrl {
+        url: url.to_string(),
+        expires_at: Some(Default::default()),
+        decryption_key: None,
+        cache_key: cache_key.map(str::to_string),
+    };
+    if let Some(ts) = playback_url.expires_at.as_mut() {
+        ts.seconds = now_secs - 60;
+    }
+    Song {
+        song: Some(InnerSong {
+            id: Some("expired_cached_song".to_string()),
+            extension: Some("ext_a".to_string()),
+            playback_url: Some(playback_url),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_expired_cached_url_plays_when_resolve_fails() {
+    let tmp = TempDir::new("mux_expired_cached_fail").unwrap();
+    write_complete_cache_entry(tmp.path(), "stable-key-1");
+    let player = Arc::new(TrackingPlayer::new("tracking", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player.clone()]);
+    mux.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(
+        tmp.path().to_path_buf(),
+    )));
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = expired_song("https://example.com/expired.mp3", Some("stable-key-1"));
+
+    let result = mux.load_song(&song).await;
+
+    assert_ok!(result);
+    assert_eq!(
+        player.last_src.lock().unwrap().as_deref(),
+        Some("https://example.com/expired.mp3")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_expired_cached_url_prefers_new_url_when_resolve_succeeds() {
+    let tmp = TempDir::new("mux_expired_cached_ok").unwrap();
+    write_complete_cache_entry(tmp.path(), "stable-key-2");
+    let player = Arc::new(TrackingPlayer::new("tracking", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player.clone()]);
+    mux.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(
+        tmp.path().to_path_buf(),
+    )));
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: Some("https://example.com/fresh.mp3".to_string()),
+        fallback_url: None,
+    }));
+    let song = expired_song("https://example.com/expired.mp3", Some("stable-key-2"));
+
+    let result = mux.load_song_with_details(&song).await;
+
+    let details = result.unwrap();
+    assert_eq!(
+        player.last_src.lock().unwrap().as_deref(),
+        Some("https://example.com/fresh.mp3")
+    );
+    assert_eq!(
+        details.playback_url.as_ref().map(|p| p.url.as_str()),
+        Some("https://example.com/fresh.mp3")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_expired_uncached_url_does_not_play_when_resolve_fails() {
+    let tmp = TempDir::new("mux_expired_uncached").unwrap();
+    let player = Arc::new(TrackingPlayer::new("tracking", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player.clone()]);
+    mux.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(
+        tmp.path().to_path_buf(),
+    )));
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = expired_song("https://example.com/expired.mp3", Some("missing-key"));
+
+    let result = mux.load_song(&song).await;
+
+    assert_err!(result);
+    assert!(player.last_src.lock().unwrap().is_none());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_expired_cached_url_prefetch_next_song_falls_back_when_resolve_fails() {
+    let tmp = TempDir::new("mux_expired_cached_prefetch").unwrap();
+    write_complete_cache_entry(tmp.path(), "stable-key-3");
+    let player = Arc::new(TrackingPlayer::new("tracking", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player.clone()]);
+    mux.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(
+        tmp.path().to_path_buf(),
+    )));
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = expired_song("https://example.com/expired.mp3", Some("stable-key-3"));
+
+    let result = mux.prefetch_next_song(&song).await;
+
+    assert_ok!(result.as_ref());
+    assert!(result.unwrap());
+    assert_eq!(
+        player.last_prefetch_src.lock().unwrap().as_deref(),
+        Some("https://example.com/expired.mp3")
+    );
 }

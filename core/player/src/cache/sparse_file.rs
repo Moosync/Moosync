@@ -215,6 +215,30 @@ impl SparseCacheFile {
         })
     }
 
+    /// Returns `true` when `.part` and `.meta` exist on disk, match
+    /// `decryption_key_hash`, and `meta.complete` is `true`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_complete(
+        cache_manager: &CacheManager,
+        cache_key: &str,
+        decryption_key_hash: Option<&str>,
+    ) -> bool {
+        let audio_dir = cache_manager.audio_cache_dir();
+        let safe_name = hash_key(cache_key);
+        let part_path = audio_dir.join(format!("{safe_name}.part"));
+        if !part_path.exists() {
+            return false;
+        }
+        let meta_path = audio_dir.join(format!("{safe_name}.meta"));
+        let Ok(bytes) = fs::read(&meta_path) else {
+            return false;
+        };
+        let Ok(parsed) = serde_json::from_slice::<ChunkMeta>(&bytes) else {
+            return false;
+        };
+        parsed.complete && parsed.decryption_key_hash.as_deref() == decryption_key_hash
+    }
+
     /// Writes `.meta` to disk and syncs the `.part` entry in [`CacheManager`].
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn persist_meta(&self) -> IoResult<()> {

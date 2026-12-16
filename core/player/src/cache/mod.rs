@@ -18,7 +18,7 @@ use types::player::{AudioCacheContext, CachedStream};
 use self::{
     downloader::{ChunkCacheSession, SessionShared},
     reader::CachedHttpReader,
-    sparse_file::hash_key,
+    sparse_file::{SparseCacheFile, hash_key},
 };
 
 /// Fallback audio cache context used when caching is disabled.
@@ -133,5 +133,24 @@ impl AudioCacheContext for DiskAudioCacheContext {
 
         let session = self.acquire_session(url, &cache_key, decryption_key_hash)?;
         Ok(Box::new(CachedHttpReader::new(session)))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_completely_cached(
+        &self,
+        url: &str,
+        cache_key: Option<&str>,
+        decryption_key: Option<&str>,
+    ) -> bool {
+        let resolved_key = cache_key
+            .filter(|k| !k.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| self.resolve_cache_key(url));
+        let decryption_key_hash = decryption_key.map(hash_key);
+        SparseCacheFile::is_complete(
+            &self.cache_manager,
+            &resolved_key,
+            decryption_key_hash.as_deref(),
+        )
     }
 }

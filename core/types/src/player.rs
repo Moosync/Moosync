@@ -200,6 +200,15 @@ pub trait AudioCacheContext: Send + Sync {
         url: &str,
         decryption_key: Option<&str>,
     ) -> std::io::Result<Box<dyn CachedStream>>;
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_completely_cached(
+        &self,
+        _url: &str,
+        _cache_key: Option<&str>,
+        _decryption_key: Option<&str>,
+    ) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -7,7 +7,7 @@ use std::{
 use async_trait::async_trait;
 use extensions_proto::moosync::types::PlaybackDetailsRequestedResponse;
 use songs_proto::moosync::types::Song;
-pub use types::player::ValidSrc;
+pub use types::player::{AudioCacheContext, ValidSrc};
 use types::prelude::SongsExt;
 
 use crate::error::PlayerError;
@@ -37,6 +37,29 @@ pub(crate) fn get_valid_src(song: &'_ Song) -> Result<ValidSrc<'_>, PlayerError>
         ));
     }
     Err(PlayerError::NoSrcFound(Box::new(song.clone())))
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn get_cached_expired_src<'a>(
+    song: &'a Song,
+    audio_cache: &dyn AudioCacheContext,
+) -> Option<ValidSrc<'a>> {
+    let pb = song.song.as_ref()?.playback_url.as_ref()?;
+    if pb.url.is_empty() {
+        return None;
+    }
+    if audio_cache.is_completely_cached(
+        pb.url.as_str(),
+        pb.cache_key.as_deref(),
+        pb.decryption_key.as_deref(),
+    ) {
+        return Some(ValidSrc::new_url_with_cache_key(
+            pb.url.as_str(),
+            pb.decryption_key.clone(),
+            pb.cache_key.clone(),
+        ));
+    }
+    None
 }
 
 pub struct FallbackResolution {

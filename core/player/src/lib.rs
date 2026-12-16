@@ -1176,6 +1176,11 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn has_playable_src(&self, song: &Song) -> bool {
+        get_valid_src(song).is_ok() || self.player.has_completely_cached_src(song)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn resolve_and_prequeue_next(&self) {
         if self.player.is_transitioning() {
             return;
@@ -1188,7 +1193,7 @@ impl PlayerHandler {
             && existing.origin == target.origin
             && existing.song.get_id().is_some()
             && existing.song.get_id() == target.song.get_id()
-            && get_valid_src(&target.song).is_ok()
+            && self.has_playable_src(&target.song)
         {
             return;
         }
@@ -1196,7 +1201,7 @@ impl PlayerHandler {
         self.cancel_prequeued_next().await;
         let epoch = self.prequeue.epoch();
 
-        if get_valid_src(&target.song).is_err() && self.prefetch.is_blocked(&target.song) {
+        if !self.has_playable_src(&target.song) && self.prefetch.is_blocked(&target.song) {
             return;
         }
         if let Some(new_pb) = self
@@ -1207,7 +1212,7 @@ impl PlayerHandler {
         {
             inner.playback_url = Some(new_pb);
         }
-        if get_valid_src(&target.song).is_err() && self.prefetch.is_blocked(&target.song) {
+        if !self.has_playable_src(&target.song) && self.prefetch.is_blocked(&target.song) {
             return;
         }
         if self.prequeue.epoch() != epoch || self.player.is_transitioning() {
@@ -1261,7 +1266,7 @@ impl PlayerHandler {
         }
 
         if let Some(target) = self.prequeue.get() {
-            if !self.is_prequeued_track_valid(&target) || get_valid_src(&target.song).is_err() {
+            if !self.is_prequeued_track_valid(&target) || !self.has_playable_src(&target.song) {
                 self.prequeue.invalidate();
                 self.resolve_and_prequeue_next().await;
             }

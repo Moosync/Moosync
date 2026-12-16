@@ -225,6 +225,7 @@ impl From<(Song, Option<&ExtensionDetail>)> for SongModel {
                 .unwrap_or_default()
                 .into(),
             is_prefetched,
+            is_prefetching: false,
             song_cover_path_low: inner
                 .as_ref()
                 .and_then(|s| s.song_cover_path_low.as_deref())

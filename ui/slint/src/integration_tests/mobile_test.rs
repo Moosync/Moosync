@@ -3081,6 +3081,31 @@ async fn do_mobile_queue_prefetched_indicator(
     assert_eq!(player_handler.player_data.get_queue().len(), 2);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_prefetching_indicator(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let mut unprefetched = create_test_song("m_pf_active", "Mobile Prefetching", "Album", "Artist");
+    unprefetched.song.as_mut().unwrap().playback_url = None;
+    let player_handler = state_manager.get_player_handler();
+    player_handler.play_now(vec![unprefetched]).await;
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+
+    let mut active_ids = std::collections::HashSet::new();
+    active_ids.insert("m_pf_active".to_string());
+    player_handler.on_prefetching_changed().emit(active_ids);
+    let dot_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Prefetching").count() == 1
+    })
+    .await;
+
+    assert!(dot_visible);
+    let queue_model = main_window.global::<QueuePageProps>().get_queue();
+    assert!(queue_model.row_data(0).unwrap().is_prefetching);
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -3129,4 +3154,5 @@ integration_test!(
     test_mobile_now_playing_playback_source_subtitle => do_mobile_now_playing_playback_source_subtitle,
     test_mobile_now_playing_cache_status_subtitle => do_mobile_now_playing_cache_status_subtitle,
     test_mobile_queue_prefetched_indicator => do_mobile_queue_prefetched_indicator,
+    test_mobile_queue_prefetching_indicator => do_mobile_queue_prefetching_indicator,
 );

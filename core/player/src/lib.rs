@@ -330,6 +330,16 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_prefetching_song_ids(&self) -> HashSet<String> {
+        self.prefetch.get_prefetching_song_ids()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn on_prefetching_changed(&self) -> &SubscriberList<HashSet<String>> {
+        &self.prefetch.on_prefetching_changed
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_player_state(&self) -> i32 { self.player.get_player_state() as i32 }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -578,6 +578,33 @@ async fn do_queue_prefetched_indicator(main_window: MainWindow, state_manager: S
     assert_eq!(player_handler.player_data.get_queue().len(), 2);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_queue_prefetching_indicator(main_window: MainWindow, state_manager: StateManager) {
+    let mut unprefetched = create_test_song("q_pf_active", "Prefetching Song", "Album", "Artist");
+    unprefetched.song.as_mut().unwrap().playback_url = None;
+    let player_handler = state_manager.get_player_handler();
+    player_handler.play_now(vec![unprefetched]).await;
+
+    let queue_button = ElementHandle::find_by_accessible_label(&main_window, "Queue")
+        .next()
+        .unwrap();
+    click_element(&queue_button).await;
+    let opened = wait_until(|| main_window.global::<QueuePageProps>().get_show_queue()).await;
+    assert!(opened);
+
+    let mut active_ids = std::collections::HashSet::new();
+    active_ids.insert("q_pf_active".to_string());
+    player_handler.on_prefetching_changed().emit(active_ids);
+    let dot_visible = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Prefetching").count() == 1
+    })
+    .await;
+
+    assert!(dot_visible);
+    let queue_model = main_window.global::<QueuePageProps>().get_queue();
+    assert!(queue_model.row_data(0).unwrap().is_prefetching);
+}
+
 integration_test!(
     test_queue_toggle_overlay => do_queue_toggle_overlay,
     test_queue_display_items => do_queue_display_items,
@@ -590,4 +617,5 @@ integration_test!(
     test_queue_playback_source_subtitle => do_queue_playback_source_subtitle,
     test_queue_cache_status_subtitle => do_queue_cache_status_subtitle,
     test_queue_prefetched_indicator => do_queue_prefetched_indicator,
+    test_queue_prefetching_indicator => do_queue_prefetching_indicator,
 );

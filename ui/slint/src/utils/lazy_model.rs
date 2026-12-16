@@ -709,6 +709,7 @@ impl LazyModel for SongModel {
             self.playback_url = updated.playback_url;
         }
         self.is_prefetched = updated.is_prefetched;
+        self.is_prefetching = updated.is_prefetching;
         if !updated.coverPathUrlLow.is_empty() && self.coverPathUrlLow != updated.coverPathUrlLow {
             self.coverPathUrlLow = updated.coverPathUrlLow;
             self.coverPathLow = Image::default();

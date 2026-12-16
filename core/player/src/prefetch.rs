@@ -1,7 +1,10 @@
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+};
 
 use songs_proto::moosync::types::{PlaybackUrl, Song};
-use types::prelude::SongsExt;
+use types::{prelude::SongsExt, subscription::SubscriberList};
 
 use crate::{
     mux_player::playback_url_from_response,
@@ -34,9 +37,49 @@ impl PrefetchFailureTracker {
     fn reset(&self, provider: &str) { self.failures.lock().unwrap().remove(provider); }
 }
 
+struct PrefetchingGuard {
+    song_id: String,
+    active_ids: Arc<Mutex<HashSet<String>>>,
+    on_changed: SubscriberList<HashSet<String>>,
+}
+
+impl PrefetchingGuard {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn enter(
+        song_id: String,
+        active_ids: &Arc<Mutex<HashSet<String>>>,
+        on_changed: &SubscriberList<HashSet<String>>,
+    ) -> Self {
+        let snapshot = {
+            let mut guard = active_ids.lock().unwrap();
+            guard.insert(song_id.clone());
+            guard.clone()
+        };
+        on_changed.emit(snapshot);
+        Self {
+            song_id,
+            active_ids: Arc::clone(active_ids),
+            on_changed: on_changed.clone(),
+        }
+    }
+}
+
+impl Drop for PrefetchingGuard {
+    fn drop(&mut self) {
+        let snapshot = {
+            let mut guard = self.active_ids.lock().unwrap();
+            guard.remove(&self.song_id);
+            guard.clone()
+        };
+        self.on_changed.emit(snapshot);
+    }
+}
+
 pub(crate) struct PrefetchHandler {
     player_data: PlayerDataState,
     failures: PrefetchFailureTracker,
+    prefetching_song_ids: Arc<Mutex<HashSet<String>>>,
+    pub(crate) on_prefetching_changed: SubscriberList<HashSet<String>>,
 }
 
 impl PrefetchHandler {
@@ -45,7 +88,14 @@ impl PrefetchHandler {
         Self {
             player_data,
             failures: PrefetchFailureTracker::default(),
+            prefetching_song_ids: Arc::new(Mutex::new(HashSet::new())),
+            on_prefetching_changed: SubscriberList::new(),
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn get_prefetching_song_ids(&self) -> HashSet<String> {
+        self.prefetching_song_ids.lock().unwrap().clone()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -90,6 +140,13 @@ impl PrefetchHandler {
         {
             return None;
         }
+        let _guard = song.get_id().map(|id| {
+            PrefetchingGuard::enter(
+                id.into_owned(),
+                &self.prefetching_song_ids,
+                &self.on_prefetching_changed,
+            )
+        });
         let resp = match resolver.resolve(song, true).await {
             Ok(resp) if !resp.url.is_empty() => resp,
             Ok(_) | Err(_) => {

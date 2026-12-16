@@ -70,11 +70,18 @@ impl MprisHook {
         mpris_holder: &Arc<MprisHolder>,
     ) {
         let mpris = mpris_holder.clone();
+        let player_data = player_handler.player_data.clone();
         player_handler
             .player_data
             .on_player_event
             .listen(move |event| {
                 if let Some(ref ev) = event.event {
+                    if matches!(ev, PlayerEvent::Play(_) | PlayerEvent::Pause(_))
+                        && let Some(song) = player_data.current_song()
+                        && let Err(e) = mpris.set_metadata(&song)
+                    {
+                        tracing::error!("Failed to sync MPRIS metadata on playback event: {:?}", e);
+                    }
                     let res = match ev {
                         PlayerEvent::Play(_) => mpris.set_playback_state(PlayerState::Playing),
                         PlayerEvent::Pause(_) => mpris.set_playback_state(PlayerState::Paused),

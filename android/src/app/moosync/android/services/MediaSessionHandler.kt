@@ -132,17 +132,18 @@ class MediaSessionHandler(private val mContext: Context) {
             .putString(MediaMetadata.METADATA_KEY_ALBUM, albumName ?: "")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
 
+        mMediaSession.setMetadata(builder.build())
+
         if (thumbnailUri != null) {
             mExecutor.submit {
                 val bitmap = loadThumbnailBitmap(thumbnailUri)
                 if (bitmap != null) {
                     builder.putBitmap(MediaMetadata.METADATA_KEY_ART, bitmap)
+                    mMediaSession.setMetadata(builder.build())
                 }
-                mMediaSession.setMetadata(builder.build())
                 onBitmapLoaded?.invoke(bitmap)
             }
         } else {
-            mMediaSession.setMetadata(builder.build())
             onBitmapLoaded?.invoke(null)
         }
     }

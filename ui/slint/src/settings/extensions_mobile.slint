@@ -126,6 +126,9 @@ export component ExtensionItemMobile inherits Rectangle {
                     if root.item.loading: Spinner {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
+                        progress: root.item.download_progress;
+                        width: root.item.download_progress >= 0.0 ? 36px : Theme.iconSizeMd;
+                        height: root.item.download_progress >= 0.0 ? 36px : Theme.iconSizeMd;
                     }
                 }
 

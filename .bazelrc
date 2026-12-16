@@ -8,7 +8,7 @@ common:linux --incompatible_strict_action_env
 startup --windows_enable_symlinks
 build --enable_runfiles
 build:windows --spawn_strategy=local
-common --registry=https://raw.githubusercontent.com/bazelbuild/bazel-central-registry/main
+# common --registry=https://raw.githubusercontent.com/bazelbuild/bazel-central-registry/main
 
 # Per-contributor overrides (gitignored). See .bazelrc.local.example.
 try-import %workspace%/.bazelrc.local

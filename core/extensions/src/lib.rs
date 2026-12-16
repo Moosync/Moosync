@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     env, fs,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, OnceLock},
@@ -174,6 +174,33 @@ impl PartialEq for ExtensionInfo {
 
 impl Eq for ExtensionInfo {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionInstallStage {
+    Downloading,
+    Installing,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtensionInstallProgress {
+    pub package_name: String,
+    pub stage: ExtensionInstallStage,
+    pub progress: Option<f32>,
+}
+
+struct InstallProgressGuard<'a> {
+    handler: &'a ExtensionHandler,
+    package_name: Option<String>,
+}
+
+impl Drop for InstallProgressGuard<'_> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn drop(&mut self) {
+        if let Some(package_name) = self.package_name.take() {
+            self.handler.clear_install_progress(&package_name);
+        }
+    }
+}
+
 #[derive(Default)]
 struct ExtensionConfig {
     remote_manifests: Vec<ExtensionManifest>,
@@ -191,8 +218,10 @@ pub struct ExtensionHandler {
     pub on_accounts_updated: SubscriberList<Option<String>>,
     pub on_preferences_updated: SubscriberList<String>,
     pub on_unsigned_extension: SubscriberList<UnsignedExtension>,
+    pub on_extension_install_progress: SubscriberList<ExtensionInstallProgress>,
     remote: Arc<RemoteExtensions>,
     config: Mutex<ExtensionConfig>,
+    installing: Mutex<HashMap<String, ExtensionInstallProgress>>,
     discovery: Arc<DiscoveryState>,
 }
 
@@ -216,8 +245,10 @@ impl ExtensionHandler {
             on_accounts_updated: SubscriberList::new(),
             on_preferences_updated: SubscriberList::new(),
             on_unsigned_extension: SubscriberList::new(),
+            on_extension_install_progress: SubscriberList::new(),
             remote,
             config: Mutex::new(ExtensionConfig::default()),
+            installing: Mutex::new(HashMap::new()),
             discovery: Arc::new(DiscoveryState::new()),
         }
     }
@@ -370,26 +401,75 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_install_progress(&self) -> HashMap<String, ExtensionInstallProgress> {
+        self.installing.lock().unwrap().clone()
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn set_install_progress(
+        &self,
+        package_name: &str,
+        stage: ExtensionInstallStage,
+        progress: Option<f32>,
+    ) {
+        let entry = ExtensionInstallProgress {
+            package_name: package_name.to_string(),
+            stage,
+            progress,
+        };
+        self.installing
+            .lock()
+            .unwrap()
+            .insert(package_name.to_string(), entry.clone());
+        self.on_extension_install_progress.emit(entry);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn clear_install_progress(&self, package_name: &str) {
+        self.installing.lock().unwrap().remove(package_name);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn install_extension(&self, info: ExtensionInfo) -> Result<(), ExtensionError> {
+        let mut install_guard = InstallProgressGuard {
+            handler: self,
+            package_name: None,
+        };
         let (ext_path, registry_name, should_cleanup_ext_path, expected_remote, registry_key) =
             match info {
                 ExtensionInfo::Local(_) => {
                     return Ok(());
                 }
                 ExtensionInfo::Remote(manifest) => {
+                    let package_name = manifest.package_name.clone();
+                    install_guard.package_name = Some(package_name.clone());
+                    self.set_install_progress(
+                        &package_name,
+                        ExtensionInstallStage::Downloading,
+                        None,
+                    );
                     let reg = manifest
                         .registry
                         .clone()
                         .unwrap_or_else(|| "remote".to_string());
                     let key = self.remote.get_registry_key(&reg)?;
                     let expected = (manifest.package_name.clone(), manifest.version.clone());
-                    (
-                        self.remote.download_extension(manifest).await?,
-                        reg,
-                        true,
-                        Some(expected),
-                        key,
-                    )
+                    let downloaded = self
+                        .remote
+                        .download_extension_with_progress(manifest, |progress| {
+                            self.set_install_progress(
+                                &package_name,
+                                ExtensionInstallStage::Downloading,
+                                progress,
+                            );
+                        })
+                        .await?;
+                    self.set_install_progress(
+                        &package_name,
+                        ExtensionInstallStage::Installing,
+                        None,
+                    );
+                    (downloaded, reg, true, Some(expected), key)
                 }
                 ExtensionInfo::LocalPath(path) => (path, "local".to_string(), false, None, None),
             };
@@ -458,6 +538,7 @@ impl ExtensionHandler {
         } else {
             self.load_extension(&installed_manifest_path, true)?;
         }
+        drop(install_guard);
         self.trigger_extensions_updated();
 
         Ok(())

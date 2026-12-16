@@ -4,5 +4,6 @@
     "mattstark.bazel-rust-analyzer",
     "rust-lang.rust-analyzer",
     "slint.slint",
+    "ovenoboyo.simple-jj",
   ],
 }

@@ -237,6 +237,19 @@ impl RemoteExtensions {
         &self,
         ext_manifest: ExtensionManifest,
     ) -> Result<PathBuf, ExtensionError> {
+        self.download_extension_with_progress(ext_manifest, |_| {})
+            .await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn download_extension_with_progress<F>(
+        &self,
+        ext_manifest: ExtensionManifest,
+        mut on_progress: F,
+    ) -> Result<PathBuf, ExtensionError>
+    where
+        F: FnMut(Option<f32>) + Send,
+    {
         let matched_build = select_compatible_build(
             &ext_manifest.builds,
             env::consts::OS,
@@ -262,20 +275,36 @@ impl RemoteExtensions {
 
         tracing::info!("parsed url {}. Saving at {:?}", parsed_url, file_path);
 
-        let mut stream = self
+        let response = self
             .client
             .get(parsed_url)
             .send()
             .await?
-            .error_for_status()?
-            .bytes_stream();
+            .error_for_status()?;
+        let total_bytes = response.content_length().filter(|&len| len > 0);
+        if total_bytes.is_some() {
+            on_progress(Some(0.0));
+        }
+        let mut stream = response.bytes_stream();
         let mut file = File::create(file_path.clone()).await?;
         let mut hasher = Sha256::new();
+        let mut downloaded_bytes: u64 = 0;
+        let mut last_percent: Option<u64> = total_bytes.map(|_| 0);
 
         while let Some(chunk_result) = stream.next().await {
             let chunk = chunk_result?;
             hasher.update(&chunk);
             file.write_all(&chunk).await?;
+            downloaded_bytes += chunk.len() as u64;
+            if let Some(total) = total_bytes {
+                let percent = ((downloaded_bytes * 100) / total).min(100);
+                if last_percent != Some(percent) {
+                    last_percent = Some(percent);
+                    on_progress(Some(
+                        (downloaded_bytes as f32 / total as f32).clamp(0.0, 1.0),
+                    ));
+                }
+            }
         }
         file.flush().await?;
 

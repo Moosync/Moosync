@@ -219,7 +219,12 @@ async fn test_extensions_page_handler_render_and_preferences(
     let extensions = vec![extensions::ExtensionInfo::Local(detail)];
     let cache_dir = sm.get_cache_dir();
 
-    ExtensionsPageHandler::render_extensions(&main_window, extensions, cache_dir);
+    ExtensionsPageHandler::render_extensions(
+        &main_window,
+        extensions,
+        cache_dir,
+        std::collections::HashMap::new(),
+    );
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
     let props = main_window.global::<ExtensionsPageProps>();
@@ -261,5 +266,74 @@ async fn test_extensions_page_handler_keeps_unsigned_listener_alive(
     let handler = ExtensionsPageHandler::new(&main_window, &sm);
     assert_eq!(handler.cancel_handles_len(), 0);
     handler.initialize();
-    assert_eq!(handler.cancel_handles_len(), 4);
+    assert_eq!(handler.cancel_handles_len(), 5);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_restores_spinner_and_download_progress(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let downloading_manifest = extensions_proto::moosync::types::ExtensionManifest {
+        display_name: "Spotify".to_string(),
+        package_name: "app.moosync.spotify".to_string(),
+        version: "1.0.0".to_string(),
+        ..Default::default()
+    };
+    let installing_manifest = extensions_proto::moosync::types::ExtensionManifest {
+        display_name: "Other".to_string(),
+        package_name: "app.moosync.other".to_string(),
+        version: "1.0.0".to_string(),
+        ..Default::default()
+    };
+    let extensions = vec![
+        extensions::ExtensionInfo::Remote(downloading_manifest),
+        extensions::ExtensionInfo::Remote(installing_manifest),
+    ];
+    let mut progress_map = std::collections::HashMap::new();
+    progress_map.insert(
+        "app.moosync.spotify".to_string(),
+        extensions::ExtensionInstallProgress {
+            package_name: "app.moosync.spotify".to_string(),
+            stage: extensions::ExtensionInstallStage::Downloading,
+            progress: Some(0.42),
+        },
+    );
+    progress_map.insert(
+        "app.moosync.other".to_string(),
+        extensions::ExtensionInstallProgress {
+            package_name: "app.moosync.other".to_string(),
+            stage: extensions::ExtensionInstallStage::Installing,
+            progress: None,
+        },
+    );
+    let cache_dir = sm.get_cache_dir();
+
+    ExtensionsPageHandler::render_extensions(&main_window, extensions, cache_dir, progress_map);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let model = main_window.global::<ExtensionsPageProps>().get_extensions();
+    assert_eq!(model.row_count(), 2);
+    let mut items = Vec::new();
+    for idx in 0..model.row_count() {
+        items.push(model.row_data(idx).unwrap());
+    }
+    let spotify = items
+        .iter()
+        .find(|i| i.package_name == "app.moosync.spotify")
+        .unwrap();
+    let other = items
+        .iter()
+        .find(|i| i.package_name == "app.moosync.other")
+        .unwrap();
+    assert!(spotify.loading);
+    assert!(spotify.is_installed);
+    assert!((spotify.download_progress - 0.42).abs() < 1e-5);
+    assert!(other.loading);
+    assert!(other.is_installed);
+    assert!(other.download_progress < 0.0);
 }

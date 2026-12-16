@@ -7,34 +7,19 @@
   "bazel.buildifier.fixOnFormat": true,
   // Android SDK/NDK env vars are inherited from the user's shell via .bazelrc
   // (--repo_env=ANDROID_HOME, --repo_env=ANDROID_NDK_HOME). Do not override here.
-  "rust-analyzer.check.overrideCommand": [
-    "${workspaceFolder}/.vscode/.rules_rust_analyzer/flycheck.exe",
-    "--saved-file",
-    "$saved_file"
-  ],
+  "rust-analyzer.check.overrideCommand": ["${workspaceFolder}/.vscode/.rules_rust_analyzer/flycheck.exe", "--saved-file", "$saved_file"],
   // "rust-analyzer.cargo.target": "x86_64-linux-android",
   "rust-analyzer.rustfmt.extraArgs": [
     "+nightly"
   ],
   "rust-analyzer.workspace.discoverConfig": {
-    "command": [
-      "${workspaceFolder}/.vscode/.rules_rust_analyzer/discover_bazel_rust_project.exe",
-      "{arg}"
-    ],
-    "filesToWatch": [
-      "BUILD",
-      "BUILD.bazel",
-      "MODULE.bazel",
-      "WORKSPACE",
-      "WORKSPACE.bazel"
-    ],
+    "command": ["${workspaceFolder}/.vscode/.rules_rust_analyzer/discover_bazel_rust_project.exe", "{arg}"],
+    "filesToWatch": ["BUILD", "BUILD.bazel", "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"],
     "progressLabel": "rules_rust"
   },
   "rust-analyzer.server.path": "${workspaceFolder}/.vscode/.rules_rust_analyzer/rust_analyzer.exe",
   "rust-analyzer.procMacro.server": "${workspaceFolder}/.vscode/.rules_rust_analyzer/rust_analyzer_proc_macro_srv.exe",
-  "rust-analyzer.rustfmt.overrideCommand": [
-    "${workspaceFolder}/.vscode/.rules_rust_analyzer/rustfmt.exe"
-  ],
+  "rust-analyzer.rustfmt.overrideCommand": ["${workspaceFolder}/.vscode/.rules_rust_analyzer/rustfmt.exe"],
   "files.watcherExclude": {
     "**/bazel-*/**": true
   },

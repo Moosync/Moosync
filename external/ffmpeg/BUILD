@@ -104,6 +104,8 @@ configure_make(
         "//conditions:default": [
             # Required so static archives can be linked into PIE executables (modern gcc default).
             "--enable-pic",
+            "--cc=clang",
+            "--cxx=clang++",
             "--extra-libs=\"-lvorbis -lvorbisenc -lvorbisfile -logg -lm -lpthread\"",
         ],
     }),

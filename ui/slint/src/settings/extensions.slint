@@ -162,7 +162,11 @@ component ExtensionsManifest inherits VerticalLayout {
                             if item.loading: VerticalLayout {
                                 alignment: center;
 
-                                Spinner { }
+                                Spinner {
+                                    progress: item.download_progress;
+                                    width: item.download_progress >= 0.0 ? 36px : Theme.iconSizeMd;
+                                    height: item.download_progress >= 0.0 ? 36px : Theme.iconSizeMd;
+                                }
                             }
 
                             VerticalLayout {

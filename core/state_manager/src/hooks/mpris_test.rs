@@ -481,3 +481,39 @@ async fn test_mpris_hook_relative_seek_get_pos_error(
         "Failed to get current position for MPRIS seek"
     ));
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mpris_hook_syncs_metadata_on_pause_with_current_song(
+    state_manager_context: TestStateManagerContext,
+) {
+    let TestStateManagerContext { state_manager, .. } = state_manager_context;
+    let hook = MprisHook::new();
+    hook.on_startup(&state_manager)
+        .await
+        .expect("on_startup failed");
+    let player_handler = state_manager.plugins.get::<PlayerHandler>();
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("sync_meta_1".into()),
+            title: Some("Sync Title".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    player_handler.player_data.clear_and_set(vec![song]);
+
+    player_handler
+        .player_data
+        .on_player_event
+        .emit(PlayerEvent {
+            event: Some(Event::Pause(true)),
+        });
+
+    assert!(!logs_contain(
+        "Failed to sync MPRIS metadata on playback event"
+    ));
+    assert!(!logs_contain("Failed to update MPRIS playback state"));
+}

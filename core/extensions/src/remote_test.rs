@@ -673,3 +673,60 @@ async fn test_download_extension_incompatible_platform(remote_context: TestRemot
         Err(crate::errors::ExtensionError::IncompatiblePlatform { .. })
     ));
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_download_extension_with_progress_reports_percentages(
+    remote_context: TestRemoteContext,
+) {
+    use sha2::Digest;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let payload = vec![b'a'; 1024];
+    let expected_hash = hex::encode(sha2::Sha256::digest(&payload));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf).await;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            );
+            let _ = stream.write_all(header.as_bytes()).await;
+            let _ = stream.write_all(&payload[..512]).await;
+            let _ = stream.flush().await;
+            let _ = stream.write_all(&payload[512..]).await;
+            let _ = stream.flush().await;
+            let _ = stream.shutdown().await;
+        }
+    });
+
+    let manifest = ExtensionManifest {
+        package_name: "app.test.progress".to_string(),
+        version: "1.0.0".to_string(),
+        builds: vec![ExtensionBuild {
+            url: Some(format!("http://{}/ext.msxt", addr)),
+            sha256: Some(expected_hash),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let mut progress_updates = Vec::new();
+    let downloaded_path = remote_context
+        .remote
+        .download_extension_with_progress(manifest, |p| {
+            progress_updates.push(p);
+        })
+        .await
+        .unwrap();
+
+    assert!(downloaded_path.exists());
+    assert_eq!(progress_updates.first().copied().flatten(), Some(0.0));
+    assert_eq!(progress_updates.last().copied().flatten(), Some(1.0));
+}

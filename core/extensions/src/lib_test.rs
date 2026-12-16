@@ -897,3 +897,33 @@ async fn test_start_discovery_causes_get_extensions_with_scope_to_wait(
         .expect("stream timed out waiting for approved extension");
     assert_eq!(resolved.as_deref(), Some("app.test.discovered"));
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_install_progress_lifecycle(handler_context: TestHandlerContext) {
+    let handler = &handler_context.handler;
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let received_clone = std::sync::Arc::clone(&received);
+    let _handle = handler
+        .on_extension_install_progress
+        .listen(move |progress| {
+            received_clone.lock().unwrap().push(progress);
+        });
+
+    handler.set_install_progress(
+        "app.test.spotify",
+        crate::ExtensionInstallStage::Downloading,
+        Some(0.5),
+    );
+    let active = handler.get_install_progress();
+    handler.clear_install_progress("app.test.spotify");
+    let after_clear = handler.get_install_progress();
+
+    let entry = active.get("app.test.spotify").unwrap();
+    assert_eq!(entry.stage, crate::ExtensionInstallStage::Downloading);
+    assert_eq!(entry.progress, Some(0.5));
+    assert!(after_clear.is_empty());
+    assert_eq!(received.lock().unwrap().len(), 1);
+}

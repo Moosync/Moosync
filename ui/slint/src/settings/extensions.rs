@@ -1,5 +1,5 @@
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex,
@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use extensions::{ExtensionInfo, SignatureStatus};
+use extensions::{ExtensionInfo, ExtensionInstallProgress, ExtensionInstallStage, SignatureStatus};
 use extensions_proto::moosync::types::ExtensionManifest;
 use preferences::keys::{EXTENSION_REGISTRIES, PreferenceItemExt};
 use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
@@ -71,12 +71,17 @@ impl ExtensionsPageHandler {
         approved_item: Option<ExtensionItem>,
         cache_dir: Option<PathBuf>,
         loading: bool,
+        download_progress: Option<f32>,
     ) {
         let model = main_window.global::<ExtensionsPageProps>().get_extensions();
         for idx in 0..model.row_count() {
             if let Some(mut item) = model.row_data(idx) {
                 if item.package_name == package_name {
                     item.loading = loading;
+                    if loading {
+                        item.is_installed = true;
+                    }
+                    item.download_progress = download_progress.unwrap_or(-1.0);
                     model.set_row_data(idx, item);
                     main_window.window().request_redraw();
                     return;
@@ -88,6 +93,7 @@ impl ExtensionsPageHandler {
             if let Some(mut item) = approved_item {
                 item.loading = true;
                 item.is_installed = true;
+                item.download_progress = download_progress.unwrap_or(-1.0);
                 let mut items = Vec::with_capacity(model.row_count() + 1);
                 items.push(item);
                 for idx in 0..model.row_count() {
@@ -115,15 +121,27 @@ impl ExtensionsPageHandler {
         main_window: &MainWindow,
         extensions: Vec<ExtensionInfo>,
         cache_dir: PathBuf,
+        install_progress: HashMap<String, ExtensionInstallProgress>,
     ) {
         let mut items: Vec<ExtensionItem> = extensions
             .into_iter()
-            .map(|ext| match ext {
-                ExtensionInfo::Local(detail) => extension_item_from_detail(detail, &cache_dir),
-                ExtensionInfo::Remote(manifest) => {
-                    extension_item_from_manifest(manifest, &cache_dir)
+            .map(|ext| {
+                let mut item = match ext {
+                    ExtensionInfo::Local(detail) => extension_item_from_detail(detail, &cache_dir),
+                    ExtensionInfo::Remote(manifest) => {
+                        extension_item_from_manifest(manifest, &cache_dir)
+                    }
+                    ExtensionInfo::LocalPath(_) => unreachable!(),
+                };
+                if let Some(progress) = install_progress.get(item.package_name.as_str()) {
+                    item.loading = true;
+                    item.is_installed = true;
+                    item.download_progress = match progress.stage {
+                        ExtensionInstallStage::Downloading => progress.progress.unwrap_or(-1.0),
+                        ExtensionInstallStage::Installing => -1.0,
+                    };
                 }
-                ExtensionInfo::LocalPath(_) => unreachable!(),
+                item
             })
             .collect();
 
@@ -243,6 +261,7 @@ impl ExtensionsPageHandler {
                             Some(approved_item),
                             Some(state_manager.get_cache_dir()),
                             true,
+                            None,
                         );
                     }
 
@@ -497,6 +516,7 @@ impl ExtensionsPageHandler {
     ) {
         let handler = state_manager.get_extension_handler();
         let extensions = handler.get_all_extensions().await;
+        let install_progress = handler.get_install_progress();
         let has_updates = handler.has_updates();
         let cache_dir = state_manager.get_cache_dir();
         let window_weak = main_window_weak.clone();
@@ -505,7 +525,7 @@ impl ExtensionsPageHandler {
                 main_window
                     .global::<ExtensionsPageProps>()
                     .set_has_updates(has_updates);
-                Self::render_extensions(&main_window, extensions, cache_dir);
+                Self::render_extensions(&main_window, extensions, cache_dir, install_progress);
             }
         }) {
             tracing::error!("Failed to invoke from event loop: {:?}", e);
@@ -651,12 +671,41 @@ impl PageHandler for ExtensionsPageHandler {
             }
         });
 
+        let cancel_progress = handler.on_extension_install_progress.listen({
+            let main_window_weak = main_window_weak.clone();
+            let is_visible = self.is_visible.clone();
+            move |progress| {
+                if !is_visible.load(Ordering::Relaxed) {
+                    return;
+                }
+                let main_window_weak = main_window_weak.clone();
+                let download_progress = match progress.stage {
+                    ExtensionInstallStage::Downloading => progress.progress,
+                    ExtensionInstallStage::Installing => None,
+                };
+                let package_name = progress.package_name.clone();
+                let _ = invoke_from_event_loop(move || {
+                    if let Some(main_window) = main_window_weak.upgrade() {
+                        Self::apply_extension_loading(
+                            &main_window,
+                            &package_name,
+                            None,
+                            None,
+                            true,
+                            download_progress,
+                        );
+                    }
+                });
+            }
+        });
+
         {
             let mut handles = self.cancel_handles.lock().unwrap();
             handles.push(cancel_unsigned);
             handles.push(cancel_ext);
             handles.push(cancel_remote);
             handles.push(cancel_pref);
+            handles.push(cancel_progress);
         }
 
         let cache_dir = state_manager.get_cache_dir();

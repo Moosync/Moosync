@@ -1166,3 +1166,143 @@ mod sample_empty {
         assert_eq!(res.playlists.len(), 0);
     }
 }
+
+mod sample_trap_test {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn setup() -> (
+        Arc<ExtensionHandlerInner>,
+        String,
+        Arc<Mutex<Vec<MainCommand>>>,
+        TestCleanupGuard,
+    ) {
+        setup_extension_at("trap_test", "app.moosync.sample.trap_test").await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn count_init_calls(captured_commands: &Arc<Mutex<Vec<MainCommand>>>) -> usize {
+        captured_commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|cmd| matches!(cmd.command, Some(main_command::Command::GetTime(_))))
+            .count()
+    }
+
+    #[tokio::test]
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn test_trap_once_recovers_and_retries_transparently() {
+        let (handler, pkg, captured_commands, _guard) = setup().await;
+        let ext = {
+            let map = handler.extensions_map.read().unwrap();
+            map.get(&pkg).unwrap().clone()
+        };
+
+        let res = ext
+            .custom_request(CustomRequest {
+                request_id: "trap_once".to_string(),
+                ..Default::default()
+            })
+            .await;
+
+        assert!(res.is_ok(), "expected transparent recovery, got {:?}", res);
+        assert_eq!(res.unwrap().data, Some(b"recovered".to_vec()));
+        assert_eq!(count_init_calls(&captured_commands), 1);
+    }
+
+    #[tokio::test]
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn test_cancel_interrupt_recreates_plugin_in_background() {
+        let (handler, pkg, captured_commands, _guard) = setup().await;
+        let ext = {
+            let map = handler.extensions_map.read().unwrap();
+            map.get(&pkg).unwrap().clone()
+        };
+
+        let cancelled = tokio::time::timeout(
+            Duration::from_millis(150),
+            ext.custom_request(CustomRequest {
+                request_id: "spin".to_string(),
+                ..Default::default()
+            }),
+        )
+        .await;
+        let ping_res = ext
+            .custom_request(CustomRequest {
+                request_id: "ping".to_string(),
+                ..Default::default()
+            })
+            .await;
+
+        assert!(cancelled.is_err());
+        assert!(
+            ping_res.is_ok(),
+            "expected ping to succeed after cancel recovery, got {:?}",
+            ping_res
+        );
+        assert_eq!(ping_res.unwrap().data, Some(b"pong".to_vec()));
+        assert_eq!(count_init_calls(&captured_commands), 1);
+    }
+
+    #[tokio::test]
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn test_repeated_traps_trip_circuit_breaker() {
+        let (handler, pkg, _captured_commands, _guard) = setup().await;
+        let ext = {
+            let map = handler.extensions_map.read().unwrap();
+            map.get(&pkg).unwrap().clone()
+        };
+
+        for _ in 0..5 {
+            let _ = ext
+                .custom_request(CustomRequest {
+                    request_id: "trap".to_string(),
+                    ..Default::default()
+                })
+                .await;
+        }
+        let after_breaker = ext
+            .custom_request(CustomRequest {
+                request_id: "ping".to_string(),
+                ..Default::default()
+            })
+            .await;
+
+        assert!(
+            matches!(after_breaker, Err(ExtensionError::PluginTrapped { .. })),
+            "expected PluginTrapped after repeated traps, got {:?}",
+            after_breaker
+        );
+    }
+
+    #[tokio::test]
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn test_application_error_does_not_reset_plugin() {
+        let (handler, pkg, captured_commands, _guard) = setup().await;
+        let ext = {
+            let map = handler.extensions_map.read().unwrap();
+            map.get(&pkg).unwrap().clone()
+        };
+
+        let err_res = ext
+            .custom_request(CustomRequest {
+                request_id: "app_error".to_string(),
+                ..Default::default()
+            })
+            .await;
+        let ping_res = ext
+            .custom_request(CustomRequest {
+                request_id: "ping".to_string(),
+                ..Default::default()
+            })
+            .await;
+
+        assert!(matches!(err_res, Err(ExtensionError::Extism(_))));
+        assert!(ping_res.is_ok());
+        assert_eq!(ping_res.unwrap().data, Some(b"pong".to_vec()));
+        assert_eq!(count_init_calls(&captured_commands), 0);
+    }
+}

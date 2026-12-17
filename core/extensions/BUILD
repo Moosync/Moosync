@@ -23,6 +23,7 @@ rust_test(
         "tests/fixtures/package.json",
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/empty:sample_extension",
+        "//sample_extensions/trap_test:sample_extension",
     ],
     deps = [
         "@crates//:assertables",
@@ -44,6 +45,7 @@ rust_test(
         "tests/fixtures/package.json",
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/empty:sample_extension",
+        "//sample_extensions/trap_test:sample_extension",
     ],
     deps = [
         "@crates//:assertables",

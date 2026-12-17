@@ -3,6 +3,14 @@ pub enum ExtensionError {
     #[error("Extism runtime error: {0}")]
     Extism(#[from] extism::Error),
 
+    #[error(
+        "Extension '{package_name}' is temporarily unavailable after repeated WASM traps: {reason}"
+    )]
+    PluginTrapped {
+        package_name: String,
+        reason: String,
+    },
+
     #[error("Not implemented")]
     NotImplemented,
 

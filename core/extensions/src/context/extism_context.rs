@@ -6,8 +6,12 @@ use std::{
     path::{Path, PathBuf},
     process,
     str::FromStr,
-    sync::{Arc, Condvar, Mutex, OnceLock, atomic::Ordering},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
+    time::{Duration, Instant},
 };
 
 use extensions_proto::moosync::types::{
@@ -15,8 +19,8 @@ use extensions_proto::moosync::types::{
     MainCommandResponse, ManifestPermissions, main_command_response,
 };
 use extism::{
-    CancelHandle, Error as ExtismError, Manifest, PTR, Plugin, PluginBuilder, UserData, Wasm,
-    host_fn,
+    CancelHandle, CompiledPlugin, Error as ExtismError, Manifest, PTR, Plugin, PluginBuilder,
+    UserData, Wasm, host_fn,
 };
 use extism_convert::Prost;
 use tokio::sync::oneshot;
@@ -28,11 +32,35 @@ use crate::{
     extension::Extension,
     extension_data_dir,
     models::SanitizeCommand,
+    process::ExtensionProcessManager,
     resolve_path_vars,
     sanitize::Sanitize,
+    socket::SocketManager,
+    websocket::WsManager,
 };
 
 const HANDLE_EXTENSION_COMMAND: &str = "handle_extension_command";
+const WASM_TRAP_EXIT_CODE: i32 = 134;
+const MAX_CONSECUTIVE_RECOVERIES: u32 = 5;
+const RECOVERY_COOLDOWN: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PluginFailureKind {
+    ApplicationError,
+    Interrupted,
+    Trapped,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn classify_extism_error(exit_code: i32, was_cancelled: bool) -> PluginFailureKind {
+    if exit_code == WASM_TRAP_EXIT_CODE && was_cancelled {
+        return PluginFailureKind::Interrupted;
+    }
+    if exit_code == WASM_TRAP_EXIT_CODE || exit_code > 0 {
+        return PluginFailureKind::Trapped;
+    }
+    PluginFailureKind::ApplicationError
+}
 
 struct MainCommandUserData {
     package_name: String,
@@ -93,10 +121,51 @@ static COMPILE_LIMIT: Mutex<usize> = Mutex::new(0);
 static COMPILE_CONDVAR: Condvar = Condvar::new();
 const MAX_CONCURRENT_COMPILATIONS: usize = 5;
 
-pub struct ExtismContext {
-    plugin: Arc<Mutex<Plugin>>,
+struct ManagedPlugin {
+    plugin: Plugin,
+    process_manager: Arc<ExtensionProcessManager>,
+    socket_manager: Arc<SocketManager>,
+    ws_manager: Arc<WsManager>,
+}
+
+impl Drop for ManagedPlugin {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn drop(&mut self) {
+        self.process_manager.kill_all();
+        self.socket_manager.close_all();
+        self.ws_manager.close_all();
+    }
+}
+
+struct PluginState {
+    plugin: Option<ManagedPlugin>,
+    consecutive_trap_recoveries: u32,
+    cooldown_until: Option<Instant>,
+}
+
+struct RecoveryContext {
+    compiled: Arc<CompiledPlugin>,
+    state: Arc<Mutex<PluginState>>,
+    cancel_handle: Arc<Mutex<CancelHandle>>,
     package_name: String,
-    cancel_handle: CancelHandle,
+    process_manager: Arc<ExtensionProcessManager>,
+    socket_manager: Arc<SocketManager>,
+    ws_manager: Arc<WsManager>,
+}
+
+enum InvokeOutcome {
+    Completed(Box<Result<ExtensionCommandResponse, ExtensionError>>),
+    RetryAfterTrap,
+}
+
+pub struct ExtismContext {
+    compiled: Arc<CompiledPlugin>,
+    state: Arc<Mutex<PluginState>>,
+    cancel_handle: Arc<Mutex<CancelHandle>>,
+    package_name: String,
+    process_manager: Arc<ExtensionProcessManager>,
+    socket_manager: Arc<SocketManager>,
+    ws_manager: Arc<WsManager>,
 }
 
 impl Debug for ExtismContext {
@@ -152,26 +221,45 @@ impl TryFrom<&Extension> for Arc<ExtismContext> {
             memory_cache: extension.memory_cache.clone(),
         });
 
-        let plugin =
-            match ExtismContext::build_plugin(&extension.cache_path, plugin_manifest, user_data) {
-                Ok(plugin) => plugin,
-                Err(error) => {
-                    let err_msg = format!("Failed to build plugin: {}", error);
-                    tracing::error!(
-                        "Failed to build extension plugin {}: {}",
-                        package_name,
-                        err_msg
-                    );
-                    let _ = extension.error.set(err_msg.clone());
-                    extension.context.set(Err(err_msg));
-                    return Err(error);
-                }
-            };
-        let cancel_handle = plugin.lock().unwrap().cancel_handle();
+        let (compiled, plugin) = match ExtismContext::compile_and_instantiate(
+            &extension.cache_path,
+            plugin_manifest,
+            user_data,
+        ) {
+            Ok(pair) => pair,
+            Err(error) => {
+                let err_msg = format!("Failed to build plugin: {}", error);
+                tracing::error!(
+                    "Failed to build extension plugin {}: {}",
+                    package_name,
+                    err_msg
+                );
+                let _ = extension.error.set(err_msg.clone());
+                extension.context.set(Err(err_msg));
+                return Err(error);
+            }
+        };
+
+        let cancel_handle = Arc::new(Mutex::new(plugin.cancel_handle()));
+        let managed = ManagedPlugin {
+            plugin,
+            process_manager: Arc::clone(&extension.process_manager),
+            socket_manager: Arc::clone(&extension.socket_manager),
+            ws_manager: Arc::clone(&extension.ws_manager),
+        };
+        let state = Arc::new(Mutex::new(PluginState {
+            plugin: Some(managed),
+            consecutive_trap_recoveries: 0,
+            cooldown_until: None,
+        }));
         let context = Arc::new(ExtismContext {
-            plugin: plugin.clone(),
-            package_name: package_name.clone(),
+            compiled,
+            state: Arc::clone(&state),
             cancel_handle,
+            package_name: package_name.clone(),
+            process_manager: Arc::clone(&extension.process_manager),
+            socket_manager: Arc::clone(&extension.socket_manager),
+            ws_manager: Arc::clone(&extension.ws_manager),
         });
 
         let package_name_clone = package_name.clone();
@@ -181,10 +269,11 @@ impl TryFrom<&Extension> for Arc<ExtismContext> {
         let has_started = extension.has_started.clone();
         let context_clone = context.clone();
         thread::spawn(move || {
-            let mut plugin = plugin.lock().unwrap();
+            let mut plugin_state = lock_plugin_state(&state, &package_name_clone);
             tracing::debug!("Calling entry on {:?}", package_name_clone);
-            if plugin.function_exists("entry")
-                && let Err(error) = plugin.call::<(), ()>("entry", ())
+            if let Some(managed) = plugin_state.plugin.as_mut()
+                && managed.plugin.function_exists("entry")
+                && let Err(error) = managed.plugin.call::<(), ()>("entry", ())
             {
                 tracing::error!("Failed to call extension entry: {:?}", error);
                 let err_msg = format!("Failed to start: {}", error);
@@ -199,6 +288,225 @@ impl TryFrom<&Extension> for Arc<ExtismContext> {
         });
 
         Ok(context)
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn lock_plugin_state<'a>(
+    state: &'a Mutex<PluginState>,
+    package_name: &str,
+) -> MutexGuard<'a, PluginState> {
+    match state.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            tracing::error!(
+                "Plugin state mutex for {} was poisoned; discarding instance",
+                package_name
+            );
+            let mut guard = poisoned.into_inner();
+            guard.plugin = None;
+            guard
+        }
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn update_cancel_handle(cancel_handle: &Mutex<CancelHandle>, new_handle: CancelHandle) {
+    let mut guard = match cancel_handle.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *guard = new_handle;
+}
+
+impl RecoveryContext {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn check_cooldown(&self, state: &mut PluginState) -> Result<(), ExtensionError> {
+        let Some(until) = state.cooldown_until else {
+            return Ok(());
+        };
+        if Instant::now() < until {
+            tracing::error!(
+                "Extension {} is in trap recovery cooldown; refusing to rebuild",
+                self.package_name
+            );
+            return Err(ExtensionError::PluginTrapped {
+                package_name: self.package_name.clone(),
+                reason: "repeated WASM traps triggered recovery cooldown".to_string(),
+            });
+        }
+        state.cooldown_until = None;
+        state.consecutive_trap_recoveries = 0;
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn rebuild_plugin(&self, state: &mut PluginState) -> Result<(), ExtensionError> {
+        state.plugin = None;
+        self.check_cooldown(state)?;
+
+        let mut plugin = Plugin::new_from_compiled(&self.compiled)?;
+        update_cancel_handle(&self.cancel_handle, plugin.cancel_handle());
+
+        if plugin.function_exists("entry")
+            && let Err(error) = plugin.call::<(), ()>("entry", ())
+        {
+            tracing::error!(
+                "Failed to call entry while recreating extension {}: {:?}",
+                self.package_name,
+                error
+            );
+            return Err(ExtensionError::Extism(error));
+        }
+
+        tracing::info!(
+            "Recreated extension {} with new plugin id {:?}",
+            self.package_name,
+            plugin.id
+        );
+        state.plugin = Some(ManagedPlugin {
+            plugin,
+            process_manager: Arc::clone(&self.process_manager),
+            socket_manager: Arc::clone(&self.socket_manager),
+            ws_manager: Arc::clone(&self.ws_manager),
+        });
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn record_trap_failure(&self, state: &mut PluginState) {
+        state.plugin = None;
+        state.consecutive_trap_recoveries += 1;
+        if state.consecutive_trap_recoveries >= MAX_CONSECUTIVE_RECOVERIES {
+            state.cooldown_until = Some(Instant::now() + RECOVERY_COOLDOWN);
+            tracing::error!(
+                "Extension {} reached {} consecutive WASM traps; entering {:?} cooldown",
+                self.package_name,
+                state.consecutive_trap_recoveries,
+                RECOVERY_COOLDOWN
+            );
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn handle_call_error(
+        &self,
+        state: &mut PluginState,
+        error: ExtismError,
+        exit_code: i32,
+        cancelled: &AtomicBool,
+        attempt: u8,
+    ) -> InvokeOutcome {
+        let was_cancelled = cancelled.load(Ordering::SeqCst);
+        match classify_extism_error(exit_code, was_cancelled) {
+            PluginFailureKind::Interrupted => {
+                tracing::warn!(
+                    "Extension {} call interrupted (exit_code={}): {:?}; recreating plugin in background",
+                    self.package_name,
+                    exit_code,
+                    error
+                );
+                if let Err(rebuild_err) = self.rebuild_plugin(state) {
+                    tracing::error!(
+                        "Failed to recreate extension {} after interrupt: {:?}",
+                        self.package_name,
+                        rebuild_err
+                    );
+                }
+                InvokeOutcome::Completed(Box::new(Err(ExtensionError::Extism(error))))
+            }
+            PluginFailureKind::Trapped => {
+                tracing::error!(
+                    "Extension {} trapped (exit_code={}, attempt={}): {:?}",
+                    self.package_name,
+                    exit_code,
+                    attempt,
+                    error
+                );
+                self.record_trap_failure(state);
+                if attempt == 0 && !cancelled.load(Ordering::SeqCst) {
+                    if let Err(rebuild_err) = self.rebuild_plugin(state) {
+                        return InvokeOutcome::Completed(Box::new(Err(rebuild_err)));
+                    }
+                    return InvokeOutcome::RetryAfterTrap;
+                }
+                InvokeOutcome::Completed(Box::new(Err(ExtensionError::Extism(error))))
+            }
+            PluginFailureKind::ApplicationError => {
+                tracing::debug!(
+                    "Extension {} returned application error (exit_code={}): {:?}",
+                    self.package_name,
+                    exit_code,
+                    error
+                );
+                InvokeOutcome::Completed(Box::new(Err(ExtensionError::Extism(error))))
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invoke_once(
+        &self,
+        command: &ExtensionCommand,
+        cancelled: &AtomicBool,
+        attempt: u8,
+    ) -> InvokeOutcome {
+        let mut state = lock_plugin_state(&self.state, &self.package_name);
+        if cancelled.load(Ordering::SeqCst) {
+            return InvokeOutcome::Completed(Box::new(Err(ExtensionError::Extism(
+                ExtismError::msg("cancelled"),
+            ))));
+        }
+
+        if state.plugin.is_none()
+            && let Err(rebuild_err) = self.rebuild_plugin(&mut state)
+        {
+            return InvokeOutcome::Completed(Box::new(Err(rebuild_err)));
+        }
+
+        let Some(managed) = state.plugin.as_mut() else {
+            return InvokeOutcome::Completed(Box::new(Err(ExtensionError::NoContext)));
+        };
+
+        tracing::debug!("Calling {:?} on {:?}", command, managed.plugin.id);
+        let call_res = managed
+            .plugin
+            .call_get_error_code::<_, Prost<ExtensionCommandResponse>>(
+                HANDLE_EXTENSION_COMMAND,
+                Prost(command.clone()),
+            );
+
+        match call_res {
+            Ok(response) => {
+                tracing::trace!("Finished calling on {:?}", managed.plugin.id);
+                tracing::trace!("Response: {:?}", response);
+                state.consecutive_trap_recoveries = 0;
+                state.cooldown_until = None;
+                let parsed_resp = response.0.sanitize(&self.package_name);
+                InvokeOutcome::Completed(Box::new(Ok(parsed_resp)))
+            }
+            Err((error, exit_code)) => {
+                self.handle_call_error(&mut state, error, exit_code, cancelled, attempt)
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn execute_with_recovery(
+        &self,
+        command: ExtensionCommand,
+        cancelled: &AtomicBool,
+    ) -> Result<ExtensionCommandResponse, ExtensionError> {
+        match self.invoke_once(&command, cancelled, 0) {
+            InvokeOutcome::Completed(result) => *result,
+            InvokeOutcome::RetryAfterTrap => match self.invoke_once(&command, cancelled, 1) {
+                InvokeOutcome::Completed(result) => *result,
+                InvokeOutcome::RetryAfterTrap => Err(ExtensionError::PluginTrapped {
+                    package_name: self.package_name.clone(),
+                    reason: "extension trapped again on retry".to_string(),
+                }),
+            },
+        }
     }
 }
 
@@ -275,11 +583,11 @@ files-total-size-soft-limit = "1Gi"
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn build_plugin(
+    fn compile_and_instantiate(
         cache_path: &Path,
         plugin_manifest: Manifest,
         user_data: UserData<MainCommandUserData>,
-    ) -> Result<Arc<Mutex<Plugin>>, ExtensionError> {
+    ) -> Result<(Arc<CompiledPlugin>, Plugin), ExtensionError> {
         let config_path = Self::ensure_wasmtime_config(cache_path);
 
         let mut count = COMPILE_LIMIT.lock().unwrap();
@@ -300,29 +608,45 @@ files-total-size-soft-limit = "1Gi"
                 send_main_command,
             );
 
-        let build_result = plugin_builder.build();
+        let compile_result = CompiledPlugin::new(plugin_builder);
 
         let mut count = COMPILE_LIMIT.lock().unwrap();
         *count -= 1;
         COMPILE_CONDVAR.notify_one();
         drop(count);
 
-        let plugin = build_result?;
+        let compiled = Arc::new(compile_result?);
+        let plugin = Plugin::new_from_compiled(&compiled)?;
 
-        Ok(Arc::new(Mutex::new(plugin)))
+        Ok((compiled, plugin))
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn recovery_context(&self) -> RecoveryContext {
+        RecoveryContext {
+            compiled: Arc::clone(&self.compiled),
+            state: Arc::clone(&self.state),
+            cancel_handle: Arc::clone(&self.cancel_handle),
+            package_name: self.package_name.clone(),
+            process_manager: Arc::clone(&self.process_manager),
+            socket_manager: Arc::clone(&self.socket_manager),
+            ws_manager: Arc::clone(&self.ws_manager),
+        }
     }
 }
 
 struct CancelGuard {
-    handle: CancelHandle,
+    cancel_handle: Arc<Mutex<CancelHandle>>,
+    cancelled: Arc<AtomicBool>,
     active: bool,
 }
 
 impl CancelGuard {
     #[tracing::instrument(level = "trace", skip_all)]
-    fn new(handle: CancelHandle) -> Self {
+    fn new(cancel_handle: Arc<Mutex<CancelHandle>>, cancelled: Arc<AtomicBool>) -> Self {
         Self {
-            handle,
+            cancel_handle,
+            cancelled,
             active: true,
         }
     }
@@ -334,7 +658,14 @@ impl CancelGuard {
 impl Drop for CancelGuard {
     fn drop(&mut self) {
         if self.active {
-            let _ = self.handle.cancel();
+            self.cancelled.store(true, Ordering::SeqCst);
+            let handle = match self.cancel_handle.lock() {
+                Ok(guard) => guard.clone(),
+                Err(poisoned) => poisoned.into_inner().clone(),
+            };
+            if let Err(error) = handle.cancel() {
+                tracing::error!("Failed to send Extism cancel event: {:?}", error);
+            }
         }
     }
 }
@@ -346,27 +677,15 @@ impl ExtensionContext for ExtismContext {
         &self,
         command: ExtensionCommand,
     ) -> Result<ExtensionCommandResponse, ExtensionError> {
-        let mut guard = CancelGuard::new(self.cancel_handle.clone());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let mut guard = CancelGuard::new(Arc::clone(&self.cancel_handle), Arc::clone(&cancelled));
 
-        let plugin = self.plugin.clone();
-        let package_name = self.package_name.clone();
+        let recovery = self.recovery_context();
         let (sender, receiver) = oneshot::channel();
 
         thread::spawn(move || {
-            let run = move || {
-                let mut plugin = plugin.lock().unwrap();
-                tracing::debug!("Calling {:?} on {:?}", command, plugin.id);
-                let response = plugin.call::<_, Prost<ExtensionCommandResponse>>(
-                    HANDLE_EXTENSION_COMMAND,
-                    Prost(command),
-                )?;
-                tracing::trace!("Finished calling on {:?}", plugin.id);
-                tracing::trace!("Response: {:?}", response);
-
-                let parsed_resp = response.0.sanitize(&package_name);
-                Ok(parsed_resp)
-            };
-            let _ = sender.send(run());
+            let result = recovery.execute_with_recovery(command, &cancelled);
+            let _ = sender.send(result);
         });
 
         let result = match receiver.await {

@@ -6,7 +6,7 @@ Moosync is a cross-platform music player written in Rust, built entirely with **
 
 Don't try to explore the entire project. Understand the context of the task and refer to the moosync skill to determine which files to read.
 
-If the user has Jujutsu (`jj`) installed on their system, prefer using `.agents/skills/jj/SKILL.md`. Before starting any new work, create a new workspace and start working there. Once done, merge the new workspace into the original one
+If the user has Jujutsu (`jj`) installed on their system, prefer using `.agents/skills/jj/SKILL.md`. Before starting any new work, create a new workspace and start working there. Once done, merge the new workspace into the original one. Every new `jj` workspace or git worktree MUST share the main repository's Bazel cache (see **Build System** rule 6) so the Bazel cache is never duplicated.
 
 ---
 
@@ -51,6 +51,10 @@ Always activate and follow the **problem-solving** skill (`.agents/skills/proble
 3. If a Bazel target fails, the issue is with your code or missing dependencies — not with Bazel itself.
 4. **NEVER run `bazel clean`** unless explicitly instructed by user. It invalidates cached outputs and masks real build issues.
 5. **No `local_path_override` in `MODULE.bazel`**: Never commit `local_path_override` or `local_repository` for `moosync` or `extensions_sdk`; always use `git_override` pointing to `https://github.com/Moosync/...` and verify with `bazel run //tools:check_git_override`.
+6. **Share the Bazel cache across all worktrees and `jj` workspaces**: Never let a new git worktree or `jj` workspace create its own default path-hashed Bazel `output_base` (which duplicates `external/` and `execroot/` on disk). Before running any `bazel` command in a new worktree/workspace:
+   - Symlink (or copy) `.bazelrc.local` from the main repository if it exists so local overrides (remote cache, `--repository_cache`, toolchains, JVM limits) are reused.
+   - Query the main repository's `output_base` (`bazel info output_base` from the main workspace) and configure the worktree to share it by adding `startup --output_base=<main_output_base>` to the worktree's gitignored `.bazelrc.user` (or pass `--output_base=<main_output_base>` to `bazel`).
+   - Never commit `.bazelrc.local` or `.bazelrc.user` (both are gitignored). Because Bazel locks `output_base`, avoid running concurrent Bazel builds across worktrees sharing the same `output_base`.
 
 ### Rust Operations
 

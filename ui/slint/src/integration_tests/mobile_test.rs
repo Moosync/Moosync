@@ -4,9 +4,10 @@ use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
     AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ExtensionDetailsState,
-    LyricLineModel, MainWindow, OAuthState, Pages, PlayerProps, PlaylistContentPageProps,
-    PlaylistModel, PlaylistsPageProps, QueuePageProps, SavePlaylistState, SaveThemeState,
-    SettingsPages, SettingsState, SongModel, SongSelectionState,
+    ExtensionPreferenceGroup, ExtensionsPreferenceProps, LyricLineModel, MainWindow, OAuthState,
+    Pages, PlayerProps, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps,
+    PreferenceItem, PreferenceType, QueuePageProps, SavePlaylistState, SaveThemeState,
+    SettingsPages, SettingsState, SongModel, SongSelectionState, StatusDotColor, StatusDotItem,
     test_utils::integration::{
         ExtensionFixture, click_element, create_test_song, integration_test, parameterized_test,
         wait_until, wait_until_async, wait_until_timeout,
@@ -3106,6 +3107,92 @@ async fn do_mobile_queue_prefetching_indicator(
     assert!(queue_model.row_data(0).unwrap().is_prefetching);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_extension_settings_status_group_no_overflow(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window
+        .window()
+        .set_size(slint::LogicalSize::new(400.0, 760.0));
+
+    let long_sentence =
+        "Soloist pairing failed because binary hash verification did not match the expected manifest value. "
+            .repeat(3);
+    let long_token = format!(
+        "https://github.com/Moosync/moosync-exts/actions/workflows/update_spotify_hashes.yaml?sha256={}",
+        "a".repeat(96)
+    );
+
+    let group = ExtensionPreferenceGroup {
+        package_name: "app.moosync.spotify".into(),
+        display_name: "Spotify".into(),
+        preferences: ModelRc::new(VecModel::from(vec![PreferenceItem {
+            id: "soloist_status".into(),
+            pref_type: PreferenceType::StatusGroup,
+            title: "Soloist Status".into(),
+            subtitle: "Current state of the Spotify Soloist playback daemon".into(),
+            status_dots: ModelRc::new(VecModel::from(vec![
+                StatusDotItem {
+                    title: "Error".into(),
+                    subtitle: long_sentence.clone().into(),
+                    color: StatusDotColor::Error,
+                },
+                StatusDotItem {
+                    title: "Mismatch".into(),
+                    subtitle: long_token.clone().into(),
+                    color: StatusDotColor::Warn,
+                },
+            ])),
+            ..Default::default()
+        }])),
+    };
+
+    main_window
+        .global::<ExtensionsPreferenceProps>()
+        .set_extension_preferences(ModelRc::new(VecModel::from(vec![group])));
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Extensions);
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+
+    let rendered = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, &long_sentence).count() > 0
+            && ElementHandle::find_by_accessible_label(&main_window, &long_token).count() > 0
+    })
+    .await;
+    assert!(rendered);
+
+    let win_size = main_window.window().size();
+    let scale = main_window.window().scale_factor();
+    let win_logical_w = win_size.width as f32 / scale;
+    let sentence_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &long_sentence).collect();
+    let token_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &long_token).collect();
+
+    assert_eq!(sentence_handles.len(), 1);
+    assert_eq!(token_handles.len(), 1);
+
+    let sentence_size = sentence_handles[0].size();
+    let token_size = token_handles[0].size();
+    assert!(sentence_size.width > 0.0);
+    assert!(token_size.width > 0.0);
+
+    let sentence_right = sentence_handles[0].absolute_position().x + sentence_size.width;
+    let token_right = token_handles[0].absolute_position().x + token_size.width;
+    assert!(
+        sentence_right <= win_logical_w,
+        "Mobile status sentence overflows viewport (right={sentence_right}, win_logical_w={win_logical_w})"
+    );
+    assert!(
+        token_right <= win_logical_w,
+        "Mobile unbreakable status token overflows viewport (right={token_right}, win_logical_w={win_logical_w})"
+    );
+}
+
 integration_test!(
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
@@ -3155,4 +3242,5 @@ integration_test!(
     test_mobile_now_playing_cache_status_subtitle => do_mobile_now_playing_cache_status_subtitle,
     test_mobile_queue_prefetched_indicator => do_mobile_queue_prefetched_indicator,
     test_mobile_queue_prefetching_indicator => do_mobile_queue_prefetching_indicator,
+    test_mobile_extension_settings_status_group_no_overflow => do_mobile_extension_settings_status_group_no_overflow,
 );

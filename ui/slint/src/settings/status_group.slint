@@ -10,6 +10,7 @@ export component StatusDot inherits HorizontalLayout {
 
     spacing: Theme.spacingXs;
     alignment: start;
+    min-width: 0px;
 
     pure function dot_color(c: StatusDotColor) -> color {
         if (c == StatusDotColor.Info) {
@@ -26,6 +27,7 @@ export component StatusDot inherits HorizontalLayout {
 
     VerticalLayout {
         alignment: center;
+        horizontal-stretch: 0;
 
         Rectangle {
             width: Theme.statusDotSize;
@@ -38,7 +40,8 @@ export component StatusDot inherits HorizontalLayout {
     if (root.item.title != ""): Text {
         text: root.item.title;
         font-size: Theme.body;
-        wrap: word-wrap;
+        wrap: char-wrap;
+        min-width: 0px;
         color: Theme.textPrimary;
         vertical-alignment: center;
     }
@@ -46,7 +49,9 @@ export component StatusDot inherits HorizontalLayout {
     if (root.item.subtitle != ""): Text {
         text: root.item.subtitle;
         font-size: Theme.body;
-        wrap: word-wrap;
+        wrap: char-wrap;
+        min-width: 0px;
+        horizontal-stretch: 1;
         color: Theme.textSecondary;
         vertical-alignment: center;
     }
@@ -58,29 +63,38 @@ export component StatusGroup inherits VerticalLayout {
     in property <string> subtitle: root.preference.subtitle;
     in property <[StatusDotItem]> dots: root.preference.status_dots;
 
+    width: 100%;
+    min-width: 0px;
     spacing: Theme.spacingMd;
     alignment: start;
 
     if (root.title != "" || root.subtitle != ""): VerticalLayout {
+        width: 100%;
+        min-width: 0px;
         spacing: Theme.spacingXs;
         if (root.title != ""): Text {
+            width: 100%;
+            min-width: 0px;
             text: root.title;
             font-size: Theme.modelTitle;
             font-weight: 600;
-            wrap: word-wrap;
+            wrap: char-wrap;
             color: Theme.textPrimary;
         }
 
         if (root.subtitle != ""): Text {
+            width: 100%;
+            min-width: 0px;
             text: root.subtitle;
             font-size: Theme.caption;
-            wrap: word-wrap;
+            wrap: char-wrap;
             color: Theme.textSecondary;
         }
     }
 
     FlexboxLayout {
         width: 100%;
+        min-width: 0px;
         flex-direction: row;
         flex-wrap: wrap;
         alignment: start;
@@ -89,6 +103,7 @@ export component StatusGroup inherits VerticalLayout {
 
         for dot in root.dots: StatusDot {
             item: dot;
+            min-width: 0px;
         }
     }
 }

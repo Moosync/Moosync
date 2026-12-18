@@ -22,9 +22,11 @@ export component SettingsPageLayout inherits VerticalLayout {
 
     ScrollView {
         vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
 
         VerticalLayout {
             width: parent.visible-width;
+            min-width: 0px;
             spacing: Theme.spacingLg;
             padding-right: Theme.paddingLg;
             @children

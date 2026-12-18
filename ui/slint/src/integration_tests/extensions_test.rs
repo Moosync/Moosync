@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use i_slint_backend_testing::ElementHandle;
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
     AlbumContentPageProps, AlbumModel, AlbumsPageProps, AllSongsPageProps, AppCallbacks, AppProps,
     ArtistContentPageProps, ArtistModel, ArtistsPageProps, ExtensionDetailsState,
-    ExtensionsPageProps, MainWindow, Pages, PlaylistContentPageProps, PlaylistModel,
-    PlaylistsPageProps, QueuePageProps, SettingsPages, SettingsState,
+    ExtensionPreferenceGroup, ExtensionsPageProps, ExtensionsPreferenceProps, MainWindow, Pages,
+    PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, PreferenceItem, PreferenceType,
+    QueuePageProps, SettingsPages, SettingsState, StatusDotColor, StatusDotItem,
     test_utils::integration::{
         ExtensionFixture, create_test_song, get_sample_msxt_path, integration_test, wait_until,
         wait_until_async,
@@ -1455,6 +1456,150 @@ async fn do_new_lyrics_extension_triggers_fetch(
     assert_eq!(props.get_lyrics_lines().row_count(), 100);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_extension_settings_status_group_no_overflow(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window
+        .window()
+        .set_size(slint::LogicalSize::new(1000.0, 1080.0));
+    main_window
+        .global::<ExtensionsPreferenceProps>()
+        .set_static_preferences(ModelRc::default());
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Extensions);
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+
+    let page_ready = wait_until(|| {
+        main_window
+            .global::<ExtensionsPreferenceProps>()
+            .get_static_preferences()
+            .row_count()
+            > 0
+    })
+    .await;
+    assert!(page_ready);
+
+    let long_sentence =
+        "Soloist pairing failed because binary hash verification did not match the expected manifest value. "
+            .repeat(3);
+    let long_token = format!(
+        "https://github.com/Moosync/moosync-exts/actions/workflows/update_spotify_hashes.yaml?sha256={}",
+        "a".repeat(96)
+    );
+
+    let group = ExtensionPreferenceGroup {
+        package_name: "app.moosync.spotify".into(),
+        display_name: "Spotify".into(),
+        preferences: ModelRc::new(VecModel::from(vec![PreferenceItem {
+            id: "soloist_status".into(),
+            pref_type: PreferenceType::StatusGroup,
+            title: "Soloist Status".into(),
+            subtitle: "Current state of the Spotify Soloist playback daemon".into(),
+            status_dots: ModelRc::new(VecModel::from(vec![
+                StatusDotItem {
+                    title: "Error".into(),
+                    subtitle: long_sentence.clone().into(),
+                    color: StatusDotColor::Error,
+                },
+                StatusDotItem {
+                    title: "Mismatch".into(),
+                    subtitle: long_token.clone().into(),
+                    color: StatusDotColor::Warn,
+                },
+            ])),
+            ..Default::default()
+        }])),
+    };
+
+    main_window
+        .global::<ExtensionsPreferenceProps>()
+        .set_extension_preferences(ModelRc::new(VecModel::from(vec![group])));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    main_window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(500.0, 540.0),
+            delta_x: 0.0,
+            delta_y: -400.0,
+        });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let win_size = main_window.window().size();
+    let scale = main_window.window().scale_factor();
+    let win_logical_w = win_size.width as f32 / scale;
+    let status_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Soloist Status").collect();
+    let sentence_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &long_sentence).collect();
+    let token_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &long_token).collect();
+
+    assert_eq!(status_handles.len(), 1);
+    assert_eq!(sentence_handles.len(), 1);
+    assert_eq!(token_handles.len(), 1);
+
+    let status_right = status_handles[0].absolute_position().x + status_handles[0].size().width;
+    let sentence_size = sentence_handles[0].size();
+    let token_size = token_handles[0].size();
+    assert!(sentence_size.width > 0.0);
+    assert!(token_size.width > 0.0);
+
+    let sentence_right = sentence_handles[0].absolute_position().x + sentence_size.width;
+    let token_right = token_handles[0].absolute_position().x + token_size.width;
+    assert!(
+        sentence_right <= status_right + 1.0 && sentence_right <= win_logical_w,
+        "Long status sentence overflows StatusGroup or window (right={sentence_right}, status_right={status_right}, win_logical_w={win_logical_w})"
+    );
+    assert!(
+        token_right <= status_right + 1.0 && token_right <= win_logical_w,
+        "Long unbreakable status token overflows StatusGroup or window (right={token_right}, status_right={status_right}, win_logical_w={win_logical_w})"
+    );
+
+    let initial_x = token_handles[0].absolute_position().x;
+    let center_y = token_handles[0].absolute_position().y + token_size.height / 2.0;
+    let drag_start = slint::LogicalPosition::new(status_right - 20.0, center_y);
+    let drag_end =
+        slint::LogicalPosition::new(status_handles[0].absolute_position().x + 20.0, center_y);
+    main_window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerPressed {
+            position: drag_start,
+            button: slint::platform::PointerEventButton::Left,
+        });
+    main_window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved { position: drag_end });
+    main_window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+            position: drag_end,
+            button: slint::platform::PointerEventButton::Left,
+        });
+    main_window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(win_logical_w / 2.0, center_y),
+            delta_x: -200.0,
+            delta_y: 0.0,
+        });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let after_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, &long_token).collect();
+    assert_eq!(after_handles.len(), 1);
+    assert!(
+        (after_handles[0].absolute_position().x - initial_x).abs() < 1.0,
+        "Settings screen must not scroll horizontally (before_x={initial_x}, after_x={})",
+        after_handles[0].absolute_position().x
+    );
+}
+
 integration_test!(
     test_playlists_extension_integration => do_playlists_extension_integration,
     test_extension_content_toggle_provider_off => do_extension_content_toggle_provider_off,
@@ -1472,4 +1617,5 @@ integration_test!(
     test_extension_song_context_menu => do_extension_song_context_menu,
     test_extension_playlist_context_menu => do_extension_playlist_context_menu,
     test_multiple_unsigned_extensions_sequential_approval => do_multiple_unsigned_extensions_sequential_approval,
+    test_extension_settings_status_group_no_overflow => do_extension_settings_status_group_no_overflow,
 );

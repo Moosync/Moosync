@@ -1,5 +1,6 @@
 package app.moosync.android.services
 
+import android.media.session.PlaybackState
 import android.util.Log
 import app.moosync.android.MainActivity
 import org.junit.After
@@ -118,6 +119,22 @@ class MediaServiceLifecycleTest {
 
         // Both task removed AND notification cleared -> MUST kill
         assertTrue(MoosyncService.shouldKillApp(taskRemoved = true, notificationActive = false))
+    }
+
+    @Test
+    fun testMapPlaybackState() {
+        assertEquals(
+            PlaybackState.STATE_PLAYING,
+            MediaSessionHandler.mapPlaybackState(MoosyncService.STATE_PLAYING)
+        )
+        assertEquals(
+            PlaybackState.STATE_BUFFERING,
+            MediaSessionHandler.mapPlaybackState(MoosyncService.STATE_LOADING)
+        )
+        assertEquals(
+            PlaybackState.STATE_PAUSED,
+            MediaSessionHandler.mapPlaybackState(MoosyncService.STATE_PAUSED)
+        )
     }
 
     @Test

@@ -74,6 +74,7 @@ fn test_dummy_context_operations() {
     assert_ok!(dummy.attach(tx));
     assert_ok!(dummy.set_metadata(&Song::default()));
     assert_ok!(dummy.set_playback_state(PlayerState::Playing, 12000));
+    assert_ok!(dummy.set_playback_state(PlayerState::Loading, 12000));
 }
 
 #[test]
@@ -104,6 +105,7 @@ fn test_souvlaki_mpris_context_operations() {
             ..Default::default()
         };
         let _ = ctx.set_metadata(&song);
+        let _ = ctx.set_playback_state(PlayerState::Loading, 5000);
         let _ = ctx.set_playback_state(PlayerState::Playing, 5000);
         let _ = ctx.set_playback_state(PlayerState::Paused, 5000);
         let _ = ctx.set_playback_state(PlayerState::Stopped, 0);

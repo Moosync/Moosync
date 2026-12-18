@@ -27,7 +27,11 @@ class NotificationHandler(
     var title: String? = null
     var artistName: String? = null
     var albumName: String? = null
-    var isPlaying: Boolean = false
+    var playerState: Int = MoosyncService.STATE_PAUSED
+    val isPlaying: Boolean
+        get() = playerState == MoosyncService.STATE_PLAYING
+    val isLoading: Boolean
+        get() = playerState == MoosyncService.STATE_LOADING
     var coverBitmap: Bitmap? = null
 
     init {
@@ -100,10 +104,18 @@ class NotificationHandler(
         )
 
         val prevIntent = buildMediaButtonPendingIntent(PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-        val playPauseAction = if (isPlaying) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+        val playPauseAction = if (isPlaying || isLoading) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
         val playPauseIntent = buildMediaButtonPendingIntent(playPauseAction)
-        val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        val playPauseLabel = if (isPlaying) "Pause" else "Play"
+        val playPauseIcon = when {
+            isLoading -> android.R.drawable.stat_notify_sync
+            isPlaying -> android.R.drawable.ic_media_pause
+            else -> android.R.drawable.ic_media_play
+        }
+        val playPauseLabel = when {
+            isLoading -> "Loading"
+            isPlaying -> "Pause"
+            else -> "Play"
+        }
         val nextIntent = buildMediaButtonPendingIntent(PlaybackState.ACTION_SKIP_TO_NEXT)
 
         val builder = Notification.Builder(mContext, NOTIFICATION_CHANNEL_ID)
@@ -157,8 +169,8 @@ class NotificationHandler(
         updateNotification()
     }
 
-    fun updatePlayerState(isPlaying: Boolean) {
-        this.isPlaying = isPlaying
+    fun updatePlayerState(state: Int) {
+        this.playerState = state
         updateNotification()
     }
 

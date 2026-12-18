@@ -77,6 +77,32 @@ fn test_mpris_holder_set_playback_state(mut mock_mpris_context: Box<MockMprisCon
 #[rstest]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
+fn test_mpris_holder_set_playback_state_loading(mut mock_mpris_context: Box<MockMprisContext>) {
+    mock_mpris_context
+        .expect_set_playback_state()
+        .with(
+            mockall::predicate::eq(PlayerState::Loading),
+            mockall::predicate::eq(0),
+        )
+        .times(1)
+        .returning(|_, _| Ok(()));
+    mock_mpris_context
+        .expect_set_playback_state()
+        .with(
+            mockall::predicate::eq(PlayerState::Loading),
+            mockall::predicate::eq(12500),
+        )
+        .times(1)
+        .returning(|_, _| Ok(()));
+    let holder = MprisHolder::new_with_context(mock_mpris_context).unwrap();
+
+    assert_ok!(holder.set_playback_state(PlayerState::Loading));
+    assert_ok!(holder.set_position(12.5));
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_mpris_holder_set_position(mut mock_mpris_context: Box<MockMprisContext>) {
     mock_mpris_context
         .expect_set_playback_state()

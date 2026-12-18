@@ -69,7 +69,7 @@ impl AndroidMprisContext {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn start_service(&self) -> Result<(), MprisError> {
         self.context
-            .with_env(|env, ctx| start_foreground_service(env, ctx))
+            .with_env(start_foreground_service)
             .map_err(|e| MprisError::InitFailed(format!("start_service JNI: {e:?}")))?;
         Ok(())
     }
@@ -93,8 +93,10 @@ impl MprisContext for AndroidMprisContext {
         if state == PlayerState::Stopped {
             return clear_notification(&self.context);
         }
-        let is_playing = state == PlayerState::Playing;
-        update_player_state(&self.context, is_playing, duration)?;
+        if state == PlayerState::Ended {
+            return Ok(());
+        }
+        update_player_state(&self.context, state as i32, duration)?;
         self.start_service()
     }
 }
@@ -156,14 +158,14 @@ fn update_metadata(context: &AndroidJNIContext, song: &Song) -> Result<(), Mpris
 #[tracing::instrument(level = "debug", skip_all)]
 fn update_player_state(
     context: &AndroidJNIContext,
-    is_playing: bool,
+    state: i32,
     duration: u64,
 ) -> Result<(), MprisError> {
     context
         .call_static::<_, ()>(
             "app.moosync.android.services.MoosyncService",
             "updatePlayerState",
-            (is_playing, duration as i64),
+            (state, duration as i64),
         )
         .map_err(|e| MprisError::SetPlaybackFailed(format!("updatePlayerState JNI: {e:?}")))?;
 

@@ -146,7 +146,7 @@ open class MoosyncService : Service() {
             )
         }
         pendingPlayerState?.let {
-            updatePlayerState(it.isPlaying, it.positionMs)
+            updatePlayerState(it.state, it.positionMs)
         }
     }
 
@@ -304,11 +304,16 @@ open class MoosyncService : Service() {
     )
 
     private data class PlayerStateArgs(
-        val isPlaying: Boolean,
+        val state: Int,
         val positionMs: Long
     )
 
     companion object {
+        const val STATE_STOPPED = 0
+        const val STATE_PLAYING = 1
+        const val STATE_PAUSED = 2
+        const val STATE_LOADING = 3
+
         @Volatile var instance: MoosyncService? = null
         @Volatile var isTaskRemoved: Boolean = false
         @Volatile var isNotificationActive: Boolean = false
@@ -356,35 +361,40 @@ open class MoosyncService : Service() {
         }
 
         @JvmStatic
-        fun updatePlayerState(isPlaying: Boolean, positionMs: Long) {
+        fun updatePlayerState(state: Int, positionMs: Long) {
             val svc = instance
             if (svc == null) {
                 Log.w("MoosyncAndroid", "updatePlayerState: service not running, caching pending state")
-                pendingPlayerState = PlayerStateArgs(isPlaying, positionMs)
+                pendingPlayerState = PlayerStateArgs(state, positionMs)
                 return
             }
             pendingPlayerState = null
-            svc.mediaSessionHandler.updatePlayerState(isPlaying, positionMs)
+            svc.mediaSessionHandler.updatePlayerState(state, positionMs)
 
-            if (isPlaying) {
-                isNotificationActive = true
-                svc.notificationHandler.updatePlayerState(true)
-                svc.acquireWakeLock()
-                svc.requestAudioFocus()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    svc.startForeground(
-                        NOTIFICATION_ID,
-                        svc.notificationHandler.notification!!,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    svc.startForeground(NOTIFICATION_ID, svc.notificationHandler.notification!!)
+            when (state) {
+                STATE_PLAYING, STATE_LOADING -> {
+                    isNotificationActive = true
+                    svc.notificationHandler.updatePlayerState(state)
+                    svc.acquireWakeLock()
+                    if (state == STATE_PLAYING) {
+                        svc.requestAudioFocus()
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        svc.startForeground(
+                            NOTIFICATION_ID,
+                            svc.notificationHandler.notification!!,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        )
+                    } else {
+                        svc.startForeground(NOTIFICATION_ID, svc.notificationHandler.notification!!)
+                    }
                 }
-            } else {
-                if (isNotificationActive) {
-                    svc.notificationHandler.updatePlayerState(false)
+                else -> {
+                    if (isNotificationActive) {
+                        svc.notificationHandler.updatePlayerState(state)
+                    }
+                    svc.releaseWakeLock()
                 }
-                svc.releaseWakeLock()
             }
         }
 

@@ -85,6 +85,7 @@ impl MprisHook {
                     let res = match ev {
                         PlayerEvent::Play(_) => mpris.set_playback_state(PlayerState::Playing),
                         PlayerEvent::Pause(_) => mpris.set_playback_state(PlayerState::Paused),
+                        PlayerEvent::Loading(_) => mpris.set_playback_state(PlayerState::Loading),
                         PlayerEvent::TimeUpdate(dur) => mpris.set_position(
                             dur.seconds as f64 + (dur.nanos as f64 / 1_000_000_000.0),
                         ),

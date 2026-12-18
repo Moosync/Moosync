@@ -7,7 +7,9 @@ use std::{
 };
 
 use assertables::assert_ok;
-use extensions_proto::moosync::types::{PlayerEvent, PlayerState, player_event::Event};
+use extensions_proto::moosync::types::{
+    LoadingEvent, PlayerEvent, PlayerState, player_event::Event,
+};
 use mpris::{MediaControlEvent, MediaPosition, SeekDirection};
 use player::PlayerHandler;
 use rstest::{fixture, rstest};
@@ -112,6 +114,12 @@ async fn test_mpris_hook_player_events(state_manager_context: TestStateManagerCo
         .expect("on_startup failed");
     let player_handler = state_manager.plugins.get::<PlayerHandler>();
 
+    player_handler
+        .player_data
+        .on_player_event
+        .emit(PlayerEvent {
+            event: Some(Event::Loading(LoadingEvent {})),
+        });
     player_handler
         .player_data
         .on_player_event

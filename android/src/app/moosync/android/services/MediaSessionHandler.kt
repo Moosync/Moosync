@@ -57,13 +57,11 @@ class MediaSessionHandler(private val mContext: Context) {
         return mediaSession
     }
 
-    fun updatePlayerState(isPlaying: Boolean, positionMs: Long) {
+    fun updatePlayerState(state: Int, positionMs: Long) {
+        val playbackState = mapPlaybackState(state)
+        val speed = if (state == MoosyncService.STATE_PLAYING) 1.0f else 0.0f
         val builder = PlaybackState.Builder()
-            .setState(
-                if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                positionMs,
-                1.0f
-            )
+            .setState(playbackState, positionMs, speed)
             .setActions(Actions.PLAYBACK_STATE_ACTIONS)
 
         mMediaSession.setPlaybackState(builder.build())
@@ -72,6 +70,14 @@ class MediaSessionHandler(private val mContext: Context) {
     fun resolveThumbnailFile(uri: String): File? = resolveThumbnailFile(mContext.filesDir, uri)
 
     companion object {
+        fun mapPlaybackState(state: Int): Int {
+            return when (state) {
+                MoosyncService.STATE_PLAYING -> PlaybackState.STATE_PLAYING
+                MoosyncService.STATE_LOADING -> PlaybackState.STATE_BUFFERING
+                else -> PlaybackState.STATE_PAUSED
+            }
+        }
+
         fun resolveThumbnailFile(filesDir: File?, uri: String): File? {
             val cleanPath = if (uri.startsWith("file://")) uri.removePrefix("file://") else uri
             val directFile = File(cleanPath)

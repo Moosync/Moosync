@@ -22,6 +22,7 @@ use wiremock::{
 use super::{
     DiskAudioCacheContext, NoopAudioCacheContext,
     downloader::ChunkCacheSession,
+    open_in_memory_stream,
     reader::CachedHttpReader,
     sparse_file::{DEFAULT_CHUNK_SIZE, SparseCacheFile, hash_key},
 };
@@ -557,4 +558,44 @@ async fn test_disk_audio_cache_sabr_stream_and_offline_replay() {
     assert_eq!(downloaded, audio_bytes);
     assert!(persisted.meta.complete);
     assert_eq!(replayed, audio_bytes);
+}
+
+#[test]
+fn test_in_memory_sparse_cache_file_zero_copy_chunks() {
+    let mut store = SparseCacheFile::in_memory();
+    let payload = Arc::new(b"zero-copy-audio-chunk".to_vec());
+    let ptr = payload.as_ptr();
+
+    assert_ok!(store.write_chunk_arc(0, Arc::clone(&payload)));
+    let loaded = store.read_chunk(0).unwrap().unwrap();
+    let len = store.file_len().unwrap();
+    let persist_res = store.persist_meta();
+
+    assert!(store.is_in_memory());
+    assert_eq!(loaded.as_ptr(), ptr);
+    assert_eq!(len, payload.len() as u64);
+    assert_ok!(persist_res);
+}
+
+#[test]
+fn test_open_in_memory_stream_downloads_without_disk() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let payload = b"in-memory-http-audio-stream".to_vec();
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mem.mp3"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(payload.clone()))
+            .mount(&server)
+            .await;
+        server
+    });
+    let url = format!("{}/mem.mp3", server.uri());
+
+    let mut stream = open_in_memory_stream(&url, 0).expect("open_in_memory_stream failed");
+    let mut out = Vec::new();
+    assert_ok!(stream.read_to_end(&mut out));
+
+    assert_eq!(out, payload);
 }

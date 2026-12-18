@@ -1,5 +1,6 @@
 use std::{
-    fmt::Write as FmtWrite,
+    collections::HashMap,
+    fmt::{Debug, Formatter, Result as FmtResult, Write as FmtWrite},
     fs::{self, File},
     io::{Error as IoError, Read, Result as IoResult, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -159,26 +160,66 @@ fn load_or_reset_meta(
     }
 }
 
-/// Sparse `.part` file paired with `.meta` chunk tracking, registered with
-/// [`CacheManager`].
+enum ChunkBacking {
+    Disk {
+        cache_manager: Arc<CacheManager>,
+        part_path: PathBuf,
+        meta_path: PathBuf,
+        file: File,
+    },
+    Memory {
+        chunks: HashMap<usize, Arc<Vec<u8>>>,
+        byte_len: u64,
+    },
+}
+
+/// Sparse chunk store backed either by disk `.part`/`.meta` files or in-memory
+/// zero-copy `Arc<Vec<u8>>` chunks when disk caching is disabled.
 pub struct SparseCacheFile {
-    cache_manager: Arc<CacheManager>,
-    part_path: PathBuf,
-    meta_path: PathBuf,
-    file: File,
+    backing: ChunkBacking,
     pub(crate) meta: ChunkMeta,
 }
 
-impl std::fmt::Debug for SparseCacheFile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SparseCacheFile")
-            .field("part_path", &self.part_path)
-            .field("meta_path", &self.meta_path)
-            .finish_non_exhaustive()
+impl Debug for SparseCacheFile {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        match &self.backing {
+            ChunkBacking::Disk {
+                part_path,
+                meta_path,
+                ..
+            } => f
+                .debug_struct("SparseCacheFile")
+                .field("part_path", part_path)
+                .field("meta_path", meta_path)
+                .finish_non_exhaustive(),
+            ChunkBacking::Memory { chunks, byte_len } => f
+                .debug_struct("SparseCacheFile::Memory")
+                .field("chunks", &chunks.len())
+                .field("byte_len", byte_len)
+                .finish_non_exhaustive(),
+        }
     }
 }
 
 impl SparseCacheFile {
+    /// Creates an ephemeral in-memory chunk store with zero disk I/O.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn in_memory() -> Self {
+        Self {
+            backing: ChunkBacking::Memory {
+                chunks: HashMap::new(),
+                byte_len: 0,
+            },
+            meta: ChunkMeta::new(DEFAULT_CHUNK_SIZE as u32, None),
+        }
+    }
+
+    /// Returns `true` when this store is backed by memory rather than disk.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn is_in_memory(&self) -> bool {
+        matches!(self.backing, ChunkBacking::Memory { .. })
+    }
+
     /// Opens or creates the `.part` and `.meta` files for `cache_key` in
     /// `audio_cache`.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -207,10 +248,12 @@ impl SparseCacheFile {
             .map_err(IoError::other)?;
 
         Ok(Self {
-            cache_manager,
-            part_path,
-            meta_path,
-            file,
+            backing: ChunkBacking::Disk {
+                cache_manager,
+                part_path,
+                meta_path,
+                file,
+            },
             meta,
         })
     }
@@ -242,20 +285,45 @@ impl SparseCacheFile {
     /// Writes `.meta` to disk and syncs the `.part` entry in [`CacheManager`].
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn persist_meta(&self) -> IoResult<()> {
+        let ChunkBacking::Disk {
+            cache_manager,
+            part_path,
+            meta_path,
+            ..
+        } = &self.backing
+        else {
+            return Ok(());
+        };
         let serialized = serde_json::to_vec(&self.meta).map_err(IoError::other)?;
-        self.cache_manager
+        cache_manager
             .write(
                 CacheCategory::AudioCache,
                 AUDIO_CACHE_OWNER,
-                &self.meta_path,
+                meta_path,
                 &serialized,
             )
             .map_err(IoError::other)?;
-        self.cache_manager.sync_file_record(
-            CacheCategory::AudioCache,
-            AUDIO_CACHE_OWNER,
-            &self.part_path,
-        );
+        cache_manager.sync_file_record(CacheCategory::AudioCache, AUDIO_CACHE_OWNER, part_path);
+        Ok(())
+    }
+
+    /// Stores `data` at `chunk_idx` without copying when backed by memory, or
+    /// writes it to `.part` on disk.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn write_chunk_arc(&mut self, chunk_idx: usize, data: Arc<Vec<u8>>) -> IoResult<()> {
+        let offset = (chunk_idx as u64) * u64::from(self.meta.chunk_size);
+        match &mut self.backing {
+            ChunkBacking::Disk { file, .. } => {
+                file.seek(SeekFrom::Start(offset))?;
+                file.write_all(&data)?;
+            }
+            ChunkBacking::Memory { chunks, byte_len } => {
+                let end = offset + data.len() as u64;
+                *byte_len = (*byte_len).max(end);
+                chunks.insert(chunk_idx, data);
+            }
+        }
+        self.meta.mark_chunk(chunk_idx);
         Ok(())
     }
 
@@ -264,20 +332,88 @@ impl SparseCacheFile {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_chunk(&mut self, chunk_idx: usize, data: &[u8]) -> IoResult<()> {
         let offset = (chunk_idx as u64) * u64::from(self.meta.chunk_size);
-        self.file.seek(SeekFrom::Start(offset))?;
-        self.file.write_all(data)?;
+        match &mut self.backing {
+            ChunkBacking::Disk { file, .. } => {
+                file.seek(SeekFrom::Start(offset))?;
+                file.write_all(data)?;
+            }
+            ChunkBacking::Memory { chunks, byte_len } => {
+                let end = offset + data.len() as u64;
+                *byte_len = (*byte_len).max(end);
+                chunks.insert(chunk_idx, Arc::new(data.to_vec()));
+            }
+        }
         self.meta.mark_chunk(chunk_idx);
         Ok(())
+    }
+
+    /// Returns a zero-copy `Arc<Vec<u8>>` for `chunk_idx` in memory mode, or
+    /// reads the chunk once from disk.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn read_chunk(&mut self, chunk_idx: usize) -> IoResult<Option<Arc<Vec<u8>>>> {
+        let chunk_size = u64::from(self.meta.chunk_size);
+        let offset = (chunk_idx as u64) * chunk_size;
+        match &mut self.backing {
+            ChunkBacking::Memory { chunks, .. } => Ok(chunks.get(&chunk_idx).cloned()),
+            ChunkBacking::Disk { file, .. } => {
+                let chunk_end = match self.meta.total_size {
+                    Some(total) => (offset + chunk_size).min(total),
+                    None => offset + chunk_size,
+                };
+                if chunk_end <= offset {
+                    return Ok(None);
+                }
+                let target_len = (chunk_end - offset) as usize;
+                let mut data = vec![0u8; target_len];
+                let mut filled = 0;
+                while filled < target_len {
+                    file.seek(SeekFrom::Start(offset + filled as u64))?;
+                    let n = file.read(&mut data[filled..])?;
+                    if n == 0 {
+                        break;
+                    }
+                    filled += n;
+                }
+                data.truncate(filled);
+                if data.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(Arc::new(data)))
+            }
+        }
     }
 
     /// Reads bytes from `.part` starting at `offset` into `buf`.
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> IoResult<usize> {
-        self.file.seek(SeekFrom::Start(offset))?;
-        self.file.read(buf)
+        match &mut self.backing {
+            ChunkBacking::Disk { file, .. } => {
+                file.seek(SeekFrom::Start(offset))?;
+                file.read(buf)
+            }
+            ChunkBacking::Memory { chunks, .. } => {
+                let chunk_size = u64::from(self.meta.chunk_size);
+                let chunk_idx = (offset / chunk_size) as usize;
+                let in_chunk = (offset % chunk_size) as usize;
+                let Some(chunk) = chunks.get(&chunk_idx) else {
+                    return Ok(0);
+                };
+                if in_chunk >= chunk.len() {
+                    return Ok(0);
+                }
+                let n = buf.len().min(chunk.len() - in_chunk);
+                buf[..n].copy_from_slice(&chunk[in_chunk..in_chunk + n]);
+                Ok(n)
+            }
+        }
     }
 
-    /// Returns the current physical length of the `.part` file on disk.
+    /// Returns the current physical length of the backing store.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn file_len(&self) -> IoResult<u64> { Ok(self.file.metadata()?.len()) }
+    pub fn file_len(&self) -> IoResult<u64> {
+        match &self.backing {
+            ChunkBacking::Disk { file, .. } => Ok(file.metadata()?.len()),
+            ChunkBacking::Memory { byte_len, .. } => Ok(*byte_len),
+        }
+    }
 }

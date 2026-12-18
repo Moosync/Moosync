@@ -32,6 +32,7 @@ impl CacheDownloader for HttpCacheDownloader {
         &self,
         url: &str,
         cache_key: &str,
+        _start_ms: u64,
         shared: &Arc<SessionShared>,
         on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
     ) -> bool {

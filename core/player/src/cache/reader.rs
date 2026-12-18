@@ -1,6 +1,7 @@
 use std::{
     collections::VecDeque,
     io::{Error as IoError, ErrorKind, Read, Result as IoResult, Seek, SeekFrom},
+    sync::Arc,
     time::Duration,
 };
 
@@ -11,11 +12,11 @@ use super::downloader::{CacheState, ChunkCacheSession};
 const READAHEAD_CHUNKS: usize = 2;
 const TOTAL_SIZE_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A single chunk cached in memory for sequential read-ahead.
+/// A single chunk cached in memory for zero-copy sequential read-ahead.
 #[derive(Debug, Clone)]
 pub(crate) struct CachedChunk {
     pub(crate) index: usize,
-    pub(crate) data: Vec<u8>,
+    pub(crate) data: Arc<Vec<u8>>,
 }
 
 /// Seekable stream reader backed by a [`ChunkCacheSession`] with a 2-chunk RAM
@@ -58,39 +59,16 @@ impl CachedHttpReader {
         Some(n)
     }
 
-    /// Reads a single complete chunk from `.part` into memory, returning `None`
-    /// if past EOF.
+    /// Reads a single complete chunk from the backing store into memory (zero
+    /// copy when backed by RAM), returning `None` if past EOF.
     #[tracing::instrument(level = "trace", skip_all)]
-    fn read_chunk_from_disk(
+    fn read_chunk_from_store(
         cache_state: &mut CacheState,
         chunk_idx: usize,
-        chunk_size: u64,
     ) -> IoResult<Option<CachedChunk>> {
-        let offset = (chunk_idx as u64) * chunk_size;
-        let chunk_end = match cache_state.store.meta.total_size {
-            Some(total) => (offset + chunk_size).min(total),
-            None => offset + chunk_size,
+        let Some(data) = cache_state.store.read_chunk(chunk_idx)? else {
+            return Ok(None);
         };
-        if chunk_end <= offset {
-            return Ok(None);
-        }
-
-        let target_len = (chunk_end - offset) as usize;
-        let mut data = vec![0u8; target_len];
-        let mut filled = 0;
-        while filled < target_len {
-            let n = cache_state
-                .store
-                .read_at(offset + filled as u64, &mut data[filled..])?;
-            if n == 0 {
-                break;
-            }
-            filled += n;
-        }
-        data.truncate(filled);
-        if data.is_empty() {
-            return Ok(None);
-        }
         Ok(Some(CachedChunk {
             index: chunk_idx,
             data,
@@ -102,7 +80,6 @@ impl CachedHttpReader {
     #[tracing::instrument(level = "trace", skip_all)]
     fn load_chunk_window(
         prefetched: &mut VecDeque<CachedChunk>,
-        chunk_size: u64,
         cache_state: &mut CacheState,
         chunk_idx: usize,
     ) -> IoResult<()> {
@@ -113,7 +90,7 @@ impl CachedHttpReader {
             let already_cached = prefetched.iter().any(|c| c.index == idx);
             if !already_cached
                 && cache_state.store.meta.has_chunk(idx)
-                && let Some(chunk) = Self::read_chunk_from_disk(cache_state, idx, chunk_size)?
+                && let Some(chunk) = Self::read_chunk_from_store(cache_state, idx)?
             {
                 prefetched.push_back(chunk);
             }
@@ -134,12 +111,7 @@ impl CachedHttpReader {
             }
 
             if cache_state.store.meta.has_chunk(chunk_idx) {
-                Self::load_chunk_window(
-                    &mut self.prefetched,
-                    self.chunk_size,
-                    &mut cache_state,
-                    chunk_idx,
-                )?;
+                Self::load_chunk_window(&mut self.prefetched, &mut cache_state, chunk_idx)?;
                 return Ok(true);
             }
 

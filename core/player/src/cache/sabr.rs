@@ -1,6 +1,6 @@
 use std::{
     future::Future,
-    io::Error as IoError,
+    io::{Error as IoError, Result as IoResult},
     mem::take,
     pin::Pin,
     sync::{Arc, atomic::Ordering},
@@ -19,7 +19,7 @@ use super::downloader::{
 use crate::rodio::sabr::{
     SabrError,
     config::{SabrConfig, is_sabr_url},
-    fetcher::{SabrCancelToken, SabrSegmentSink, stream_sabr_audio},
+    fetcher::{SabrCancelToken, SabrSegmentSink, stream_sabr_audio_at},
 };
 
 /// [`CacheDownloader`] for `sabr://` YouTube audio streams.
@@ -30,6 +30,11 @@ impl CacheDownloader for SabrCacheDownloader {
     #[tracing::instrument(level = "debug", skip_all)]
     fn can_download(&self, url: &str) -> bool { is_sabr_url(url) }
 
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn validate(&self, url: &str) -> IoResult<()> {
+        SabrConfig::parse(url).map(|_| ()).map_err(IoError::from)
+    }
+
     #[tracing::instrument(level = "trace", skip_all)]
     fn seekable_while_downloading(&self) -> bool { false }
 
@@ -38,10 +43,11 @@ impl CacheDownloader for SabrCacheDownloader {
         &self,
         url: &str,
         cache_key: &str,
+        start_ms: u64,
         shared: &Arc<SessionShared>,
         on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
     ) -> bool {
-        run_sabr_downloader(url, cache_key, shared, on_status_changed).await;
+        run_sabr_downloader(url, cache_key, start_ms, shared, on_status_changed).await;
         true
     }
 }
@@ -137,6 +143,7 @@ impl SabrSegmentSink for DiskSabrSink {
 async fn run_sabr_downloader(
     url: &str,
     cache_key: &str,
+    start_ms: u64,
     shared: &Arc<SessionShared>,
     on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
 ) {
@@ -168,7 +175,7 @@ async fn run_sabr_downloader(
         "Starting SABR audio cache download"
     );
     let mut sink = DiskSabrSink::new(Arc::clone(shared), Arc::clone(&cancel), chunk_size);
-    match stream_sabr_audio(&config, &mut sink, cancel).await {
+    match stream_sabr_audio_at(&config, start_ms as i64, &mut sink, cancel).await {
         Ok(()) => {
             if let Err(err) = sink.flush_remaining().await {
                 record_fatal_error(shared, url, &IoError::from(err));

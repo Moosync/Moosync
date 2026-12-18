@@ -3,6 +3,8 @@ import { Theme } from "../constants.slint";
 export component Spinner inherits Rectangle {
     in property <bool> active: true;
     in property <float> progress: -1.0;
+    in property <color> accent_color: Theme.accent;
+    in property <color> text_color: Theme.textPrimary;
 
     private property <bool> show_progress: root.progress >= 0.0;
     private property <float> clamped_progress: Math.clamp(root.progress, 0.0, 1.0);
@@ -16,7 +18,7 @@ export component Spinner inherits Rectangle {
         width: 100%;
         height: 100%;
         source: @image-url("../icons/spinner.svg");
-        colorize: Theme.accent;
+        colorize: root.accent_color;
         transform-rotation: root.active ? (animation-tick() * Theme.angle360 / 1s) : Theme.angle0;
     }
 
@@ -29,7 +31,7 @@ export component Spinner inherits Rectangle {
             height: 100%;
             viewbox-width: 100;
             viewbox-height: 100;
-            stroke: Theme.accent.transparentize(0.75);
+            stroke: root.accent_color.transparentize(0.75);
             stroke-width: 3px;
             fill: transparent;
 
@@ -62,7 +64,7 @@ export component Spinner inherits Rectangle {
             height: 100%;
             viewbox-width: 100;
             viewbox-height: 100;
-            stroke: Theme.accent;
+            stroke: root.accent_color;
             stroke-width: 3px;
             fill: transparent;
 
@@ -95,7 +97,7 @@ export component Spinner inherits Rectangle {
             height: 100%;
             viewbox-width: 100;
             viewbox-height: 100;
-            stroke: Theme.accent;
+            stroke: root.accent_color;
             stroke-width: 3px;
             fill: transparent;
 
@@ -120,7 +122,7 @@ export component Spinner inherits Rectangle {
             text: root.percent + "%";
             font-size: parent.height * 0.27;
             font-weight: 600;
-            color: Theme.textPrimary;
+            color: root.text_color;
             horizontal-alignment: center;
             vertical-alignment: center;
         }

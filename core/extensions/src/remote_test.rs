@@ -13,7 +13,7 @@ use wiremock::{
     matchers::{method, path},
 };
 
-use crate::remote::RemoteExtensions;
+use crate::{errors::ExtensionError, remote::RemoteExtensions};
 
 struct TestRemoteContext {
     pub _temp_dir: TempDir,
@@ -729,4 +729,78 @@ async fn test_download_extension_with_progress_reports_percentages(
     assert!(downloaded_path.exists());
     assert_eq!(progress_updates.first().copied().flatten(), Some(0.0));
     assert_eq!(progress_updates.last().copied().flatten(), Some(1.0));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_download_extension_rejects_non_2xx_status(remote_context: TestRemoteContext) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf).await;
+            let response = "HTTP/1.1 618 jwt:jwt-not-provided\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<html>618</html>";
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.flush().await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    let manifest = ExtensionManifest {
+        package_name: "app.test.http618".to_string(),
+        version: "1.0.0".to_string(),
+        builds: vec![ExtensionBuild {
+            url: Some(format!("http://{}/ext.msxt", addr)),
+            sha256: Some(
+                "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+            ),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let result = remote_context
+        .remote
+        .download_extension_with_progress(manifest, |_| {})
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(ExtensionError::HttpStatus { status: 618, .. })
+    ));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_fetch_registry_rejects_non_2xx_status(remote_context: TestRemoteContext) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf).await;
+            let response = "HTTP/1.1 618 jwt:jwt-not-provided\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<html>618</html>";
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.flush().await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    let mut registries = HashSet::new();
+    registries.insert(format!("http://{}/manifest.pb", addr));
+
+    let result = remote_context
+        .remote
+        .get_extension_manifest(&registries)
+        .await;
+
+    assert!(result.unwrap().is_empty());
+    assert!(logs_contain("HttpStatus"));
 }

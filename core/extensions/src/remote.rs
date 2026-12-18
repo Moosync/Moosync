@@ -20,6 +20,21 @@ use crate::{
 pub const DEFAULT_EXTENSION_REGISTRY: &str =
     "https://github.com/Moosync/moosync-exts/releases/latest/download/manifest.pb";
 
+#[tracing::instrument(level = "debug", skip_all)]
+fn ensure_success_response(
+    response: reqwest::Response,
+) -> Result<reqwest::Response, ExtensionError> {
+    if response.status().is_success() {
+        return Ok(response);
+    }
+    let url = response.url().to_string();
+    let response = response.error_for_status()?;
+    Err(ExtensionError::HttpStatus {
+        status: response.status().as_u16(),
+        url,
+    })
+}
+
 pub struct RemoteExtensions {
     tmp_dir: PathBuf,
     client: reqwest::Client,
@@ -120,16 +135,17 @@ impl RemoteExtensions {
         client: &reqwest::Client,
         registry_url: &str,
     ) -> Result<Vec<ExtensionManifest>, ExtensionError> {
-        let res = client
-            .get(registry_url)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3",
-            )
-            .header("Accept", "application/x-protobuf, application/octet-stream, */*")
-            .send()
-            .await?
-            .error_for_status()?;
+        let res = ensure_success_response(
+            client
+                .get(registry_url)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3",
+                )
+                .header("Accept", "application/x-protobuf, application/octet-stream, */*")
+                .send()
+                .await?,
+        )?;
 
         let bytes = res.bytes().await?;
         let parsed = ExtensionRegistryManifest::decode(bytes)?;
@@ -275,12 +291,7 @@ impl RemoteExtensions {
 
         tracing::info!("parsed url {}. Saving at {:?}", parsed_url, file_path);
 
-        let response = self
-            .client
-            .get(parsed_url)
-            .send()
-            .await?
-            .error_for_status()?;
+        let response = ensure_success_response(self.client.get(parsed_url).send().await?)?;
         let total_bytes = response.content_length().filter(|&len| len > 0);
         if total_bytes.is_some() {
             on_progress(Some(0.0));

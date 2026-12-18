@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+
+use extensions::ExtensionInfo;
+use extensions_proto::moosync::types::ExtensionManifest;
 use rstest::rstest;
 use slint::{ComponentHandle, Model, ModelRc};
 use tracing_test::traced_test;
@@ -336,4 +340,48 @@ async fn test_extensions_page_handler_restores_spinner_and_download_progress(
     assert!(other.loading);
     assert!(other.is_installed);
     assert!(other.download_progress < 0.0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_approve_updates_existing_row(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ExtensionsPageHandler::new(&main_window, &sm);
+    handler.initialize();
+    let manifest = ExtensionManifest {
+        display_name: "Lyrics".to_string(),
+        package_name: "app.moosync.lyrics".to_string(),
+        version: "1.0.0".to_string(),
+        ..Default::default()
+    };
+    ExtensionsPageHandler::render_extensions(
+        &main_window,
+        vec![ExtensionInfo::Remote(manifest)],
+        sm.get_cache_dir(),
+        HashMap::new(),
+    );
+    let details_state = main_window.global::<ExtensionDetailsState>();
+    let existing = main_window
+        .global::<ExtensionsPageProps>()
+        .get_extensions()
+        .row_data(0)
+        .unwrap();
+    details_state.set_item(existing);
+    details_state.set_is_unsigned_start_prompt(false);
+    details_state.set_local_package_path("".into());
+
+    details_state.invoke_approve();
+
+    let updated = main_window
+        .global::<ExtensionsPageProps>()
+        .get_extensions()
+        .row_data(0)
+        .unwrap();
+    assert!(updated.loading);
+    assert!(updated.is_installed);
 }

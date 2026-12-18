@@ -449,6 +449,7 @@ SLINT_SOURCES = [
     "src/common/songs_page_layout.slint",
     "src/common/songs_page_layout_mobile.slint",
     "src/common/spinner.slint",
+    "src/common/spinner_mobile.slint",
     "src/common/status_tooltip.slint",
     "src/common/text_button.slint",
     "src/constants.slint",

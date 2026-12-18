@@ -1,0 +1,10 @@
+import { Theme } from "../constants_mobile.slint";
+import { Spinner as DesktopSpinner } from "spinner.slint";
+
+export { SpinnerMobile as Spinner }
+export component SpinnerMobile inherits DesktopSpinner {
+    accent_color: Theme.accent;
+    text_color: Theme.textPrimary;
+    width: Theme.iconSizeMd;
+    height: Theme.iconSizeMd;
+}

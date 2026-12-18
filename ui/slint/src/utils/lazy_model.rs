@@ -665,6 +665,8 @@ impl LazyModel for ExtensionItem {
     #[tracing::instrument(level = "trace", skip_all)]
     fn update_from(&mut self, updated: Self) {
         self.loading = updated.loading;
+        self.is_installed = updated.is_installed;
+        self.download_progress = updated.download_progress;
         if !updated.name.is_empty() {
             self.name = updated.name;
         }

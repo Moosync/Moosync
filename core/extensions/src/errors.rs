@@ -76,6 +76,9 @@ pub enum ExtensionError {
     #[error("HTTP error: {0}")]
     Reqwest(#[from] reqwest::Error),
 
+    #[error("Unexpected HTTP status {status} for {url}")]
+    HttpStatus { status: u16, url: String },
+
     #[error("Extension version parse error: {0}")]
     VersionParse(#[from] semver::Error),
 

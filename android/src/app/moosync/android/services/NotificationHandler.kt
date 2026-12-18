@@ -28,6 +28,7 @@ class NotificationHandler(
     var artistName: String? = null
     var albumName: String? = null
     var playerState: Int = MoosyncService.STATE_PAUSED
+    var repeatMode: Int = MediaSessionHandler.REPEAT_NONE
     val isPlaying: Boolean
         get() = playerState == MoosyncService.STATE_PLAYING
     val isLoading: Boolean
@@ -79,6 +80,19 @@ class NotificationHandler(
         )
     }
 
+    private fun buildCustomActionPendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(action).apply {
+            setClass(mContext, MoosyncService::class.java)
+        }
+
+        return PendingIntent.getService(
+            mContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun createNotification() {
         val mediaStyle = Notification.MediaStyle()
             .setMediaSession(mToken)
@@ -117,6 +131,8 @@ class NotificationHandler(
             else -> "Play"
         }
         val nextIntent = buildMediaButtonPendingIntent(PlaybackState.ACTION_SKIP_TO_NEXT)
+        val shuffleIntent = buildCustomActionPendingIntent(MediaSessionHandler.ACTION_SHUFFLE, 1001)
+        val repeatIntent = buildCustomActionPendingIntent(MediaSessionHandler.ACTION_REPEAT, 1002)
 
         val builder = Notification.Builder(mContext, NOTIFICATION_CHANNEL_ID)
             .setStyle(mediaStyle)
@@ -135,6 +151,18 @@ class NotificationHandler(
             .addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_media_next, "Next", nextIntent
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    R.drawable.ic_shuffle, "Shuffle", shuffleIntent
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    MediaSessionHandler.repeatIconRes(repeatMode),
+                    MediaSessionHandler.repeatLabel(repeatMode),
+                    repeatIntent
                 ).build()
             )
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -171,6 +199,11 @@ class NotificationHandler(
 
     fun updatePlayerState(state: Int) {
         this.playerState = state
+        updateNotification()
+    }
+
+    fun updateRepeatMode(mode: Int) {
+        this.repeatMode = mode
         updateNotification()
     }
 

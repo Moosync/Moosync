@@ -3,6 +3,7 @@ package app.moosync.android.services
 import android.media.session.PlaybackState
 import android.util.Log
 import app.moosync.android.MainActivity
+import app.moosync.android.R
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -134,6 +135,34 @@ class MediaServiceLifecycleTest {
         assertEquals(
             PlaybackState.STATE_PAUSED,
             MediaSessionHandler.mapPlaybackState(MoosyncService.STATE_PAUSED)
+        )
+    }
+
+    @Test
+    fun testRepeatIconAndLabel() {
+        assertEquals(
+            R.drawable.ic_repeat_off,
+            MediaSessionHandler.repeatIconRes(MediaSessionHandler.REPEAT_NONE)
+        )
+        assertEquals(
+            "Repeat Off",
+            MediaSessionHandler.repeatLabel(MediaSessionHandler.REPEAT_NONE)
+        )
+        assertEquals(
+            R.drawable.ic_repeat_one,
+            MediaSessionHandler.repeatIconRes(MediaSessionHandler.REPEAT_ONCE)
+        )
+        assertEquals(
+            "Repeat One",
+            MediaSessionHandler.repeatLabel(MediaSessionHandler.REPEAT_ONCE)
+        )
+        assertEquals(
+            R.drawable.ic_repeat_all,
+            MediaSessionHandler.repeatIconRes(MediaSessionHandler.REPEAT_INFINITE)
+        )
+        assertEquals(
+            "Repeat All",
+            MediaSessionHandler.repeatLabel(MediaSessionHandler.REPEAT_INFINITE)
         )
     }
 

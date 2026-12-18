@@ -64,6 +64,7 @@ rust_library(
         "//core/file_scanner",
         "//core/preferences",
         "//core/types/protos:extensions_rs",
+        "//core/types/protos:player_rs",
         "//core/types/protos:preferences_rs",
         "//core/types/protos:songs_rs",
         "//core/types/protos:ui_rs",

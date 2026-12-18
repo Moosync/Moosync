@@ -49,6 +49,10 @@ pub enum MediaControlEvent {
     Raise,
     /// Shut down the media player.
     Quit,
+    /// Shuffle the current playback queue.
+    Shuffle,
+    /// Cycle the repeat mode.
+    ToggleRepeat,
 }
 
 /// An instant in a media item.
@@ -191,6 +195,15 @@ impl MprisHolder {
         let last_state = self.last_state.lock().unwrap().clone();
         self.set_playback_state(last_state)?;
         Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_repeat_mode(&self, mode: i32) -> Result<(), MprisError> {
+        let mut guard = self.context.lock().unwrap();
+        let Some(context) = guard.as_mut() else {
+            return Ok(());
+        };
+        context.set_repeat_mode(mode)
     }
 }
 

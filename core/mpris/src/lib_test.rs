@@ -103,6 +103,20 @@ fn test_mpris_holder_set_playback_state_loading(mut mock_mpris_context: Box<Mock
 #[rstest]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
+fn test_mpris_holder_set_repeat_mode(mut mock_mpris_context: Box<MockMprisContext>) {
+    mock_mpris_context
+        .expect_set_repeat_mode()
+        .with(mockall::predicate::eq(2))
+        .times(1)
+        .returning(|_| Ok(()));
+    let holder = MprisHolder::new_with_context(mock_mpris_context).unwrap();
+
+    assert_ok!(holder.set_repeat_mode(2));
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_mpris_holder_set_position(mut mock_mpris_context: Box<MockMprisContext>) {
     mock_mpris_context
         .expect_set_playback_state()

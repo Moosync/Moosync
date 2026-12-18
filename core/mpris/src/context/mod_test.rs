@@ -75,6 +75,7 @@ fn test_dummy_context_operations() {
     assert_ok!(dummy.set_metadata(&Song::default()));
     assert_ok!(dummy.set_playback_state(PlayerState::Playing, 12000));
     assert_ok!(dummy.set_playback_state(PlayerState::Loading, 12000));
+    assert_ok!(dummy.set_repeat_mode(1));
 }
 
 #[test]

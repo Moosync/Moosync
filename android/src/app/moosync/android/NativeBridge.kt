@@ -29,4 +29,6 @@ object NativeBridge {
     external fun nativeOnSeekTo(posMs: Long)
     external fun nativeOnSkipToNext()
     external fun nativeOnSkipToPrevious()
+    external fun nativeOnShuffle()
+    external fun nativeOnRepeat()
 }

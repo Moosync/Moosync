@@ -29,6 +29,7 @@ pub trait MprisContext: std::fmt::Debug + Send + Sync {
     ) -> Result<(), MprisError>;
     fn set_metadata(&mut self, song: &Song) -> Result<(), MprisError>;
     fn set_playback_state(&mut self, state: PlayerState, duration: u64) -> Result<(), MprisError>;
+    fn set_repeat_mode(&mut self, _mode: i32) -> Result<(), MprisError> { Ok(()) }
 }
 
 #[cfg(test)]
@@ -41,6 +42,7 @@ mock! {
         fn attach(&mut self, sender: std::sync::mpsc::Sender<MediaControlEvent>) -> Result<(), MprisError>;
         fn set_metadata(&mut self, song: &Song) -> Result<(), MprisError>;
         fn set_playback_state(&mut self, state: PlayerState, duration: u64) -> Result<(), MprisError>;
+        fn set_repeat_mode(&mut self, mode: i32) -> Result<(), MprisError>;
     }
 }
 

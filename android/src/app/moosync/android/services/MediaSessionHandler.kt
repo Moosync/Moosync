@@ -10,6 +10,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.util.Log
+import app.moosync.android.R
 import java.io.File
 import java.net.URI
 import java.net.URL
@@ -20,6 +21,11 @@ class MediaSessionHandler(private val mContext: Context) {
 
     private val mMediaSession: MediaSession
     private val mExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private var lastPlaybackState: Int = PlaybackState.STATE_PAUSED
+    private var lastPositionMs: Long = 0L
+    private var lastSpeed: Float = 0.0f
+    var repeatMode: Int = REPEAT_NONE
+        private set
 
     val sessionToken: MediaSession.Token
         get() = mMediaSession.sessionToken
@@ -58,18 +64,63 @@ class MediaSessionHandler(private val mContext: Context) {
     }
 
     fun updatePlayerState(state: Int, positionMs: Long) {
-        val playbackState = mapPlaybackState(state)
-        val speed = if (state == MoosyncService.STATE_PLAYING) 1.0f else 0.0f
-        val builder = PlaybackState.Builder()
-            .setState(playbackState, positionMs, speed)
-            .setActions(Actions.PLAYBACK_STATE_ACTIONS)
+        lastPlaybackState = mapPlaybackState(state)
+        lastPositionMs = positionMs
+        lastSpeed = if (state == MoosyncService.STATE_PLAYING) 1.0f else 0.0f
+        mMediaSession.setPlaybackState(buildPlaybackState())
+    }
 
-        mMediaSession.setPlaybackState(builder.build())
+    fun updateRepeatMode(mode: Int) {
+        repeatMode = mode
+        mMediaSession.setPlaybackState(buildPlaybackState())
+    }
+
+    private fun buildPlaybackState(): PlaybackState {
+        return PlaybackState.Builder()
+            .setState(lastPlaybackState, lastPositionMs, lastSpeed)
+            .setActions(Actions.PLAYBACK_STATE_ACTIONS)
+            .addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    ACTION_SHUFFLE,
+                    "Shuffle",
+                    R.drawable.ic_shuffle
+                ).build()
+            )
+            .addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    ACTION_REPEAT,
+                    repeatLabel(repeatMode),
+                    repeatIconRes(repeatMode)
+                ).build()
+            )
+            .build()
     }
 
     fun resolveThumbnailFile(uri: String): File? = resolveThumbnailFile(mContext.filesDir, uri)
 
     companion object {
+        const val ACTION_SHUFFLE = "app.moosync.android.ACTION_SHUFFLE"
+        const val ACTION_REPEAT = "app.moosync.android.ACTION_REPEAT"
+        const val REPEAT_NONE = 0
+        const val REPEAT_ONCE = 1
+        const val REPEAT_INFINITE = 2
+
+        fun repeatIconRes(mode: Int): Int {
+            return when (mode) {
+                REPEAT_ONCE -> R.drawable.ic_repeat_one
+                REPEAT_INFINITE -> R.drawable.ic_repeat_all
+                else -> R.drawable.ic_repeat_off
+            }
+        }
+
+        fun repeatLabel(mode: Int): String {
+            return when (mode) {
+                REPEAT_ONCE -> "Repeat One"
+                REPEAT_INFINITE -> "Repeat All"
+                else -> "Repeat Off"
+            }
+        }
+
         fun mapPlaybackState(state: Int): Int {
             return when (state) {
                 MoosyncService.STATE_PLAYING -> PlaybackState.STATE_PLAYING

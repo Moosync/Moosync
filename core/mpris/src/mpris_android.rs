@@ -99,6 +99,11 @@ impl MprisContext for AndroidMprisContext {
         update_player_state(&self.context, state as i32, duration)?;
         self.start_service()
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_repeat_mode(&mut self, mode: i32) -> Result<(), MprisError> {
+        update_repeat_mode(&self.context, mode)
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────── //
@@ -173,6 +178,19 @@ fn update_player_state(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+fn update_repeat_mode(context: &AndroidJNIContext, mode: i32) -> Result<(), MprisError> {
+    context
+        .call_static::<_, ()>(
+            "app.moosync.android.services.MoosyncService",
+            "updateRepeatMode",
+            mode,
+        )
+        .map_err(|e| MprisError::SetPlaybackFailed(format!("updateRepeatMode JNI: {e:?}")))?;
+
+    Ok(())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 fn clear_notification(context: &AndroidJNIContext) -> Result<(), MprisError> {
     context
         .call_static::<_, ()>(
@@ -222,6 +240,16 @@ pub extern "system" fn native_on_skip_to_previous(_env: EnvUnowned, _class: JCla
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+pub extern "system" fn native_on_shuffle(_env: EnvUnowned, _class: JClass) {
+    dispatch_event(MediaControlEvent::Shuffle);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub extern "system" fn native_on_repeat(_env: EnvUnowned, _class: JClass) {
+    dispatch_event(MediaControlEvent::ToggleRepeat);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn register_mpris_natives(env: &mut Env, class: &JClass) -> Result<(), jni::errors::Error> {
     let methods = [
         unsafe {
@@ -264,6 +292,20 @@ pub fn register_mpris_natives(env: &mut Env, class: &JClass) -> Result<(), jni::
                 jni_str!("nativeOnSkipToPrevious"),
                 jni_str!("()V"),
                 native_on_skip_to_previous as *mut _,
+            )
+        },
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("nativeOnShuffle"),
+                jni_str!("()V"),
+                native_on_shuffle as *mut _,
+            )
+        },
+        unsafe {
+            NativeMethod::from_raw_parts(
+                jni_str!("nativeOnRepeat"),
+                jni_str!("()V"),
+                native_on_repeat as *mut _,
             )
         },
     ];

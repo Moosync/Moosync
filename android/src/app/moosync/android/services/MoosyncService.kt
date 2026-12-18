@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.session.MediaSession
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -112,6 +113,14 @@ open class MoosyncService : Service() {
                     Log.d("MoosyncAndroid", "MediaSession: onSkipToPrevious")
                     NativeBridge.nativeOnSkipToPrevious()
                 }
+
+                override fun onCustomAction(action: String, extras: Bundle?) {
+                    Log.d("MoosyncAndroid", "MediaSession: onCustomAction $action")
+                    when (action) {
+                        MediaSessionHandler.ACTION_SHUFFLE -> NativeBridge.nativeOnShuffle()
+                        MediaSessionHandler.ACTION_REPEAT -> NativeBridge.nativeOnRepeat()
+                    }
+                }
             }
         )
 
@@ -148,18 +157,31 @@ open class MoosyncService : Service() {
         pendingPlayerState?.let {
             updatePlayerState(it.state, it.positionMs)
         }
+        pendingRepeatMode?.let {
+            updateRepeatMode(it)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent != null && Intent.ACTION_MEDIA_BUTTON == intent.action) {
-            val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+        when (intent?.action) {
+            Intent.ACTION_MEDIA_BUTTON -> {
+                val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                }
+                if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
+                    handleMediaKeyEvent(keyEvent.keyCode)
+                }
             }
-            if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
-                handleMediaKeyEvent(keyEvent.keyCode)
+            MediaSessionHandler.ACTION_SHUFFLE -> {
+                Log.d("MoosyncAndroid", "onStartCommand: ACTION_SHUFFLE")
+                NativeBridge.nativeOnShuffle()
+            }
+            MediaSessionHandler.ACTION_REPEAT -> {
+                Log.d("MoosyncAndroid", "onStartCommand: ACTION_REPEAT")
+                NativeBridge.nativeOnRepeat()
             }
         }
         return START_NOT_STICKY
@@ -319,6 +341,7 @@ open class MoosyncService : Service() {
         @Volatile var isNotificationActive: Boolean = false
         @Volatile private var pendingMetadata: MetadataArgs? = null
         @Volatile private var pendingPlayerState: PlayerStateArgs? = null
+        @Volatile private var pendingRepeatMode: Int? = null
 
         @JvmStatic
         fun shouldKillApp(taskRemoved: Boolean, notificationActive: Boolean): Boolean {
@@ -399,10 +422,26 @@ open class MoosyncService : Service() {
         }
 
         @JvmStatic
+        fun updateRepeatMode(mode: Int) {
+            val svc = instance
+            if (svc == null) {
+                Log.w("MoosyncAndroid", "updateRepeatMode: service not running, caching pending repeat mode")
+                pendingRepeatMode = mode
+                return
+            }
+            pendingRepeatMode = null
+            svc.mediaSessionHandler.updateRepeatMode(mode)
+            if (isNotificationActive) {
+                svc.notificationHandler.updateRepeatMode(mode)
+            }
+        }
+
+        @JvmStatic
         fun clearNotification() {
             isNotificationActive = false
             pendingMetadata = null
             pendingPlayerState = null
+            pendingRepeatMode = null
             val svc = instance
             if (svc != null) {
                 svc.releaseWakeLock()

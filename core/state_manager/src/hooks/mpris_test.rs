@@ -12,6 +12,7 @@ use extensions_proto::moosync::types::{
 };
 use mpris::{MediaControlEvent, MediaPosition, SeekDirection};
 use player::PlayerHandler;
+use player_proto::moosync::types::RepeatMode;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{Album, Artist, InnerSong, PlaybackUrl, Song};
 use tempdir::TempDir;
@@ -524,4 +525,36 @@ async fn test_mpris_hook_syncs_metadata_on_pause_with_current_song(
         "Failed to sync MPRIS metadata on playback event"
     ));
     assert!(!logs_contain("Failed to update MPRIS playback state"));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_mpris_hook_toggle_repeat_and_shuffle(state_manager_context: TestStateManagerContext) {
+    let TestStateManagerContext { state_manager, .. } = state_manager_context;
+    let player_handler = state_manager.plugins.get::<PlayerHandler>();
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatNone);
+
+    MprisHook::handle_media_control_event(&player_handler, MediaControlEvent::ToggleRepeat);
+    assert_eq!(
+        player_handler.player_data.get_repeat_mode(),
+        RepeatMode::RepeatOnce
+    );
+
+    MprisHook::handle_media_control_event(&player_handler, MediaControlEvent::ToggleRepeat);
+    assert_eq!(
+        player_handler.player_data.get_repeat_mode(),
+        RepeatMode::RepeatInfinite
+    );
+
+    MprisHook::handle_media_control_event(&player_handler, MediaControlEvent::ToggleRepeat);
+    assert_eq!(
+        player_handler.player_data.get_repeat_mode(),
+        RepeatMode::RepeatNone
+    );
+
+    MprisHook::handle_media_control_event(&player_handler, MediaControlEvent::Shuffle);
 }

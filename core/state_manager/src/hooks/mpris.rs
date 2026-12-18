@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
 use mpris::{MediaControlEvent, MediaPosition, MprisHolder, SeekDirection};
 use player::PlayerHandler;
+use player_proto::moosync::types::RepeatMode;
 use tracing::Instrument;
 use types::prelude::SongsExt;
 
@@ -39,9 +40,31 @@ impl MprisHook {
                 );
             }
         }
+        if let Err(e) =
+            mpris_holder.set_repeat_mode(player_handler.player_data.get_repeat_mode() as i32)
+        {
+            tracing::error!("Failed to update MPRIS repeat mode on startup: {:?}", e);
+        }
         Self::bind_mpris_song_change(player_handler, mpris_holder);
         Self::bind_mpris_player_event(player_handler, mpris_holder);
+        Self::bind_mpris_repeat_change(player_handler, mpris_holder);
         Self::bind_mpris_controls(player_handler, mpris_holder);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_mpris_repeat_change(
+        player_handler: &Arc<PlayerHandler>,
+        mpris_holder: &Arc<MprisHolder>,
+    ) {
+        let mpris = mpris_holder.clone();
+        player_handler
+            .player_data
+            .on_repeat_changed
+            .listen(move |mode| {
+                if let Err(e) = mpris.set_repeat_mode(mode as i32) {
+                    tracing::error!("Failed to update MPRIS repeat mode: {:?}", e);
+                }
+            });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -268,6 +291,17 @@ impl MprisHook {
             }
             MediaControlEvent::Seek(direction) => {
                 Self::spawn_relative_seek(player, direction, DEFAULT_SEEK_STEP);
+            }
+            MediaControlEvent::Shuffle => {
+                player.player_data.shuffle();
+            }
+            MediaControlEvent::ToggleRepeat => {
+                let next_mode = match player.player_data.get_repeat_mode() {
+                    RepeatMode::RepeatNone => RepeatMode::RepeatOnce,
+                    RepeatMode::RepeatOnce => RepeatMode::RepeatInfinite,
+                    RepeatMode::RepeatInfinite => RepeatMode::RepeatNone,
+                };
+                player.player_data.set_repeat_mode(next_mode);
             }
             _ => {}
         }

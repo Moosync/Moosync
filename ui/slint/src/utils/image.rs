@@ -5,9 +5,6 @@ use std::{
     sync::LazyLock,
 };
 
-#[cfg(target_os = "android")]
-use super::android::get_android_context;
-
 use cache::{CacheCategory, CacheManager};
 use extensions_proto::moosync::types::ExtensionDetail;
 use image::{DynamicImage, ImageFormat, load_from_memory, open};
@@ -19,6 +16,9 @@ pub use types::image::{
     find_cached_or_local_path, find_cached_path, get_safe_name, resize_image,
     save_local_image_as_webp,
 };
+
+#[cfg(target_os = "android")]
+use super::android::get_android_context;
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
@@ -185,7 +185,8 @@ async fn load_android_content_image(cover_url: &str) -> Option<(DynamicImage, Dy
         if fd < 0 {
             return None;
         }
-        // SAFETY: `MediaScanner.openContentFd` transfers an owned detached file descriptor.
+        // SAFETY: `MediaScanner.openContentFd` transfers an owned detached file
+        // descriptor.
         let mut file = unsafe { File::from_raw_fd(fd) };
         let mut bytes = Vec::new();
         if let Err(err) = file.read_to_end(&mut bytes) {

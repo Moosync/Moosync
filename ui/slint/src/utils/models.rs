@@ -16,7 +16,7 @@ use songs_proto::moosync::types::{
 };
 use types::prelude::{SongsExt, core_to_proto_duration};
 
-use super::{lazy_model::LazySongVecModel, load_image, parse_color, resolve_extension_icon};
+use super::{lazy_model::LazySongVecModel, load_image, parse_color};
 use crate::{
     AccountItem, AlbumModel, ArtistModel, CacheCategory, CacheItem, ExtensionBinaryPermission,
     ExtensionCacheItem, ExtensionHostPermission, ExtensionItem, ExtensionPathPermission,
@@ -119,15 +119,15 @@ impl From<SongModel> for Song {
     }
 }
 
-impl From<(Song, Option<&ExtensionDetail>)> for SongModel {
+impl From<Song> for SongModel {
     #[tracing::instrument(level = "debug", skip_all)]
-    fn from((song, detail): (Song, Option<&ExtensionDetail>)) -> Self {
-        let extension: SharedString = detail
-            .map(|d| d.package_name.as_str())
-            .or_else(|| song.song.as_ref().and_then(|s| s.extension.as_deref()))
+    fn from(song: Song) -> Self {
+        let extension: SharedString = song
+            .song
+            .as_ref()
+            .and_then(|s| s.extension.as_deref())
             .unwrap_or_default()
             .into();
-        let extension_icon = resolve_extension_icon(detail, None);
         let raw_duration = song.get_duration_or_default();
         let duration_ms = raw_duration.as_millis() as i32;
         let duration_str = song.format_duration();
@@ -144,11 +144,7 @@ impl From<(Song, Option<&ExtensionDetail>)> for SongModel {
             .collect::<Vec<_>>()
             .join(", ")
             .into();
-        let artists: Vec<ArtistModel> = song
-            .artists
-            .into_iter()
-            .map(|a| (a, detail).into())
-            .collect();
+        let artists: Vec<ArtistModel> = song.artists.into_iter().map(ArtistModel::from).collect();
         let genres: Vec<GenreModel> = song.genre.into_iter().map(GenreModel::from).collect();
 
         let inner = song.song;
@@ -278,29 +274,14 @@ impl From<(Song, Option<&ExtensionDetail>)> for SongModel {
             coverPathUrlHigh: cover_url_high,
             coverPathUrlLow: cover_url_low,
             extension,
-            extension_icon,
         }
     }
 }
 
-impl From<Song> for SongModel {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn from(song: Song) -> Self { (song, None).into() }
-}
-
 impl From<Album> for AlbumModel {
     #[tracing::instrument(level = "debug", skip_all)]
-    fn from(album: Album) -> Self { (album, None).into() }
-}
-
-impl From<(Album, Option<&ExtensionDetail>)> for AlbumModel {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn from((album, detail): (Album, Option<&ExtensionDetail>)) -> Self {
-        let extension = detail
-            .map(|d| d.package_name.as_str())
-            .or(album.extension.as_deref())
-            .unwrap_or_default();
-        let extension_icon = resolve_extension_icon(detail, None);
+    fn from(album: Album) -> Self {
+        let extension = album.extension.as_deref().unwrap_or_default();
         let cover_path_url = album.album_coverpath_high();
         Self {
             coverPath: Image::default(),
@@ -309,7 +290,6 @@ impl From<(Album, Option<&ExtensionDetail>)> for AlbumModel {
             songs_count: album.album_song_count as i32,
             title: album.album_name().into(),
             extension: extension.into(),
-            extension_icon,
         }
     }
 }
@@ -331,14 +311,10 @@ impl From<AlbumModel> for Album {
     }
 }
 
-impl From<(Artist, Option<&ExtensionDetail>)> for ArtistModel {
+impl From<Artist> for ArtistModel {
     #[tracing::instrument(level = "debug", skip_all)]
-    fn from((artist, detail): (Artist, Option<&ExtensionDetail>)) -> Self {
-        let extension = detail
-            .map(|d| d.package_name.as_str())
-            .or(artist.extension.as_deref())
-            .unwrap_or_default();
-        let extension_icon = resolve_extension_icon(detail, None);
+    fn from(artist: Artist) -> Self {
+        let extension = artist.extension.as_deref().unwrap_or_default();
         let cover_path_url = artist.artist_coverpath.as_deref().unwrap_or_default();
         Self {
             coverPath: Image::default(),
@@ -353,14 +329,8 @@ impl From<(Artist, Option<&ExtensionDetail>)> for ArtistModel {
                 .unwrap_or_default()
                 .into(),
             extension: extension.into(),
-            extension_icon,
         }
     }
-}
-
-impl From<Artist> for ArtistModel {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn from(artist: Artist) -> Self { (artist, None).into() }
 }
 
 impl From<ArtistModel> for Artist {
@@ -406,21 +376,8 @@ impl From<GenreModel> for Genre {
 
 impl From<Playlist> for PlaylistModel {
     #[tracing::instrument(level = "debug", skip_all)]
-    fn from(playlist: Playlist) -> Self { (playlist, None).into() }
-}
-
-impl From<(Playlist, Option<&ExtensionDetail>)> for PlaylistModel {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn from((playlist, detail): (Playlist, Option<&ExtensionDetail>)) -> Self {
-        let extension = detail
-            .map(|d| d.package_name.as_str())
-            .or(playlist.extension.as_deref())
-            .unwrap_or_default();
-        let extension_icon = if !extension.is_empty() {
-            resolve_extension_icon(detail, playlist.icon.as_deref())
-        } else {
-            Image::default()
-        };
+    fn from(playlist: Playlist) -> Self {
+        let extension = playlist.extension.as_deref().unwrap_or_default();
         let cover_path_url = playlist.playlist_coverpath.as_deref().unwrap_or_default();
         Self {
             coverPath: Image::default(),
@@ -429,7 +386,6 @@ impl From<(Playlist, Option<&ExtensionDetail>)> for PlaylistModel {
             songs_count: playlist.playlist_song_count as i32,
             title: playlist.playlist_name.into(),
             extension: extension.into(),
-            extension_icon,
         }
     }
 }
@@ -645,10 +601,17 @@ pub fn create_search_result(
 ) -> SearchResult {
     let extension = detail.map(|d| d.package_name.as_str()).unwrap_or_default();
     let extension_name = detail.map(|d| d.name.as_str()).unwrap_or_default();
-    let extension_icon = resolve_extension_icon(detail, None);
     SearchResult {
         albums: ModelRc::new(LazySongVecModel::new(
-            res.albums.into_iter().map(|a| (a, detail).into()).collect(),
+            res.albums
+                .into_iter()
+                .map(|mut a| {
+                    if a.extension.is_none() && !extension.is_empty() {
+                        a.extension = Some(extension.to_string());
+                    }
+                    AlbumModel::from(a)
+                })
+                .collect(),
             theme.get_cardHeight() as usize,
             theme.get_cardWidth() as usize,
             cache_dir.to_path_buf(),
@@ -657,7 +620,12 @@ pub fn create_search_result(
         artists: ModelRc::new(LazySongVecModel::new(
             res.artists
                 .into_iter()
-                .map(|a| (a, detail).into())
+                .map(|mut a| {
+                    if a.extension.is_none() && !extension.is_empty() {
+                        a.extension = Some(extension.to_string());
+                    }
+                    ArtistModel::from(a)
+                })
                 .collect(),
             theme.get_cardHeight() as usize,
             theme.get_cardWidth() as usize,
@@ -674,7 +642,12 @@ pub fn create_search_result(
         playlists: ModelRc::new(LazySongVecModel::new(
             res.playlists
                 .into_iter()
-                .map(|p| (p, detail).into())
+                .map(|mut p| {
+                    if p.extension.is_none() && !extension.is_empty() {
+                        p.extension = Some(extension.to_string());
+                    }
+                    PlaylistModel::from(p)
+                })
                 .collect(),
             theme.get_cardHeight() as usize,
             theme.get_cardWidth() as usize,
@@ -682,7 +655,19 @@ pub fn create_search_result(
             true,
         )),
         songs: ModelRc::new(LazySongVecModel::new(
-            res.songs.into_iter().map(|s| (s, detail).into()).collect(),
+            res.songs
+                .into_iter()
+                .map(|mut s| {
+                    if !extension.is_empty() {
+                        if let Some(inner) = s.song.as_mut() {
+                            if inner.extension.is_none() {
+                                inner.extension = Some(extension.to_string());
+                            }
+                        }
+                    }
+                    SongModel::from(s)
+                })
+                .collect(),
             theme.get_songListItemHeight() as usize,
             theme.get_songListItemWidth() as usize,
             cache_dir.to_path_buf(),
@@ -690,7 +675,6 @@ pub fn create_search_result(
         )),
         extension: extension.into(),
         extension_name: extension_name.into(),
-        extension_icon,
         has_account,
         loading,
     }

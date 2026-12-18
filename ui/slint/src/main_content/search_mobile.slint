@@ -9,7 +9,11 @@ import {
 } from "../types/song_view.slint";
 import { SongListViewMobile } from "../common/song_list_view_mobile.slint";
 import { GridListViewMobile } from "../common/grid_list_view_mobile.slint";
-import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
+import {
+    AppCallbacks,
+    ContextMenuCallbacks,
+    UtilCallbacks,
+} from "../callbacks.slint";
 import { Button } from "../common/button_mobile.slint";
 import { Utils, DefaultIconType } from "../utils.slint";
 import { AccountsProps } from "../common/accounts_props.slint";
@@ -94,7 +98,7 @@ export component SearchPageMobile inherits Rectangle {
 
             for prov[idx] in SearchPageProps.provider_results: ProviderChipMobile {
                 name: prov.extension == "" ? @tr("Local") : (prov.extension_name != "" ? prov.extension_name : prov.extension);
-                icon: prov.extension_icon;
+                icon: prov.extension != "" ? UtilCallbacks.resolve_extension_icon(prov.extension) : @image-url("");
                 is_local: prov.extension == "";
                 active: root.selected_provider == idx;
                 clicked => { SearchPageProps.selected_provider = idx; }
@@ -165,7 +169,6 @@ export component SearchPageMobile inherits Rectangle {
                 item_title(idx) => { res_container.current_res.albums[idx].title }
                 item_cover(idx) => { res_container.current_res.albums[idx].coverPath }
                 item_extension(idx) => { res_container.current_res.albums[idx].extension }
-                item_extension_icon(idx) => { res_container.current_res.albums[idx].extension_icon }
                 item_clicked(idx) => {
                     AlbumsPageProps.selected_album = res_container.current_res.albums[idx];
                     AppProps.active_page = Pages.AlbumContent;
@@ -185,7 +188,6 @@ export component SearchPageMobile inherits Rectangle {
                 item_title(idx) => { res_container.current_res.artists[idx].title }
                 item_cover(idx) => { res_container.current_res.artists[idx].coverPath }
                 item_extension(idx) => { res_container.current_res.artists[idx].extension }
-                item_extension_icon(idx) => { res_container.current_res.artists[idx].extension_icon }
                 item_clicked(idx) => {
                     ArtistsPageProps.selected_artist = res_container.current_res.artists[idx];
                     AppProps.active_page = Pages.ArtistContent;
@@ -205,7 +207,6 @@ export component SearchPageMobile inherits Rectangle {
                 item_title(idx) => { res_container.current_res.playlists[idx].title }
                 item_cover(idx) => { res_container.current_res.playlists[idx].coverPath }
                 item_extension(idx) => { res_container.current_res.playlists[idx].extension }
-                item_extension_icon(idx) => { res_container.current_res.playlists[idx].extension_icon }
                 item_clicked(idx) => {
                     PlaylistsPageProps.selected_playlist = res_container.current_res.playlists[idx];
                     AppProps.active_page = Pages.PlaylistContent;

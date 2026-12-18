@@ -40,9 +40,6 @@ export component PlaylistsPage inherits Rectangle {
         item_extension(idx) => {
             PlaylistsPageProps.playlists[idx].extension
         }
-        item_extension_icon(idx) => {
-            PlaylistsPageProps.playlists[idx].extension_icon
-        }
         item_clicked(idx) => {
             PlaylistsPageProps.selected-playlist = PlaylistsPageProps.playlists[idx];
             AppProps.active_page = Pages.PlaylistContent;

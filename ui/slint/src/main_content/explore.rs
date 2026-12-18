@@ -12,10 +12,10 @@ use crate::{
     AppProps, ExplorePageProps, MainWindow, Pages, ProviderRecommendations, SongModel,
     error::UiError,
     pages::PageHandler,
-    utils::{IntoVec, load_image, make_lazy_song_model, resolve_image},
+    utils::{IntoVec, make_lazy_song_model},
 };
 
-type RecommendationItem = (ExtensionDetail, Option<String>, Vec<Song>);
+type RecommendationItem = (ExtensionDetail, Vec<Song>);
 
 pub struct ExplorePageHandler {
     main_window: MainWindow,
@@ -48,16 +48,25 @@ impl ExplorePageHandler {
         state_manager: &StateManager,
         item: RecommendationItem,
     ) -> ProviderRecommendations {
-        let (detail, cached_path, songs) = item;
-        let icon = load_image(cached_path.as_deref().unwrap_or(""));
+        let (detail, songs) = item;
+        let pkg = &detail.package_name;
         let song_models = songs
             .into_iter()
-            .map(|s| (s, Some(&detail)).into())
+            .map(|mut s| {
+                if !pkg.is_empty() {
+                    if let Some(inner) = s.song.as_mut() {
+                        if inner.extension.is_none() {
+                            inner.extension = Some(pkg.clone());
+                        }
+                    }
+                }
+                SongModel::from(s)
+            })
             .collect::<Vec<SongModel>>();
         let mapped_songs = make_lazy_song_model(main_window, state_manager, song_models);
         ProviderRecommendations {
             provider_name: detail.name.into(),
-            provider_icon: icon,
+            provider_extension: detail.package_name.into(),
             songs: mapped_songs,
         }
     }
@@ -95,7 +104,6 @@ impl PageHandler for ExplorePageHandler {
                 let rec_extensions = ext_handler
                     .get_extensions_with_scope(ExtensionProviderScope::Recommendations)
                     .await;
-                let cache_dir = state_manager.get_cache_dir();
 
                 let mut stream = rec_extensions.with(|ext| {
                     async move {
@@ -112,12 +120,6 @@ impl PageHandler for ExplorePageHandler {
                     match res {
                         Ok(songs) => {
                             if !songs.is_empty() {
-                                let cached_path = match &detail.extension_icon {
-                                    Some(p) if !p.is_empty() => resolve_image(p, &cache_dir)
-                                        .await
-                                        .map(|p| p.to_string_lossy().to_string()),
-                                    _ => None,
-                                };
                                 let state_manager_ui = state_manager.clone();
                                 let _ =
                                     main_window_weak.upgrade_in_event_loop(move |main_window| {
@@ -129,7 +131,7 @@ impl PageHandler for ExplorePageHandler {
                                         Self::append_recommendation(
                                             &main_window,
                                             &state_manager_ui,
-                                            (detail, cached_path, songs),
+                                            (detail, songs),
                                         );
                                     });
                             }

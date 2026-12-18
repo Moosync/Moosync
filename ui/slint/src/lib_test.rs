@@ -279,6 +279,21 @@ async fn test_util_callbacks_selection_and_validation(
 
     let no_providers = ModelRc::default();
     assert!(!util_callbacks.invoke_has_active_extension_providers(no_providers));
+
+    assert_eq!(
+        util_callbacks
+            .invoke_resolve_extension_icon("".into())
+            .size()
+            .width,
+        0
+    );
+    assert_eq!(
+        util_callbacks
+            .invoke_resolve_extension_icon("nonexistent.ext".into())
+            .size()
+            .width,
+        0
+    );
 }
 
 #[rstest]

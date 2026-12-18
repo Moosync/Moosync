@@ -5,7 +5,6 @@ export component CardViewMobile inherits VerticalLayout {
     in property <string> title: @tr("Card Title");
     in property <image> cover-img: @image-url("");
     in property <string> extension: "";
-    in property <image> extension_icon: @image-url("");
 
     accessible-role: button;
     accessible-label: root.title;
@@ -38,7 +37,7 @@ export component CardViewMobile inherits VerticalLayout {
                 height: parent.height - Theme.sizeXxs;
                 x: Theme.borderWidthLg;
                 y: Theme.borderWidthLg;
-                source: Utils.load_image_or_default(root.extension_icon, DefaultIconType.Extension);
+                source: Utils.extension_icon_for(root.extension);
             }
         }
     }

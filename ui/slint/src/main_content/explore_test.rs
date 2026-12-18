@@ -92,7 +92,7 @@ async fn test_explore_page_handler_render_recommendations(
         }),
         ..Default::default()
     };
-    ExplorePageHandler::append_recommendation(&main_window, &sm, (detail, None, vec![song]));
+    ExplorePageHandler::append_recommendation(&main_window, &sm, (detail, vec![song]));
 
     let props = main_window.global::<ExplorePageProps>();
     let recs = props.get_provider_recommendations();
@@ -100,6 +100,10 @@ async fn test_explore_page_handler_render_recommendations(
     assert_eq!(
         recs.row_data(0).unwrap().provider_name.as_str(),
         "Test Provider"
+    );
+    assert_eq!(
+        recs.row_data(0).unwrap().provider_extension.as_str(),
+        "test.provider"
     );
     assert_eq!(recs.row_data(0).unwrap().songs.row_count(), 1);
 }

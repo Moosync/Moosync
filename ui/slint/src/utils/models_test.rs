@@ -162,7 +162,6 @@ fn test_album_model_to_album() {
         songs_count: 12,
         coverPath: Image::default(),
         extension: "".into(),
-        extension_icon: Image::default(),
     };
 
     let album: Album = model.into();
@@ -276,7 +275,6 @@ fn test_from_playlist_model() {
         coverPath: Image::default(),
         coverPathUrl: "https://example.com/cover.jpg".into(),
         extension: "local".into(),
-        extension_icon: Image::default(),
     };
 
     let playlist: Playlist = model.into();
@@ -593,15 +591,7 @@ fn test_from_fetched_extension_manifest_default_icon() {
 #[test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_extension_items_default_extension_icon() {
-    let detail = ExtensionDetail {
-        name: "Test Ext".to_string(),
-        package_name: "test.ext".to_string(),
-        version: "1.0.0".to_string(),
-        extension_icon: None,
-        ..Default::default()
-    };
-
+fn test_extension_items_preserve_extension_package() {
     let song = Song {
         song: Some(InnerSong {
             id: Some("s1".to_string()),
@@ -611,9 +601,8 @@ fn test_extension_items_default_extension_icon() {
         }),
         ..Default::default()
     };
-    let song_model = SongModel::from((song, Some(&detail)));
+    let song_model = SongModel::from(song);
     assert_eq!(song_model.extension, "test.ext");
-    assert_eq!(song_model.extension_icon.size().width, 0);
 
     let album = Album {
         album_id: Some("a1".to_string()),
@@ -621,9 +610,8 @@ fn test_extension_items_default_extension_icon() {
         extension: Some("test.ext".to_string()),
         ..Default::default()
     };
-    let album_model = AlbumModel::from((album, Some(&detail)));
+    let album_model = AlbumModel::from(album);
     assert_eq!(album_model.extension, "test.ext");
-    assert_eq!(album_model.extension_icon.size().width, 0);
 
     let artist = Artist {
         artist_id: Some("ar1".to_string()),
@@ -631,9 +619,8 @@ fn test_extension_items_default_extension_icon() {
         extension: Some("test.ext".to_string()),
         ..Default::default()
     };
-    let artist_model = ArtistModel::from((artist, Some(&detail)));
+    let artist_model = ArtistModel::from(artist);
     assert_eq!(artist_model.extension, "test.ext");
-    assert_eq!(artist_model.extension_icon.size().width, 0);
 
     let playlist = Playlist {
         playlist_id: Some("p1".to_string()),
@@ -641,9 +628,8 @@ fn test_extension_items_default_extension_icon() {
         extension: Some("test.ext".to_string()),
         ..Default::default()
     };
-    let playlist_model = PlaylistModel::from((playlist, Some(&detail)));
+    let playlist_model = PlaylistModel::from(playlist);
     assert_eq!(playlist_model.extension, "test.ext");
-    assert_eq!(playlist_model.extension_icon.size().width, 0);
 
     let local_song = Song {
         song: Some(InnerSong {
@@ -656,7 +642,6 @@ fn test_extension_items_default_extension_icon() {
     };
     let local_song_model = SongModel::from(local_song);
     assert_eq!(local_song_model.extension, "");
-    assert_eq!(local_song_model.extension_icon.size().width, 0);
 }
 
 #[test]

@@ -5,10 +5,7 @@ include!(concat!(env!("OUT_DIR"), "/app.rs"));
 #[cfg(target_os = "android")]
 use std::sync::OnceLock;
 use std::{
-    cell::RefCell,
-    path::PathBuf,
-    rc::Rc,
-    thread::available_parallelism,
+    cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, thread::available_parallelism,
     time::Duration,
 };
 
@@ -31,7 +28,10 @@ use types::{debounce::DebounceHandle, prelude::format_duration};
 use crate::utils::android::get_android_context;
 use crate::{
     pages::{NavigationManager, PageLifecycleManager},
-    utils::{find_cached_or_local_image, load_image, resolve_image, update_lazy_model_item},
+    utils::{
+        find_cached_or_local_image, load_image, resolve_extension_icon, resolve_image,
+        update_lazy_model_item,
+    },
 };
 
 pub mod accounts;
@@ -499,6 +499,40 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
             ModelRc::new(VecModel::from(items))
         }
     );
+
+    let state_manager_ext = state_manager.clone();
+    let ext_icon_cache: Rc<RefCell<HashMap<String, Image>>> = Rc::new(RefCell::new(HashMap::new()));
+    crate::slint_cb!(
+        trace,
+        main_window.global::<UtilCallbacks>(),
+        on_resolve_extension_icon,
+        move |pkg| {
+            let pkg_str = pkg.as_str();
+            if pkg_str.is_empty() {
+                return Image::default();
+            }
+            let Ok(ext) = state_manager_ext
+                .get_extension_handler()
+                .get_extension(pkg_str)
+            else {
+                return Image::default();
+            };
+            let detail = ext.get_extension_detail();
+            let Some(icon_path) = detail.extension_icon.as_deref().filter(|p| !p.is_empty()) else {
+                return Image::default();
+            };
+            if let Some(cached) = ext_icon_cache.borrow().get(icon_path) {
+                return cached.clone();
+            }
+            let img = resolve_extension_icon(Some(&detail), None);
+            if img.size().width > 0 {
+                ext_icon_cache
+                    .borrow_mut()
+                    .insert(icon_path.to_string(), img.clone());
+            }
+            img
+        }
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -554,10 +588,11 @@ fn setup_song_cbs(
                 .collect::<Vec<_>>();
             if let Some(window) = main_window_weak.upgrade() {
                 let active_page = window.global::<AppProps>().get_active_page();
-                if lifecycle_song_detail
-                    .borrow()
-                    .handle_song_detail_action(active_page, action, &songs)
-                {
+                if lifecycle_song_detail.borrow().handle_song_detail_action(
+                    active_page,
+                    action,
+                    &songs,
+                ) {
                     return;
                 }
             }
@@ -698,22 +733,6 @@ pub(crate) fn update_player_event_props(player_props: &PlayerProps, event: &Play
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn song_to_model_with_ext(state_manager: &StateManager, song: Song) -> SongModel {
-    let ext_detail = song
-        .song
-        .as_ref()
-        .and_then(|s| s.extension.as_deref())
-        .and_then(|pkg| {
-            state_manager
-                .get_extension_handler()
-                .get_extension(pkg)
-                .ok()
-                .map(|ext| ext.get_extension_detail())
-        });
-    SongModel::from((song, ext_detail.as_ref()))
-}
-
-#[tracing::instrument(level = "debug", skip_all)]
 fn apply_current_song(
     main_window_weak: slint::Weak<MainWindow>,
     state_manager: StateManager,
@@ -732,7 +751,7 @@ fn apply_current_song(
             return;
         };
         let song_model = song
-            .map(|s| song_to_model_with_ext(&state_manager, s))
+            .map(SongModel::from)
             .unwrap_or_else(|| SongModel::from(Song::default()));
         main_window
             .global::<PlayerProps>()
@@ -986,7 +1005,7 @@ fn setup_entity_update_listeners(main_window: &MainWindow, state_manager: &State
             let Some(main_window) = mw_weak.upgrade() else {
                 return;
             };
-            let song_model = song_to_model_with_ext(&sm_ui, updated_song);
+            let song_model = SongModel::from(updated_song);
             apply_updated_song_to_ui(&main_window, &sm_ui, song_model);
         });
     });

@@ -38,7 +38,6 @@ impl PlaylistListProvider {
         let mut playlists = resp.playlists;
         for p in &mut playlists {
             p.extension = Some(detail.package_name.clone());
-            p.icon = detail.extension_icon.clone();
         }
         Ok(playlists)
     }

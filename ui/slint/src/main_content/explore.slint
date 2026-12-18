@@ -2,6 +2,7 @@ import { Theme } from "../constants.slint";
 import { ProviderRecommendations, SongModel } from "../types/song_view.slint";
 import { ProviderItem, Provider } from "./search.slint";
 import { SongListView } from "../common/song_list_view.slint";
+import { Utils } from "../utils.slint";
 
 import { ExplorePageProps } from "explore_props.slint";
 
@@ -51,7 +52,7 @@ export component ExplorePage inherits Rectangle {
             // Provider Selector
             FlexboxLayout {
                 for prov[idx] in ExplorePageProps.provider-recommendations: ProviderItem {
-                    provider: { name: prov.provider-name, icon: prov.provider-icon };
+                    provider: { name: prov.provider-name, icon: Utils.extension_icon_for(prov.provider_extension) };
                     active: root.selected-provider == idx;
                     clicked => { root.selected-provider = idx; }
                 }

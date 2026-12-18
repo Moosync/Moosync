@@ -441,10 +441,12 @@ async fn test_entity_content_coordinator_play_or_queue_all(
         }),
         ..Default::default()
     };
-    main_window.global::<AlbumContentPageProps>().set_songs(ModelRc::new(VecModel::from(vec![
-        SongModel::from(s1.clone()),
-        SongModel::from(s2.clone()),
-    ])));
+    main_window
+        .global::<AlbumContentPageProps>()
+        .set_songs(ModelRc::new(VecModel::from(vec![
+            SongModel::from(s1.clone()),
+            SongModel::from(s2.clone()),
+        ])));
     let coordinator =
         EntityContentCoordinator::<MockEntitySongProvider>::new(&main_window, &state_manager);
 
@@ -457,5 +459,12 @@ async fn test_entity_content_coordinator_play_or_queue_all(
     assert!(!rejected_empty);
     assert!(!rejected_partial);
     assert!(queued_all);
-    assert_eq!(state_manager.get_player_handler().player_data.get_queue().len(), 2);
+    assert_eq!(
+        state_manager
+            .get_player_handler()
+            .player_data
+            .get_queue()
+            .len(),
+        2
+    );
 }

@@ -56,12 +56,11 @@ export component SongItemTitle inherits Text {
 export component SongItemExtensionIcon inherits Image {
     in property <SongModel> song;
     in property <string> extension: root.song.extension;
-    in property <image> extension_icon: root.song.extension_icon;
 
     accessible-role: image;
     accessible-label: @tr("Extension Icon");
     width: Theme.iconSizeSm;
-    source: Utils.load_image_or_default(root.extension_icon, DefaultIconType.Extension);
+    source: Utils.extension_icon_for(root.extension);
 }
 
 export component SongArtistsList inherits HorizontalLayout {

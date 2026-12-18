@@ -170,6 +170,7 @@ export global UtilCallbacks {
     pure callback validate_input(string, string) -> bool;
     pure callback has_active_extension_providers([ExtensionProviderItem]) -> bool;
     pure callback options_to_context_items([PreferenceOption]) -> [ContextMenuItem];
+    pure callback resolve_extension_icon(string) -> image;
 }
 
 export global ContextMenuCallbacks {

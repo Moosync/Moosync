@@ -453,11 +453,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn play_or_queue_all(
-        &self,
-        action: SongDetailAction,
-        initial_songs: Vec<Song>,
-    ) -> bool {
+    pub fn play_or_queue_all(&self, action: SongDetailAction, initial_songs: Vec<Song>) -> bool {
         let Some(main_window) = self.weak.upgrade() else {
             return false;
         };
@@ -489,7 +485,10 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                 };
 
                 loop {
-                    let (extensions_to_fetch, any_loading): (HashMap<String, Option<String>>, bool) = {
+                    let (extensions_to_fetch, any_loading): (
+                        HashMap<String, Option<String>>,
+                        bool,
+                    ) = {
                         let mut guard = pagination.lock().unwrap();
                         let to_fetch: HashMap<String, Option<String>> =
                             guard.load_more().into_iter().collect();
@@ -639,7 +638,20 @@ pub(crate) fn map_songs_to_models(
     songs: Vec<Song>,
     detail: Option<&ExtensionDetail>,
 ) -> Vec<SongModel> {
-    songs.into_iter().map(|s| (s, detail).into()).collect()
+    let pkg = detail.map(|d| d.package_name.as_str()).unwrap_or_default();
+    songs
+        .into_iter()
+        .map(|mut s| {
+            if !pkg.is_empty() {
+                if let Some(inner) = s.song.as_mut() {
+                    if inner.extension.is_none() {
+                        inner.extension = Some(pkg.to_string());
+                    }
+                }
+            }
+            SongModel::from(s)
+        })
+        .collect()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

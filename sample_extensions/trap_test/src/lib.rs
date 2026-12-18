@@ -40,6 +40,7 @@ impl Accounts for TrapTestExtension {
         Ok(PerformAccountLoginResponse {
             url: String::new(),
             device_code: None,
+            extra_content: None,
         })
     }
 

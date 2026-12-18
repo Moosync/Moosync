@@ -322,6 +322,7 @@ message PerformAccountLoginRequest {
 message PerformAccountLoginResponse {
   string url = 1;
   optional string device_code = 2;
+  optional string extra_content = 3;
 }
 
 message RequestedCoverArtRequest {

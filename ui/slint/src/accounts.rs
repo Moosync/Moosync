@@ -147,6 +147,24 @@ impl AccountsHandler {
             }
         };
 
+        if let Some(raw_md) = resp.extra_content.filter(|s| !s.trim().is_empty()) {
+            let parts = Self::parse_oauth_markdown(&raw_md, ext.extension_path()).await;
+            let pkg_shared: SharedString = package_name.into();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(main_window) = main_window_weak.upgrade() {
+                    let oauth_state = main_window.global::<OAuthState>();
+                    oauth_state.set_active_package_name(pkg_shared);
+                    oauth_state.set_modal_title("Account Login".into());
+                    oauth_state.set_oauth_url(SharedString::default());
+                    oauth_state.set_oauth_code(SharedString::default());
+                    oauth_state.set_device_code(SharedString::default());
+                    oauth_state.set_is_submitting(false);
+                    Self::apply_oauth_extra_content(&oauth_state, parts);
+                }
+            });
+            return;
+        }
+
         tracing::debug!("perform_account_login response url: {}", resp.url);
         let url = resp.url;
         let device_code = resp.device_code.unwrap_or_default();
@@ -410,6 +428,15 @@ impl AccountsHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn apply_oauth_extra_content(oauth_state: &OAuthState, parts: Vec<ParsedMarkdownPart>) {
+        let slint_parts = Self::build_slint_markdown_parts(parts);
+        oauth_state.set_markdown_parts(ModelRc::new(VecModel::from(slint_parts)));
+        oauth_state.set_has_extra_content(true);
+        oauth_state.set_error_message(SharedString::default());
+        oauth_state.set_show_oauth_modal(true);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn process_oauth_callback_result(
         res: Result<ProcessedOauthResponse, ExtensionError>,
         main_window_weak: Weak<MainWindow>,
@@ -444,13 +471,7 @@ impl AccountsHandler {
 
             match outcome {
                 UiOutcome::Close => oauth_state.set_show_oauth_modal(false),
-                UiOutcome::ShowExtra(parts) => {
-                    let slint_parts = Self::build_slint_markdown_parts(parts);
-                    oauth_state.set_markdown_parts(ModelRc::new(VecModel::from(slint_parts)));
-                    oauth_state.set_has_extra_content(true);
-                    oauth_state.set_error_message(SharedString::default());
-                    oauth_state.set_show_oauth_modal(true);
-                }
+                UiOutcome::ShowExtra(parts) => Self::apply_oauth_extra_content(&oauth_state, parts),
                 UiOutcome::ShowError(err_msg) => {
                     oauth_state.set_error_message(err_msg.into());
                     oauth_state.set_show_oauth_modal(true);

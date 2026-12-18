@@ -563,6 +563,57 @@ async fn do_oauth_modal_submitting_shows_spinner(
     oauth.set_show_oauth_modal(false);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_oauth_modal_login_extra_content_markdown(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let _ext = ExtensionFixture::new(&state_manager).await;
+    AccountsHandler::fetch_and_render_accounts(main_window.as_weak(), state_manager.clone());
+
+    let loaded = wait_until(|| {
+        main_window
+            .global::<AccountsProps>()
+            .get_accounts()
+            .row_count()
+            == 1
+    })
+    .await;
+    assert!(loaded);
+
+    main_window.global::<AppCallbacks>().invoke_account_login(
+        "app.moosync.sample".into(),
+        "sample_missing_credentials".into(),
+    );
+
+    let shown = wait_until(|| {
+        let oauth = main_window.global::<OAuthState>();
+        oauth.get_show_oauth_modal() && oauth.get_has_extra_content()
+    })
+    .await;
+    assert!(shown);
+
+    let oauth = main_window.global::<OAuthState>();
+    assert!(oauth.get_oauth_url().is_empty());
+    assert!(oauth.get_device_code().is_empty());
+    assert!(oauth.get_error_message().is_empty());
+    assert_eq!(oauth.get_markdown_parts().row_count(), 1);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Submit").count(),
+        0
+    );
+
+    let done_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Done").collect();
+    assert_eq!(done_handles.len(), 1);
+    done_handles[0]
+        .single_click(slint::platform::PointerEventButton::Left)
+        .await;
+
+    let closed = wait_until(|| !main_window.global::<OAuthState>().get_show_oauth_modal()).await;
+    assert!(closed);
+}
+
 integration_test!(
     test_accounts_open_popup => do_accounts_open_popup,
     test_accounts_login_opens_oauth_modal => do_accounts_login_opens_oauth_modal,
@@ -575,4 +626,5 @@ integration_test!(
     test_oauth_modal_device_code_and_refresh => do_oauth_modal_device_code_and_refresh,
     test_oauth_modal_click_inside_and_cancel => do_oauth_modal_click_inside_and_cancel,
     test_oauth_modal_submitting_shows_spinner => do_oauth_modal_submitting_shows_spinner,
+    test_oauth_modal_login_extra_content_markdown => do_oauth_modal_login_extra_content_markdown,
 );

@@ -62,6 +62,7 @@ impl Accounts for EmptySampleExtension {
                 Ok(PerformAccountLoginResponse {
                     url: "https://example.com/oauth/authorize".to_string(),
                     device_code: None,
+                    extra_content: None,
                 })
             }
             false => {
@@ -69,6 +70,7 @@ impl Accounts for EmptySampleExtension {
                 Ok(PerformAccountLoginResponse {
                     url: "logged_out".to_string(),
                     device_code: None,
+                    extra_content: None,
                 })
             }
         }

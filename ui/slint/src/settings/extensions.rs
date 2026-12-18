@@ -19,20 +19,19 @@ use types::subscription::CancelHandle;
 use super::utils::clone_lazy_preferences;
 use crate::{
     AppCallbacks, ExtensionDetailsState, ExtensionItem, ExtensionPreferenceGroup,
-    ExtensionsPageProps, ExtensionsPreferenceProps, MainWindow, PreferenceItem, Theme,
+    ExtensionsPageProps, ExtensionsPreferenceProps, MainWindow, PreferenceItem,
     pages::PageHandler,
-    utils::{LazySongVecModel, extension_item_from_detail, extension_item_from_manifest},
+    utils::{extension_item_from_detail, extension_item_from_manifest},
 };
 
 pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[&EXTENSION_REGISTRIES];
 
 #[derive(Clone)]
-struct PendingExtensionPrompt {
-    manifest: Box<ExtensionManifest>,
-    local_package_path: String,
-    cache_dir: PathBuf,
-    is_unsigned: bool,
-    unsigned_manifest_path: Option<PathBuf>,
+pub(crate) struct PendingExtensionPrompt {
+    pub(crate) manifest: Box<ExtensionManifest>,
+    pub(crate) local_package_path: String,
+    pub(crate) is_unsigned: bool,
+    pub(crate) unsigned_manifest_path: Option<PathBuf>,
 }
 
 type PromptQueue = Arc<Mutex<VecDeque<PendingExtensionPrompt>>>;
@@ -65,11 +64,10 @@ impl ExtensionsPageHandler {
     pub(crate) fn cancel_handles_len(&self) -> usize { self.cancel_handles.lock().unwrap().len() }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn apply_extension_loading(
+    pub(crate) fn apply_extension_loading(
         main_window: &MainWindow,
         package_name: &str,
         approved_item: Option<ExtensionItem>,
-        cache_dir: Option<PathBuf>,
         loading: bool,
         download_progress: Option<f32>,
     ) {
@@ -101,16 +99,9 @@ impl ExtensionsPageHandler {
                         items.push(existing);
                     }
                 }
-                let theme = main_window.global::<Theme>();
                 main_window
                     .global::<ExtensionsPageProps>()
-                    .set_extensions(ModelRc::new(LazySongVecModel::new(
-                        items,
-                        theme.get_extensionListItemHeight() as usize,
-                        theme.get_extensionListItemWidth() as usize,
-                        cache_dir.unwrap_or_default(),
-                        false,
-                    )));
+                    .set_extensions(ModelRc::new(VecModel::from(items)));
                 main_window.window().request_redraw();
             }
         }
@@ -119,10 +110,11 @@ impl ExtensionsPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn render_extensions(
         main_window: &MainWindow,
+        state_manager: &StateManager,
         extensions: Vec<ExtensionInfo>,
-        cache_dir: PathBuf,
         install_progress: HashMap<String, ExtensionInstallProgress>,
     ) {
+        let cache_dir = state_manager.get_cache_dir();
         let mut items: Vec<ExtensionItem> = extensions
             .into_iter()
             .map(|ext| {
@@ -158,16 +150,9 @@ impl ExtensionsPageHandler {
             rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
         });
 
-        let theme = main_window.global::<Theme>();
         main_window
             .global::<ExtensionsPageProps>()
-            .set_extensions(ModelRc::new(LazySongVecModel::new(
-                items,
-                theme.get_extensionListItemHeight() as usize,
-                theme.get_extensionListItemWidth() as usize,
-                cache_dir,
-                false,
-            )));
+            .set_extensions(ModelRc::new(VecModel::from(items)));
         main_window.window().request_redraw();
     }
 
@@ -252,14 +237,13 @@ impl ExtensionsPageHandler {
                     let local_path = details_state.get_local_package_path().to_string();
                     let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
                     Self::clear_modal_state(&details_state);
-                    Self::show_next_queued_prompt(&main_window, &prompt_queue);
+                    Self::show_next_queued_prompt(&main_window, &state_manager, &prompt_queue);
 
                     if !is_unsigned_start {
                         Self::apply_extension_loading(
                             &main_window,
                             &package_name,
                             Some(approved_item),
-                            Some(state_manager.get_cache_dir()),
                             true,
                             None,
                         );
@@ -313,7 +297,7 @@ impl ExtensionsPageHandler {
                     let package_name = details_state.get_item().package_name.to_string();
                     let is_unsigned_start = details_state.get_is_unsigned_start_prompt();
                     Self::clear_modal_state(&details_state);
-                    Self::show_next_queued_prompt(&main_window, &prompt_queue);
+                    Self::show_next_queued_prompt(&main_window, &state_manager, &prompt_queue);
                     if is_unsigned_start {
                         state_manager
                             .get_extension_handler()
@@ -409,11 +393,11 @@ impl ExtensionsPageHandler {
             ExtensionInfo::Remote(manifest) => {
                 Self::enqueue_or_show_prompt(
                     main_window_weak,
+                    state_manager,
                     prompt_queue,
                     PendingExtensionPrompt {
                         manifest: Box::new(manifest),
                         local_package_path: String::new(),
-                        cache_dir: state_manager.get_cache_dir(),
                         is_unsigned: false,
                         unsigned_manifest_path: None,
                     },
@@ -432,10 +416,15 @@ impl ExtensionsPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn apply_prompt(main_window: &MainWindow, prompt: PendingExtensionPrompt) {
+    pub(crate) fn apply_prompt(
+        main_window: &MainWindow,
+        state_manager: &StateManager,
+        prompt: PendingExtensionPrompt,
+    ) {
         let details_state = main_window.global::<ExtensionDetailsState>();
         Self::clear_modal_state(&details_state);
-        let mut item = extension_item_from_manifest(*prompt.manifest, &prompt.cache_dir);
+        let cache_dir = state_manager.get_cache_dir();
+        let mut item = extension_item_from_manifest(*prompt.manifest, &cache_dir);
         item.is_unsigned = prompt.is_unsigned;
         details_state.set_item(item);
         let is_unsigned_start_prompt = prompt.unsigned_manifest_path.is_some();
@@ -450,16 +439,21 @@ impl ExtensionsPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn show_next_queued_prompt(main_window: &MainWindow, prompt_queue: &PromptQueue) {
+    fn show_next_queued_prompt(
+        main_window: &MainWindow,
+        state_manager: &StateManager,
+        prompt_queue: &PromptQueue,
+    ) {
         let next = prompt_queue.lock().unwrap().pop_front();
         if let Some(prompt) = next {
-            Self::apply_prompt(main_window, prompt);
+            Self::apply_prompt(main_window, state_manager, prompt);
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn enqueue_or_show_prompt(
         main_window_weak: slint::Weak<MainWindow>,
+        state_manager: StateManager,
         prompt_queue: PromptQueue,
         prompt: PendingExtensionPrompt,
     ) {
@@ -471,7 +465,7 @@ impl ExtensionsPageHandler {
             if details_state.get_show_modal() {
                 prompt_queue.lock().unwrap().push_back(prompt);
             } else {
-                Self::apply_prompt(&main_window, prompt);
+                Self::apply_prompt(&main_window, &state_manager, prompt);
             }
         });
     }
@@ -490,11 +484,11 @@ impl ExtensionsPageHandler {
             Ok(inspected) => {
                 Self::enqueue_or_show_prompt(
                     main_window_weak,
+                    state_manager,
                     prompt_queue,
                     PendingExtensionPrompt {
                         manifest: Box::new(inspected.manifest),
                         local_package_path: file_path,
-                        cache_dir: state_manager.get_cache_dir(),
                         is_unsigned: inspected.signature_status == SignatureStatus::Unsigned,
                         unsigned_manifest_path: None,
                     },
@@ -518,14 +512,19 @@ impl ExtensionsPageHandler {
         let extensions = handler.get_all_extensions().await;
         let install_progress = handler.get_install_progress();
         let has_updates = handler.has_updates();
-        let cache_dir = state_manager.get_cache_dir();
+        let state_manager_render = state_manager.clone();
         let window_weak = main_window_weak.clone();
         if let Err(e) = invoke_from_event_loop(move || {
             if let Some(main_window) = window_weak.upgrade() {
                 main_window
                     .global::<ExtensionsPageProps>()
                     .set_has_updates(has_updates);
-                Self::render_extensions(&main_window, extensions, cache_dir, install_progress);
+                Self::render_extensions(
+                    &main_window,
+                    &state_manager_render,
+                    extensions,
+                    install_progress,
+                );
             }
         }) {
             tracing::error!("Failed to invoke from event loop: {:?}", e);
@@ -605,16 +604,16 @@ impl PageHandler for ExtensionsPageHandler {
 
         let cancel_unsigned = handler.on_unsigned_extension.listen({
             let main_window_weak = main_window_weak.clone();
-            let cache_dir = state_manager.get_cache_dir();
+            let state_manager = state_manager.clone();
             let prompt_queue = prompt_queue.clone();
             move |unsigned| {
                 Self::enqueue_or_show_prompt(
                     main_window_weak.clone(),
+                    state_manager.clone(),
                     prompt_queue.clone(),
                     PendingExtensionPrompt {
                         manifest: Box::new(unsigned.manifest.clone()),
                         local_package_path: String::new(),
-                        cache_dir: cache_dir.clone(),
                         is_unsigned: true,
                         unsigned_manifest_path: Some(unsigned.manifest_path.clone()),
                     },
@@ -690,7 +689,6 @@ impl PageHandler for ExtensionsPageHandler {
                             &main_window,
                             &package_name,
                             None,
-                            None,
                             true,
                             download_progress,
                         );
@@ -708,15 +706,14 @@ impl PageHandler for ExtensionsPageHandler {
             handles.push(cancel_progress);
         }
 
-        let cache_dir = state_manager.get_cache_dir();
         for unsigned in handler.get_pending_unsigned_extensions() {
             Self::enqueue_or_show_prompt(
                 main_window_weak.clone(),
+                state_manager.clone(),
                 prompt_queue.clone(),
                 PendingExtensionPrompt {
                     manifest: Box::new(unsigned.manifest),
                     local_package_path: String::new(),
-                    cache_dir: cache_dir.clone(),
                     is_unsigned: true,
                     unsigned_manifest_path: Some(unsigned.manifest_path),
                 },

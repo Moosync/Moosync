@@ -1,4 +1,5 @@
 import { Theme, Constants } from "../constants_mobile.slint";
+import { Utils } from "../utils.slint";
 import { WindowInfo } from "../window_info.slint";
 import {
     ContextMenuItem,
@@ -236,7 +237,14 @@ export component ContextMenuMobile inherits Rectangle {
                                             Rectangle {
                                                 width: Theme.iconSizeMd;
                                                 height: Theme.iconSizeMd;
-                                                if action.icon.width > 0: Image {
+                                                if (action.extension_package != ""): Image {
+                                                    width: 100%;
+                                                    height: 100%;
+                                                    source: Utils.extension_icon_for(action.extension_package);
+                                                    image-fit: contain;
+                                                    colorize: Utils.resolve_extension_icon(action.extension_package).width == 0 ? ((root.selected_id != "" && action.action_id == root.selected_id) ? Theme.accent : Theme.textPrimary) : transparent;
+                                                }
+                                                if (action.extension_package == "" && action.icon.width > 0): Image {
                                                     width: 100%;
                                                     height: 100%;
                                                     source: action.icon;
@@ -333,7 +341,14 @@ export component ContextMenuMobile inherits Rectangle {
                                             Rectangle {
                                                 width: Theme.iconSizeMd;
                                                 height: Theme.iconSizeMd;
-                                                if item.icon.width > 0: Image {
+                                                if (item.extension_package != ""): Image {
+                                                    width: 100%;
+                                                    height: 100%;
+                                                    source: Utils.extension_icon_for(item.extension_package);
+                                                    image-fit: contain;
+                                                    colorize: Utils.resolve_extension_icon(item.extension_package).width == 0 ? ((root.selected_id != "" && item.action_id == root.selected_id) ? Theme.accent : Theme.textPrimary) : transparent;
+                                                }
+                                                if (item.extension_package == "" && item.icon.width > 0): Image {
                                                     width: 100%;
                                                     height: 100%;
                                                     source: item.icon;

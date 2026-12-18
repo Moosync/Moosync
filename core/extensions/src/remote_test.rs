@@ -100,7 +100,7 @@ async fn test_fetch_registry_success_and_caching(remote_context: TestRemoteConte
         item.builds[0].url,
         Some(format!("{}/discord.msox", server.uri()))
     );
-    assert_eq!(item.icon, "assets/discord.svg");
+    assert_eq!(item.icon, format!("{}/assets/discord.svg", server.uri()));
 }
 
 #[rstest]
@@ -525,7 +525,10 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
         spotify.description,
         Some("Stream metadata and controls from fake spotify".to_string())
     );
-    assert_eq!(spotify.icon, "icons/spotify_logo.png");
+    assert_eq!(
+        spotify.icon,
+        format!("{}/icons/spotify_logo.png", server.uri())
+    );
     assert_eq!(
         spotify.builds[0].url,
         Some(format!("{}/downloads/spotify.msox", server.uri()))
@@ -536,7 +539,7 @@ async fn test_fetch_registry_with_mixed_and_broken_extensions(remote_context: Te
         .find(|i| i.package_name == "app.fake.absolute_urls")
         .unwrap();
     assert_eq!(absolute.display_name, "Absolute URLs Extension");
-    assert_eq!(absolute.icon, "https://cdn.example.com/icon.svg");
+    assert_eq!(absolute.icon, "");
     assert_eq!(
         absolute.builds[0].url,
         Some("https://cdn.example.com/download.msox".to_string())
@@ -803,4 +806,84 @@ async fn test_fetch_registry_rejects_non_2xx_status(remote_context: TestRemoteCo
 
     assert!(result.unwrap().is_empty());
     assert!(logs_contain("HttpStatus"));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_fetch_registry_icon_origin_and_base_url_policy(remote_context: TestRemoteContext) {
+    let server = MockServer::start().await;
+    let same_origin_old_icon = format!(
+        "{}/releases/download/release-old/app.demo-icon.png",
+        server.uri()
+    );
+    let manifest = ExtensionRegistryManifest {
+        name: "policy_registry".to_string(),
+        public_key: None,
+        extensions: vec![
+            ExtensionManifest {
+                display_name: "Relative".to_string(),
+                package_name: "app.test.relative".to_string(),
+                version: "1.0.0".to_string(),
+                icon: "app.demo-icon.png".to_string(),
+                builds: universal_build("relative.msxt"),
+                ..Default::default()
+            },
+            ExtensionManifest {
+                display_name: "Traversal".to_string(),
+                package_name: "app.test.traversal".to_string(),
+                version: "1.0.0".to_string(),
+                icon: "../../escape.png".to_string(),
+                builds: universal_build("traversal.msxt"),
+                ..Default::default()
+            },
+            ExtensionManifest {
+                display_name: "Same Origin".to_string(),
+                package_name: "app.test.same_origin".to_string(),
+                version: "1.0.0".to_string(),
+                icon: same_origin_old_icon.clone(),
+                builds: universal_build("same.msxt"),
+                ..Default::default()
+            },
+            ExtensionManifest {
+                display_name: "Cross Origin".to_string(),
+                package_name: "app.test.cross_origin".to_string(),
+                version: "1.0.0".to_string(),
+                icon: "https://evil.example.com/icon.png".to_string(),
+                builds: universal_build("cross.msxt"),
+                ..Default::default()
+            },
+        ],
+    };
+
+    Mock::given(method("GET"))
+        .and(path("/releases/latest/download/manifest.pb"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(manifest.encode_to_vec()))
+        .mount(&server)
+        .await;
+
+    let mut registries = HashSet::new();
+    registries.insert(format!(
+        "{}/releases/latest/download/manifest.pb",
+        server.uri()
+    ));
+
+    let results = remote_context
+        .remote
+        .get_extension_manifest(&registries)
+        .await
+        .unwrap();
+
+    let by_pkg = |pkg: &str| results.iter().find(|i| i.package_name == pkg).unwrap();
+    assert_eq!(
+        by_pkg("app.test.relative").icon,
+        format!(
+            "{}/releases/latest/download/app.demo-icon.png",
+            server.uri()
+        )
+    );
+    assert_eq!(by_pkg("app.test.traversal").icon, "");
+    assert_eq!(by_pkg("app.test.same_origin").icon, same_origin_old_icon);
+    assert_eq!(by_pkg("app.test.cross_origin").icon, "");
 }

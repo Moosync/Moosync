@@ -1,4 +1,5 @@
 import { Theme } from "../constants.slint";
+import { Utils } from "../utils.slint";
 import { WindowInfo } from "../window_info.slint";
 import {
     ContextMenuItem,
@@ -153,7 +154,14 @@ export component ContextMenu inherits TouchArea {
                                 width: Theme.iconSizeMd;
                                 height: 100%;
 
-                                if (item.icon.width > 0): Image {
+                                if (item.extension_package != ""): Image {
+                                    width: Theme.iconSizeSm;
+                                    height: Theme.iconSizeSm;
+                                    source: Utils.extension_icon_for(item.extension_package);
+                                    image-fit: contain;
+                                    colorize: Utils.resolve_extension_icon(item.extension_package).width == 0 ? Theme.textSecondary : transparent;
+                                }
+                                if (item.extension_package == "" && item.icon.width > 0): Image {
                                     width: Theme.iconSizeSm;
                                     height: Theme.iconSizeSm;
                                     source: item.icon;

@@ -48,7 +48,10 @@ export component ExplorePageMobile inherits Rectangle {
                 spacing: Theme.spacingSm;
 
                 for prov[idx] in ExplorePageProps.provider-recommendations: ProviderItem {
-                    provider: { name: prov.provider-name, icon: Utils.extension_icon_for(prov.provider_extension) };
+                    provider: {
+                        name: prov.provider-name,
+                        icon: Utils.resolve_extension_icon(prov.provider_extension)
+                    };
                     active: root.selected-provider == idx;
                     clicked => { root.selected-provider = idx; }
                 }

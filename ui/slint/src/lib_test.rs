@@ -1,4 +1,8 @@
-use extensions_proto::moosync::types::player_event::Event as PlayerEvent;
+use std::fs;
+
+use extensions_proto::moosync::types::{ExtensionManifest, player_event::Event as PlayerEvent};
+use image::{Rgba, RgbaImage};
+use prost::Message;
 use rstest::rstest;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use songs_proto::{
@@ -13,7 +17,7 @@ use crate::{
     SongDetailAction, SongModel, SongSortCriterion, Theme, TopBarProps, UtilCallbacks,
     apply_updated_song_to_ui,
     pages::PageLifecycleManager,
-    setup_ui,
+    setup_song_list_helper, setup_ui,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
     update_player_event_props,
     utils::lazy_model::LazySongVecModel,
@@ -294,6 +298,117 @@ async fn test_util_callbacks_selection_and_validation(
             .width,
         0
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_extension_icon_loads_and_invalidates_on_update(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    sm.setup().await;
+    setup_song_list_helper(&main_window, &sm);
+    let handler = sm.get_extension_handler();
+    let ext_dir = handler.extensions_dir.join("app.test.cached_icon");
+    fs::create_dir_all(&ext_dir).unwrap();
+    fs::write(ext_dir.join("main.wasm"), b"wasm").unwrap();
+
+    let mut img_v1 = RgbaImage::new(2, 2);
+    img_v1.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+    img_v1.save(ext_dir.join("icon.png")).unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.cached_icon".to_string(),
+        display_name: "Cached Icon".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon.png".to_string(),
+        ..Default::default()
+    };
+    let manifest_path = ext_dir.join("manifest.pb");
+    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
+    handler.load_extension(&manifest_path, true).unwrap();
+
+    let util_callbacks = main_window.global::<UtilCallbacks>();
+    let first = util_callbacks.invoke_resolve_extension_icon("app.test.cached_icon".into());
+    assert_eq!(first.size().width, 2);
+
+    let mut img_v2 = RgbaImage::new(4, 4);
+    img_v2.put_pixel(0, 0, Rgba([0, 255, 0, 255]));
+    img_v2.save(ext_dir.join("icon_v2.png")).unwrap();
+    let manifest_v2 = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.cached_icon".to_string(),
+        display_name: "Cached Icon".to_string(),
+        version: "2.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon_v2.png".to_string(),
+        ..Default::default()
+    };
+    fs::write(&manifest_path, manifest_v2.encode_to_vec()).unwrap();
+    handler.load_extension(&manifest_path, true).unwrap();
+    let refreshed = util_callbacks.invoke_resolve_extension_icon("app.test.cached_icon".into());
+    assert_eq!(refreshed.size().width, 4);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_extension_icon_fetches_remote_manifest_icon(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    setup_song_list_helper(&main_window, &sm);
+    let mut img = RgbaImage::new(3, 3);
+    img.put_pixel(0, 0, Rgba([0, 0, 255, 255]));
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "image/png")
+                .set_body_bytes(cursor.into_inner()),
+        )
+        .mount(&server)
+        .await;
+    let handler = sm.get_extension_handler();
+    let loaded = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let loaded_clone = std::sync::Arc::clone(&loaded);
+    let _handle = handler.on_extension_icon_loaded.listen(move |pkg| {
+        if pkg == "app.test.remote_ui_icon" {
+            loaded_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    handler.set_remote_manifests(vec![ExtensionManifest {
+        package_name: "app.test.remote_ui_icon".to_string(),
+        display_name: "Remote UI Icon".to_string(),
+        version: "1.0.0".to_string(),
+        icon: format!("{}/icon.png", server.uri()),
+        ..Default::default()
+    }]);
+
+    let util_callbacks = main_window.global::<UtilCallbacks>();
+    let initial = util_callbacks.invoke_resolve_extension_icon("app.test.remote_ui_icon".into());
+    for _ in 0..50 {
+        if loaded.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let resolved = util_callbacks.invoke_resolve_extension_icon("app.test.remote_ui_icon".into());
+
+    assert_eq!(initial.size().width, 0);
+    assert_eq!(resolved.size().width, 3);
 }
 
 #[rstest]

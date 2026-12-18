@@ -60,6 +60,8 @@ export component SongItemExtensionIcon inherits Image {
     accessible-role: image;
     accessible-label: @tr("Extension Icon");
     width: Theme.iconSizeSm;
+    height: Theme.iconSizeSm;
+    image-fit: contain;
     source: Utils.extension_icon_for(root.extension);
 }
 

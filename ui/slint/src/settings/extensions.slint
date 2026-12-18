@@ -1,4 +1,5 @@
 import { Theme, Constants } from "../constants.slint";
+import { Utils } from "../utils.slint";
 import { ListView } from "std-widgets.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { PreferenceGroup } from "preference_group.slint";
@@ -52,7 +53,7 @@ component ExtensionsManifest inherits VerticalLayout {
                             Image {
                                 width: 100%;
                                 height: 100%;
-                                source: item.icon.width > 0 ? item.icon : @image-url("../icons/extensions.svg");
+                                source: Utils.extension_icon_for(item.package_name);
                                 image-fit: contain;
                             }
                         }

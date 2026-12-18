@@ -6,7 +6,7 @@ import { IconButton } from "icon_button_mobile.slint";
 import { PillButton } from "pill_button_mobile.slint";
 import { SettingsState } from "../settings/settings_props.slint";
 import { ScrollView } from "std-widgets.slint";
-import { Utils, DefaultIconType } from "../utils.slint";
+import { Utils } from "../utils.slint";
 
 component GoogleAccountRow inherits Rectangle {
     in property <AccountItem> item;
@@ -41,7 +41,7 @@ component GoogleAccountRow inherits Rectangle {
                 Image {
                     width: Theme.iconSizeMd;
                     height: Theme.iconSizeMd;
-                    source: Utils.load_image_or_default(root.item.icon, DefaultIconType.Extension);
+                    source: Utils.extension_icon_for(root.item.package_name);
                     image-fit: contain;
                 }
             }

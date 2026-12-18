@@ -13,6 +13,7 @@ use tokio::{fs::File, io::AsyncWriteExt};
 
 use crate::{
     errors::ExtensionError,
+    icon::resolve_remote_icon_url,
     platform::select_compatible_build,
     signing::{KeyStoreOutcome, RegistryKeyStorage, store_registry_key_checked},
 };
@@ -211,6 +212,7 @@ impl RemoteExtensions {
                         build.url = Some(format!("{}{}", base_url, url.trim_start_matches('/')));
                     }
                 }
+                item.icon = resolve_remote_icon_url(registry_url, base_url, &item.icon);
 
                 if item.registry.is_none() || item.registry.as_deref() == Some("") {
                     item.registry = Some(registry_name.clone());

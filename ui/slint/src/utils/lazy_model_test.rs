@@ -9,7 +9,7 @@ use super::lazy_model::{
     LazyModel, LazySongVecModel, make_lazy_card_model, make_lazy_song_model, update_lazy_model_item,
 };
 use crate::{
-    AlbumModel, ArtistModel, ExtensionItem, GenreModel, MainWindow, PlaylistModel, SongModel,
+    AlbumModel, ArtistModel, GenreModel, MainWindow, PlaylistModel, SongModel,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
 };
 
@@ -149,14 +149,6 @@ fn test_lazy_model_trait_implementations() {
     assert_eq!(playlist.get_cover_url().as_str(), "http://playlist.jpg");
     playlist.set_cover(Image::default());
     let _ = playlist.get_image();
-
-    let mut ext = ExtensionItem {
-        icon_url: "http://ext.png".into(),
-        ..Default::default()
-    };
-    assert_eq!(ext.get_cover_url().as_str(), "http://ext.png");
-    ext.set_cover(Image::default());
-    let _ = ext.get_image();
 }
 
 #[rstest]
@@ -537,40 +529,4 @@ fn fuzz_lazy_model_virtualized_converges(temp_dir_fixture: TempDir) {
             );
         }
     }
-}
-
-#[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_lazy_model_extension_item_updates_progress_and_installed(temp_dir_fixture: TempDir) {
-    let initial = ExtensionItem {
-        package_name: "app.moosync.lyrics".into(),
-        name: "Lyrics".into(),
-        is_installed: false,
-        loading: false,
-        download_progress: -1.0,
-        ..Default::default()
-    };
-    let lazy_model = LazySongVecModel::new(
-        vec![initial],
-        100,
-        100,
-        temp_dir_fixture.path().to_path_buf(),
-        false,
-    );
-    let updated = ExtensionItem {
-        package_name: "app.moosync.lyrics".into(),
-        name: "Lyrics".into(),
-        is_installed: true,
-        loading: true,
-        download_progress: 0.42,
-        ..Default::default()
-    };
-
-    lazy_model.set_row_data(0, updated);
-
-    let row = lazy_model.row_data(0).unwrap();
-    assert!(row.loading);
-    assert!(row.is_installed);
-    assert!((row.download_progress - 0.42).abs() < 1e-5);
 }

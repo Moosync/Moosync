@@ -13,8 +13,7 @@ use tracing::{Instrument, trace};
 
 use super::resolve_image_buffer;
 use crate::{
-    AlbumModel, ArtistModel, ExtensionItem, GenreModel, MainWindow, PlaylistModel, SongModel,
-    Theme, WINDOW_EVENTS,
+    AlbumModel, ArtistModel, GenreModel, MainWindow, PlaylistModel, SongModel, Theme, WINDOW_EVENTS,
 };
 
 /// Creates a lazy-loading Slint model for song lists using theme song-item
@@ -647,34 +646,6 @@ impl<T: LazyModel + 'static> Model for LazySongVecModel<T> {
     /// Returns `self` as `&dyn Any` for downcasting.
     #[tracing::instrument(level = "trace", skip_all)]
     fn as_any(&self) -> &dyn core::any::Any { self }
-}
-
-impl LazyModel for ExtensionItem {
-    #[tracing::instrument(level = "trace", skip_all)]
-    fn get_id(&self) -> &SharedString { &self.package_name }
-
-    #[tracing::instrument(level = "trace", skip_all)]
-    fn set_cover(&mut self, image: Image) { self.icon = image; }
-
-    #[tracing::instrument(level = "trace", skip_all)]
-    fn get_cover_url(&self) -> &SharedString { &self.icon_url }
-
-    #[tracing::instrument(level = "trace", skip_all)]
-    fn get_image(&self) -> &Image { &self.icon }
-
-    #[tracing::instrument(level = "trace", skip_all)]
-    fn update_from(&mut self, updated: Self) {
-        self.loading = updated.loading;
-        self.is_installed = updated.is_installed;
-        self.download_progress = updated.download_progress;
-        if !updated.name.is_empty() {
-            self.name = updated.name;
-        }
-        if !updated.icon_url.is_empty() && self.icon_url != updated.icon_url {
-            self.icon_url = updated.icon_url;
-            self.icon = Image::default();
-        }
-    }
 }
 
 impl LazyModel for SongModel {

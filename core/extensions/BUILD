@@ -80,6 +80,8 @@ rust_library(
         "src/extension_test.rs",
         "src/http.rs",
         "src/http_test.rs",
+        "src/icon.rs",
+        "src/icon_test.rs",
         "src/lib.rs",
         "src/lib_test.rs",
         "src/lib_test_smoke.rs",

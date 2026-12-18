@@ -27,9 +27,16 @@ export global Utils {
         return icon;
     }
 
+    pure public function resolve_extension_icon(extension: string) -> image {
+        if (UtilCallbacks.extension_icon_revision >= 0 && extension != "") {
+            return UtilCallbacks.resolve_extension_icon(extension);
+        }
+        return @image-url("");
+    }
+
     pure public function extension_icon_for(extension: string) -> image {
         if (extension != "") {
-            return Utils.load_image_or_default(UtilCallbacks.resolve_extension_icon(extension), DefaultIconType.Extension);
+            return Utils.load_image_or_default(Utils.resolve_extension_icon(extension), DefaultIconType.Extension);
         }
         return @image-url("icons/extensions.svg");
     }

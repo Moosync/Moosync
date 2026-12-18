@@ -16,7 +16,7 @@ use songs_proto::moosync::types::{
 };
 use types::prelude::{SongsExt, core_to_proto_duration};
 
-use super::{lazy_model::LazySongVecModel, load_image, parse_color};
+use super::{lazy_model::LazySongVecModel, parse_color};
 use crate::{
     AccountItem, AlbumModel, ArtistModel, CacheCategory, CacheItem, ExtensionBinaryPermission,
     ExtensionCacheItem, ExtensionHostPermission, ExtensionItem, ExtensionPathPermission,
@@ -547,9 +547,7 @@ impl From<ExtensionDetail> for ExtensionItem {
             loading: !ext.has_started && !has_error,
             download_progress: -1.0,
             description: ext.desc.unwrap_or_default().into(),
-            icon: Image::default(),
             has_started: ext.has_started,
-            icon_url: ext.extension_icon.unwrap_or_default().into(),
             registry: ext.registry.unwrap_or_else(|| "local".to_string()).into(),
             author: ext.author.unwrap_or_default().into(),
             network_permissions: permissions.hosts.into_model_rc(),
@@ -575,9 +573,7 @@ impl From<ExtensionManifest> for ExtensionItem {
             loading: false,
             download_progress: -1.0,
             description: ext.description.unwrap_or_default().into(),
-            icon: Image::default(),
             has_started: false,
-            icon_url: ext.icon.into(),
             registry: ext.registry.unwrap_or_default().into(),
             author: ext.author.unwrap_or_default().into(),
             network_permissions: permissions.hosts.into_model_rc(),
@@ -683,15 +679,12 @@ pub fn create_search_result(
 impl From<ExtensionAccountDetail> for AccountItem {
     #[tracing::instrument(level = "debug", skip_all)]
     fn from(detail: ExtensionAccountDetail) -> Self {
-        let icon = load_image(&detail.icon);
-
         Self {
             id: detail.id.into(),
             package_name: detail.package_name.into(),
             name: detail.name.into(),
             bg_color: parse_color(&detail.bg_color)
                 .unwrap_or_else(|| Color::from_rgb_u8(30, 215, 96)),
-            icon,
             logged_in: detail.logged_in,
             username: detail.username.unwrap_or_default().into(),
         }

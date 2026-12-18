@@ -57,6 +57,7 @@ use crate::{
     context::{ExtensionContext, ExtismContext},
     errors::ExtensionError,
     http::HttpManager,
+    icon::{normalize_manifest_icon, persist_inspected_icon},
     platform::select_compatible_build,
     process::ExtensionProcessManager,
     sanitize::Sanitize,
@@ -360,12 +361,20 @@ impl Extension {
         zip_extract(&ext_path_buf, &inspect_dir.path().to_path_buf())
             .map_err(|e| ExtensionError::Zip(e.to_string()))?;
         let manifest_bytes = fs::read(inspect_dir.path().join(MANIFEST_FILE))?;
-        let manifest = ExtensionManifest::decode(&manifest_bytes[..])?;
+        let mut manifest = ExtensionManifest::decode(&manifest_bytes[..])?;
         if !manifest.moosync_extension {
             return Err(ExtensionError::NotAnExtension);
         }
         validate_package_name(&manifest.package_name)?;
         let verification = verify_package_contents(inspect_dir.path(), &manifest, keys)?;
+        if let Some(persisted_icon) = persist_inspected_icon(
+            inspect_dir.path(),
+            tmp_dir,
+            &manifest.package_name,
+            &manifest.icon,
+        ) {
+            manifest.icon = persisted_icon;
+        }
         Ok(InspectedPackage {
             manifest,
             signature_status: verification.status,
@@ -373,14 +382,10 @@ impl Extension {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn normalize_manifest_paths(manifest: &mut ExtensionManifest, parent: &Path) {
+    pub(crate) fn normalize_manifest_paths(manifest: &mut ExtensionManifest, parent: &Path) {
         let extension_entry_path = parent.join(&manifest.extension_entry);
         manifest.extension_entry = extension_entry_path.to_string_lossy().to_string();
-
-        if !manifest.icon.is_empty() {
-            let icon_path = parent.join(&manifest.icon);
-            manifest.icon = icon_path.to_string_lossy().to_string();
-        }
+        normalize_manifest_icon(manifest, parent);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -431,6 +436,7 @@ impl Extension {
         }
         let verification = verify_package_contents(&extension_dir, &manifest, keys)?;
         if verification.status == SignatureStatus::Unsigned && !allow_unsigned {
+            normalize_manifest_icon(&mut manifest, &extension_dir);
             return Err(ExtensionError::UnsignedExtension {
                 manifest: Box::new(manifest),
                 manifest_path: manifest_path.to_path_buf(),
@@ -561,10 +567,11 @@ macro_rules! delegate_command {
                 event: Some(extension_command::Event::$variant(req)),
             }
             .sanitize(self.get_package_name());
-            self.execute_command(cmd)
+            let resp = self
+                .execute_command(cmd)
                 .await?
-                .sanitize(self.get_package_name())
-                .response
+                .sanitize(self.get_package_name());
+            resp.response
                 .and_then(|r| match r {
                     extension_command_response::Response::$variant(resp) => Some(resp),
                     _ => None,

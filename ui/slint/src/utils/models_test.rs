@@ -559,8 +559,8 @@ fn test_from_extension_detail_default_icon() {
     let item = ExtensionItem::from(detail);
 
     assert_eq!(item.name, "Test Extension");
-    assert_eq!(item.icon.size().width, 0);
-    assert_eq!(item.icon.size().height, 0);
+    assert_eq!(item.package_name, "test.ext");
+    assert!(item.is_installed);
 }
 
 #[test]
@@ -584,8 +584,8 @@ fn test_from_fetched_extension_manifest_default_icon() {
     let item = ExtensionItem::from(manifest);
 
     assert_eq!(item.name, "Remote Extension");
-    assert_eq!(item.icon.size().width, 0);
-    assert_eq!(item.icon.size().height, 0);
+    assert_eq!(item.package_name, "remote.ext");
+    assert!(!item.is_installed);
 }
 
 #[test]

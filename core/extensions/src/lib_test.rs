@@ -927,3 +927,135 @@ async fn test_install_progress_lifecycle(handler_context: TestHandlerContext) {
     assert!(after_clear.is_empty());
     assert_eq!(received.lock().unwrap().len(), 1);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extension_handler_resolve_extension_icon_all_sources(
+    handler_context: TestHandlerContext,
+) {
+    use extensions_proto::moosync::types::ExtensionManifest;
+    use prost::Message;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    let png_bytes: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let handler = &handler_context.handler;
+    let installed_dir = handler.extensions_dir.join("app.test.installed");
+    fs::create_dir_all(&installed_dir).unwrap();
+    let installed_icon = installed_dir.join("icon.png");
+    fs::write(&installed_icon, png_bytes).unwrap();
+    fs::write(installed_dir.join("main.wasm"), b"wasm").unwrap();
+    let installed_manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.installed".to_string(),
+        display_name: "Installed".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon.png".to_string(),
+        ..Default::default()
+    };
+    let installed_manifest_path = installed_dir.join("manifest.pb");
+    fs::write(&installed_manifest_path, installed_manifest.encode_to_vec()).unwrap();
+    handler
+        .load_extension(&installed_manifest_path, true)
+        .unwrap();
+
+    let pending_dir = handler.extensions_dir.join("app.test.unsigned");
+    fs::create_dir_all(&pending_dir).unwrap();
+    let pending_icon = pending_dir.join("pending.png");
+    fs::write(&pending_icon, png_bytes).unwrap();
+    fs::write(pending_dir.join("main.wasm"), b"wasm").unwrap();
+    let pending_manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.unsigned".to_string(),
+        display_name: "Unsigned".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "pending.png".to_string(),
+        ..Default::default()
+    };
+    let pending_manifest_path = pending_dir.join("manifest.pb");
+    fs::write(&pending_manifest_path, pending_manifest.encode_to_vec()).unwrap();
+    handler.find_new_extensions().unwrap();
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "image/png")
+                .set_body_bytes(png_bytes.to_vec()),
+        )
+        .mount(&server)
+        .await;
+    let remote_icon_url = format!("{}/remote.png", server.uri());
+    handler.set_remote_manifests(vec![ExtensionManifest {
+        package_name: "app.test.remote".to_string(),
+        display_name: "Remote".to_string(),
+        version: "1.0.0".to_string(),
+        icon: remote_icon_url,
+        ..Default::default()
+    }]);
+
+    let loaded = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let loaded_clone = Arc::clone(&loaded);
+    let _handle = handler.on_extension_icon_loaded.listen(move |pkg| {
+        loaded_clone.lock().unwrap().push(pkg);
+    });
+
+    let inspect_src_dir = handler.tmp_dir.join("inspect_src");
+    fs::create_dir_all(&inspect_src_dir).unwrap();
+    fs::write(inspect_src_dir.join("main.wasm"), b"wasm").unwrap();
+    fs::write(inspect_src_dir.join("icon.png"), png_bytes).unwrap();
+    let inspected_manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.inspected".to_string(),
+        display_name: "Inspected".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon.png".to_string(),
+        ..Default::default()
+    };
+    fs::write(
+        inspect_src_dir.join("manifest.pb"),
+        inspected_manifest.encode_to_vec(),
+    )
+    .unwrap();
+    let msxt_path = handler.tmp_dir.join("inspected.msxt");
+    zip_create_from_directory(&msxt_path, &inspect_src_dir).unwrap();
+    let inspected = handler.inspect_extension_package(&msxt_path).unwrap();
+
+    let installed_resolved = handler.resolve_extension_icon("app.test.installed");
+    let pending_resolved = handler.resolve_extension_icon("app.test.unsigned");
+    let inspected_resolved = handler.resolve_extension_icon("app.test.inspected");
+    let remote_initial = handler.resolve_extension_icon("app.test.remote");
+    for _ in 0..50 {
+        if !loaded.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let remote_cached = handler.resolve_extension_icon("app.test.remote");
+
+    assert_eq!(
+        installed_resolved.unwrap(),
+        fs::canonicalize(&installed_icon).unwrap()
+    );
+    assert_eq!(
+        pending_resolved.unwrap(),
+        fs::canonicalize(&pending_icon).unwrap()
+    );
+    assert_eq!(
+        inspected_resolved.unwrap(),
+        std::path::PathBuf::from(&inspected.manifest.icon)
+    );
+    assert!(remote_initial.is_none());
+    assert_eq!(loaded.lock().unwrap().as_slice(), &["app.test.remote"]);
+    assert!(remote_cached.is_some());
+}

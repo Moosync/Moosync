@@ -13,6 +13,7 @@ pub use extensions_proto::moosync::types::ExtensionLockData;
 use extensions_proto::moosync::types::{
     AppExitRequest, ExtensionDetail, ExtensionManifest, ExtensionProviderScope, PackageName,
 };
+use icon::ExtensionIconResolver;
 use regex::{Captures, Regex};
 use tracing::Instrument;
 use types::{prelude::ScopeListExt, subscription::SubscriberList};
@@ -40,6 +41,9 @@ mod extension_group;
 pub mod http;
 #[cfg(test)]
 mod http_test;
+mod icon;
+#[cfg(test)]
+mod icon_test;
 pub mod models;
 mod platform;
 pub mod process;
@@ -204,6 +208,7 @@ impl Drop for InstallProgressGuard<'_> {
 #[derive(Default)]
 struct ExtensionConfig {
     remote_manifests: Vec<ExtensionManifest>,
+    inspected_icons: HashMap<String, String>,
     has_updates: bool,
 }
 
@@ -219,7 +224,9 @@ pub struct ExtensionHandler {
     pub on_preferences_updated: SubscriberList<String>,
     pub on_unsigned_extension: SubscriberList<UnsignedExtension>,
     pub on_extension_install_progress: SubscriberList<ExtensionInstallProgress>,
+    pub on_extension_icon_loaded: SubscriberList<String>,
     remote: Arc<RemoteExtensions>,
+    icon_resolver: ExtensionIconResolver,
     config: Mutex<ExtensionConfig>,
     installing: Mutex<HashMap<String, ExtensionInstallProgress>>,
     discovery: Arc<DiscoveryState>,
@@ -230,6 +237,9 @@ impl ExtensionHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(extensions_dir: PathBuf, tmp_dir: PathBuf, cache_dir: PathBuf) -> Self {
         let remote = Arc::new(RemoteExtensions::new(tmp_dir.clone()));
+        let on_extension_icon_loaded = SubscriberList::new();
+        let icon_resolver =
+            ExtensionIconResolver::new(cache_dir.clone(), on_extension_icon_loaded.clone());
         let inner = Arc::new(ExtensionHandlerInner::new(
             extensions_dir.clone(),
             cache_dir.clone(),
@@ -246,7 +256,9 @@ impl ExtensionHandler {
             on_preferences_updated: SubscriberList::new(),
             on_unsigned_extension: SubscriberList::new(),
             on_extension_install_progress: SubscriberList::new(),
+            on_extension_icon_loaded,
             remote,
+            icon_resolver,
             config: Mutex::new(ExtensionConfig::default()),
             installing: Mutex::new(HashMap::new()),
             discovery: Arc::new(DiscoveryState::new()),
@@ -374,6 +386,7 @@ impl ExtensionHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_remote_manifests(&self, manifests: Vec<ExtensionManifest>) {
+        self.icon_resolver.clear_failed_urls();
         self.config.lock().unwrap().remote_manifests = manifests;
     }
 
@@ -393,6 +406,51 @@ impl ExtensionHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn trigger_preferences_updated(&self, package_name: String) {
         self.on_preferences_updated.emit(package_name);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn find_extension_icon_context(&self, package_name: &str) -> (Option<PathBuf>, Option<String>) {
+        if let Ok(ext) = self.inner.get_extension(package_name) {
+            return (
+                Some(ext.extension_path().to_path_buf()),
+                Some(ext.manifest.icon.clone()),
+            );
+        }
+        if let Some(unsigned) = self
+            .inner
+            .pending_unsigned
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|u| u.manifest.package_name == package_name)
+        {
+            return (
+                unsigned.manifest_path.parent().map(Path::to_path_buf),
+                Some(unsigned.manifest.icon.clone()),
+            );
+        }
+        let config = self.config.lock().unwrap();
+        if let Some(inspected_icon) = config.inspected_icons.get(package_name) {
+            return (None, Some(inspected_icon.clone()));
+        }
+        if let Some(manifest) = config
+            .remote_manifests
+            .iter()
+            .find(|m| m.package_name == package_name)
+        {
+            return (None, Some(manifest.icon.clone()));
+        }
+        (None, None)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn resolve_extension_icon(&self, package_name: &str) -> Option<PathBuf> {
+        let (extension_dir, manifest_icon) = self.find_extension_icon_context(package_name);
+        self.icon_resolver.resolve(
+            package_name,
+            extension_dir.as_deref(),
+            manifest_icon.as_deref(),
+        )
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -563,6 +621,11 @@ impl ExtensionHandler {
         self.send_remove_extension(PackageName {
             package_name: package_name.clone(),
         })?;
+        self.config
+            .lock()
+            .unwrap()
+            .inspected_icons
+            .remove(&package_name);
         self.inner.remove_pending_by_package(&package_name);
         self.find_new_extensions()?;
         self.trigger_extensions_updated();
@@ -648,6 +711,7 @@ impl ExtensionHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn find_new_extensions(&self) -> Result<(), ExtensionError> {
+        self.icon_resolver.clear_failed_urls();
         let _guard = self.discovery.begin();
         let reply_handler = self
             .reply_handler
@@ -668,6 +732,7 @@ impl ExtensionHandler {
         manifest_path: &Path,
         allow_unsigned: bool,
     ) -> Result<(), ExtensionError> {
+        self.icon_resolver.clear_failed_urls();
         let reply_handler = self
             .reply_handler
             .get()
@@ -724,7 +789,15 @@ impl ExtensionHandler {
         ext_path: &Path,
     ) -> Result<InspectedPackage, ExtensionError> {
         let keys = self.remote.list_registry_keys()?;
-        Extension::inspect_package(ext_path, &self.tmp_dir, &keys)
+        let inspected = Extension::inspect_package(ext_path, &self.tmp_dir, &keys)?;
+        if !inspected.manifest.icon.is_empty() {
+            self.config.lock().unwrap().inspected_icons.insert(
+                inspected.manifest.package_name.clone(),
+                inspected.manifest.icon.clone(),
+            );
+            self.icon_resolver.clear_failed_urls();
+        }
+        Ok(inspected)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

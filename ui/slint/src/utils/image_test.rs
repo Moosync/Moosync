@@ -1,5 +1,4 @@
 use assertables::{assert_none, assert_some, assert_some_eq_x};
-use extensions_proto::moosync::types::ExtensionDetail;
 use rstest::{fixture, rstest};
 use tempdir::TempDir;
 use tracing_test::traced_test;
@@ -7,7 +6,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
 use super::{
     find_cached_low_path, find_cached_or_local_image, find_cached_or_local_path, load_image,
-    resolve_extension_icon, resolve_image, resolve_image_buffer,
+    load_or_fetch_image, resolve_image, resolve_image_buffer,
 };
 
 #[fixture]
@@ -139,34 +138,6 @@ fn test_load_image(temp_dir_fixture: TempDir) {
 #[rstest]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_resolve_extension_icon(temp_dir_fixture: TempDir) {
-    let empty_icon = resolve_extension_icon(None, None);
-    assert_eq!(empty_icon.size().width, 0);
-
-    let png_bytes = [
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
-        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00,
-        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
-        0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-    ];
-    let local_file = temp_dir_fixture.path().join("ext_icon.png");
-    std::fs::write(&local_file, png_bytes).unwrap();
-
-    let detail = ExtensionDetail {
-        extension_icon: Some(local_file.to_str().unwrap().to_string()),
-        ..Default::default()
-    };
-    let detail_icon = resolve_extension_icon(Some(&detail), None);
-    assert_eq!(detail_icon.size().width, 1);
-
-    let fallback_icon = resolve_extension_icon(None, Some(local_file.to_str().unwrap()));
-    assert_eq!(fallback_icon.size().width, 1);
-}
-
-#[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
 fn test_slint_pixel_buffer() {
     fn assert_send<T: Send>() {}
     assert_send::<slint::SharedPixelBuffer<slint::Rgba8Pixel>>();
@@ -286,4 +257,25 @@ async fn test_resolve_image_buffer_high_res(temp_dir_fixture: TempDir) {
     let low_res_buffer = resolve_image_buffer(&image_url, temp_dir_fixture.path(), false).await;
     assert_some!(low_res_buffer.as_ref());
     assert_eq!(low_res_buffer.unwrap().width(), 80);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_load_or_fetch_image_empty_and_local(temp_dir_fixture: TempDir) {
+    let empty = load_or_fetch_image("", temp_dir_fixture.path(), |_| {});
+    assert_eq!(empty.size().width, 0);
+
+    let local_file = temp_dir_fixture.path().join("local_icon.png");
+    let mut img = image::RgbaImage::new(2, 2);
+    img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+    img.save(&local_file).unwrap();
+
+    let loaded = load_or_fetch_image(
+        local_file.to_str().unwrap(),
+        temp_dir_fixture.path(),
+        |_| {},
+    );
+    assert_eq!(loaded.size().width, 2);
 }

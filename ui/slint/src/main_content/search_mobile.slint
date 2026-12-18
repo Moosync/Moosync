@@ -57,7 +57,7 @@ component ProviderChipMobile inherits Rectangle {
                 width: Theme.playbackControlsIconSize;
                 height: Theme.playbackControlsIconSize;
                 image-fit: contain;
-                colorize: root.active ? Theme.accent : Theme.textPrimary;
+                colorize: (root.is_local || root.icon.width == 0) ? (root.active ? Theme.accent : Theme.textPrimary) : transparent;
             }
         }
 
@@ -98,7 +98,7 @@ export component SearchPageMobile inherits Rectangle {
 
             for prov[idx] in SearchPageProps.provider_results: ProviderChipMobile {
                 name: prov.extension == "" ? @tr("Local") : (prov.extension_name != "" ? prov.extension_name : prov.extension);
-                icon: prov.extension != "" ? UtilCallbacks.resolve_extension_icon(prov.extension) : @image-url("");
+                icon: prov.extension != "" ? Utils.resolve_extension_icon(prov.extension) : @image-url("");
                 is_local: prov.extension == "";
                 active: root.selected_provider == idx;
                 clicked => { SearchPageProps.selected_provider = idx; }

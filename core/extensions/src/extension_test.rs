@@ -1,14 +1,17 @@
 use std::{
+    collections::HashMap,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
 use assertables::{assert_is_empty, assert_len_eq_x};
 use extensions_proto::moosync::types::{
-    ExtensionCommandResponse, RequestedSearchResultResponse, extension_command_response,
+    ExtensionBuild, ExtensionCommandResponse, ExtensionManifest, RequestedSearchResultResponse,
+    extension_command_response,
 };
 use preferences_proto::moosync::types::PreferenceItem;
+use prost::Message;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{
     Album, Artist, Genre, GetSongOptions, InnerSong, Playlist, Song,
@@ -21,6 +24,7 @@ use crate::{
     errors::ExtensionError,
     extension::Extension,
     sanitize::{Sanitize, sanitize_album, sanitize_artist, sanitize_playlist, sanitize_song},
+    signing::compute_sha256_hex,
 };
 
 struct DummyReply;
@@ -1181,4 +1185,112 @@ fn test_stage_package_selects_matching_build_in_multi_build_archive() {
 
     assert!(staged.tmp_dir.join("host.bin").exists());
     assert!(!staged.tmp_dir.join("other.bin").exists());
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_normalize_manifest_paths_preserves_remote_icon_url() {
+    let parent = Path::new("/ext/demo");
+    let mut remote_manifest = ExtensionManifest {
+        extension_entry: "main.wasm".to_string(),
+        icon: "https://example.com/icon.png".to_string(),
+        ..Default::default()
+    };
+    let mut local_manifest = ExtensionManifest {
+        extension_entry: "main.wasm".to_string(),
+        icon: "assets/icon.png".to_string(),
+        ..Default::default()
+    };
+
+    Extension::normalize_manifest_paths(&mut remote_manifest, parent);
+    Extension::normalize_manifest_paths(&mut local_manifest, parent);
+
+    assert_eq!(remote_manifest.icon, "https://example.com/icon.png");
+    assert_eq!(
+        remote_manifest.extension_entry,
+        parent.join("main.wasm").to_string_lossy()
+    );
+    assert_eq!(
+        local_manifest.icon,
+        parent.join("assets/icon.png").to_string_lossy()
+    );
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_inspect_package_persists_bundled_icon() {
+    let temp = TempDir::new("inspect_icon").unwrap();
+    let icon_bytes = b"\x89PNG\r\n\x1a\ntest";
+    let mut hashes = HashMap::new();
+    hashes.insert("main.wasm".to_string(), compute_sha256_hex(b"wasm"));
+    hashes.insert("icon.png".to_string(), compute_sha256_hex(icon_bytes));
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.icon_inspect".to_string(),
+        display_name: "Icon Inspect".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon.png".to_string(),
+        builds: vec![ExtensionBuild {
+            file_hashes: hashes,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let msxt_path = temp.path().join("icon.msxt");
+    let tmp_dir = temp.path().join("tmp");
+    fs::create_dir_all(&tmp_dir).unwrap();
+    write_test_msxt(
+        &msxt_path,
+        &manifest,
+        &[("main.wasm", b"wasm"), ("icon.png", icon_bytes)],
+    );
+
+    let inspected = Extension::inspect_package(&msxt_path, &tmp_dir, &[]).unwrap();
+
+    let icon_path = PathBuf::from(&inspected.manifest.icon);
+    assert!(icon_path.exists());
+    assert!(icon_path.starts_with(&tmp_dir));
+    assert_eq!(fs::read(&icon_path).unwrap(), icon_bytes);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_new_verified_normalizes_icon_on_unsigned_error() {
+    let temp = TempDir::new("unsigned_icon").unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.unsigned_icon".to_string(),
+        display_name: "Unsigned Icon".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon.png".to_string(),
+        ..Default::default()
+    };
+    let manifest_path = temp.path().join("manifest.pb");
+    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
+    fs::write(temp.path().join("main.wasm"), b"wasm").unwrap();
+    fs::write(temp.path().join("icon.png"), b"png").unwrap();
+
+    let result = Extension::new_verified(
+        &manifest_path,
+        Arc::new(DummyReply),
+        temp.path().join("cache"),
+        Arc::new(AtomicBool::new(false)),
+        &[],
+        false,
+    );
+
+    match result {
+        Err(ExtensionError::UnsignedExtension { manifest, .. }) => {
+            assert_eq!(
+                manifest.icon,
+                temp.path().join("icon.png").to_string_lossy()
+            );
+        }
+        other => panic!("expected UnsignedExtension, got {:?}", other.err()),
+    }
 }

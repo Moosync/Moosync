@@ -1,6 +1,6 @@
 import { Theme } from "../constants.slint";
 import { AccountItem } from "../types/extension_view.slint";
-import { Utils, DefaultIconType } from "../utils.slint";
+import { Utils } from "../utils.slint";
 import { Button } from "button.slint";
 import { AppCallbacks } from "../callbacks.slint";
 
@@ -30,9 +30,10 @@ export component AccountItemButton inherits Button {
             alignment: center;
 
             Image {
-                source: Utils.load_image_or_default(root.item.icon, DefaultIconType.Extension);
+                source: Utils.extension_icon_for(root.item.package_name);
                 width: Theme.iconSizeMd;
                 height: Theme.iconSizeMd;
+                image-fit: contain;
             }
         }
 

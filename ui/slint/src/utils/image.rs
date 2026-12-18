@@ -6,7 +6,6 @@ use std::{
 };
 
 use cache::{CacheCategory, CacheManager};
-use extensions_proto::moosync::types::ExtensionDetail;
 use image::{DynamicImage, ImageFormat, load_from_memory, open};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use tokio::{fs, task::spawn_blocking};
@@ -48,6 +47,38 @@ pub fn load_image(path: impl AsRef<Path>) -> Image {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn find_cached_or_local_image(cover_url: &str, cache_dir: &Path) -> Option<Image> {
     find_cached_or_local_path(cover_url, cache_dir).and_then(|p| Image::load_from_path(&p).ok())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn load_or_fetch_image<F>(url: &str, cache_dir: &Path, on_loaded: F) -> Image
+where
+    F: FnOnce(Image) + Send + 'static,
+{
+    if url.is_empty() {
+        return Image::default();
+    }
+    if let Some(image) = find_cached_or_local_image(url, cache_dir) {
+        return image;
+    }
+    let url = url.to_string();
+    let cache_dir = cache_dir.to_path_buf();
+    tokio::spawn(
+        async move {
+            let Some(path) = resolve_image(&url, &cache_dir).await else {
+                return;
+            };
+            if let Err(error) = slint::invoke_from_event_loop(move || {
+                let image = load_image(&path);
+                if image.size().width > 0 {
+                    on_loaded(image);
+                }
+            }) {
+                tracing::error!("Failed to deliver fetched image to UI: {:?}", error);
+            }
+        }
+        .in_current_span(),
+    );
+    Image::default()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -347,22 +378,6 @@ pub async fn resolve_image(cover_url: &str, cache_dir: &Path) -> Option<PathBuf>
     let (low_image, high_image) = fetch_and_decode(cover_url).await?;
     let (high_path, _) = save_images_to_disk(img_cache_dir, safe_name, low_image, high_image).await;
     Some(high_path)
-}
-
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn resolve_extension_icon(
-    detail: Option<&ExtensionDetail>,
-    fallback_icon: Option<&str>,
-) -> Image {
-    if let Some(detail) = detail {
-        if let Some(icon_path) = detail.extension_icon.as_deref() {
-            let img = load_image(icon_path);
-            if img.size().width > 0 {
-                return img;
-            }
-        }
-    }
-    fallback_icon.map(load_image).unwrap_or_default()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

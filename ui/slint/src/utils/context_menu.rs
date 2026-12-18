@@ -1,4 +1,4 @@
-use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
+use std::{collections::HashSet, rc::Rc, sync::Arc};
 
 use database::Database;
 use extensions::{Extension, ExtensionError, ExtensionGroupExt};
@@ -56,6 +56,24 @@ fn make_context_menu_item(
         action_id: action_id.into(),
         title: title.into(),
         icon,
+        extension_package: SharedString::default(),
+        has_sub_menu: false,
+        sub_items: ModelRc::default(),
+    }
+}
+
+/// Creates a top-level context menu item owned by an extension.
+#[tracing::instrument(level = "debug", skip_all)]
+fn make_extension_context_menu_item(
+    action_id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    extension_package: impl Into<SharedString>,
+) -> ContextMenuItem {
+    ContextMenuItem {
+        action_id: action_id.into(),
+        title: title.into(),
+        icon: Image::default(),
+        extension_package: extension_package.into(),
         has_sub_menu: false,
         sub_items: ModelRc::default(),
     }
@@ -87,6 +105,7 @@ fn make_context_submenu_item(
         action_id: action_id.into(),
         title: title.into(),
         icon,
+        extension_package: SharedString::default(),
         has_sub_menu: true,
         sub_items: ModelRc::new(VecModel::from(sub_items)),
     }
@@ -229,7 +248,6 @@ async fn fetch_extension_menu(
 #[tracing::instrument(level = "debug", skip_all)]
 fn attach_extension_menu_items(
     vec_model: Rc<VecModel<ContextMenuItem>>,
-    default_ext_icon: Image,
     state_manager: StateManager,
     request: ExtensionMenuRequest,
 ) {
@@ -262,13 +280,11 @@ fn attach_extension_menu_items(
             while let Some(Ok((ext, res))) = tasks.next().await {
                 match res {
                     Ok(Some(menu)) if !menu.action_id.is_empty() && !menu.name.is_empty() => {
-                        let icon = if !menu.icon.is_empty() {
-                            Image::load_from_path(Path::new(&menu.icon))
-                                .unwrap_or_else(|_| default_ext_icon.clone())
-                        } else {
-                            default_ext_icon.clone()
-                        };
-                        vec_model.push(make_context_menu_item(menu.action_id, menu.name, icon));
+                        vec_model.push(make_extension_context_menu_item(
+                            menu.action_id,
+                            menu.name,
+                            ext.get_package_name(),
+                        ));
                     }
                     Ok(_) => {}
                     Err(e) => {
@@ -307,12 +323,8 @@ fn finalize_song_context_menu(
 
     let songs: Vec<Song> = song_models.into_vec().into_iter().map(Song::from).collect();
     if !songs.is_empty() {
-        let ext_icon = main_window
-            .global::<ContextMenuItems>()
-            .invoke_get_extension_icon();
         attach_extension_menu_items(
             vec_model,
-            ext_icon,
             state_manager.clone(),
             ExtensionMenuRequest::Songs(songs),
         );
@@ -335,10 +347,8 @@ pub fn build_playlist_context_menu_items(
     let model_rc = ModelRc::new(vec_model.clone());
 
     if let Some(first_playlist) = playlist_models.row_data(0) {
-        let ext_icon = menu_items.invoke_get_extension_icon();
         attach_extension_menu_items(
             vec_model,
-            ext_icon,
             state_manager,
             ExtensionMenuRequest::Playlist(Playlist::from(first_playlist)),
         );

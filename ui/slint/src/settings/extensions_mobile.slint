@@ -1,4 +1,5 @@
 import { Theme } from "../constants_mobile.slint";
+import { Utils } from "../utils.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { PreferenceGroupMobile } from "preference_group_mobile.slint";
 import { ExtensionItem } from "../types/extension_view.slint";
@@ -45,7 +46,7 @@ export component ExtensionItemMobile inherits Rectangle {
                 Image {
                     width: 100%;
                     height: 100%;
-                    source: root.item.icon.width > 0 ? root.item.icon : @image-url("../icons/extensions.svg");
+                    source: Utils.extension_icon_for(root.item.package_name);
                     image-fit: contain;
                 }
             }

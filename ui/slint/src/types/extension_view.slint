@@ -50,9 +50,7 @@ export struct ExtensionItem {
     loading: bool,
     download_progress: float,
     description: string,
-    icon: image,
     has_started: bool,
-    icon_url: string,
     registry: string,
     author: string,
     network_permissions: [ExtensionHostPermission],
@@ -74,7 +72,6 @@ export struct AccountItem {
     package_name: string,
     name: string,
     bg_color: color,
-    icon: image,
     logged_in: bool,
     username: string,
 }

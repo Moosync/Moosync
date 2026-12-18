@@ -5,7 +5,15 @@ include!(concat!(env!("OUT_DIR"), "/app.rs"));
 #[cfg(target_os = "android")]
 use std::sync::OnceLock;
 use std::{
-    cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, thread::available_parallelism,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread::available_parallelism,
     time::Duration,
 };
 
@@ -29,7 +37,7 @@ use crate::utils::android::get_android_context;
 use crate::{
     pages::{NavigationManager, PageLifecycleManager},
     utils::{
-        find_cached_or_local_image, load_image, resolve_extension_icon, resolve_image,
+        find_cached_or_local_image, load_image, load_or_fetch_image, resolve_image,
         update_lazy_model_item,
     },
 };
@@ -301,31 +309,16 @@ fn handle_cover_fetch<F>(
 where
     F: Fn(&MainWindow, Image) + Send + 'static,
 {
-    if let Some(image) = find_cached_or_local_image(cover_url.as_str(), &cache_dir) {
-        return image;
-    }
-    if !cover_url.is_empty() {
-        tokio::spawn(
-            async move {
-                let Some(img) = resolve_image(cover_url.as_str(), &cache_dir).await else {
-                    return;
-                };
-
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(main_window) = mw_weak.upgrade() else {
-                        return;
-                    };
-                    let player_props = main_window.global::<PlayerProps>();
-                    let current = player_props.get_current_song();
-                    if current.id == song_id {
-                        update_cover(&main_window, load_image(&img));
-                    }
-                });
-            }
-            .in_current_span(),
-        );
-    }
-    Image::default()
+    load_or_fetch_image(cover_url.as_str(), &cache_dir, move |image| {
+        let Some(main_window) = mw_weak.upgrade() else {
+            return;
+        };
+        let player_props = main_window.global::<PlayerProps>();
+        let current = player_props.get_current_song();
+        if current.id == song_id {
+            update_cover(&main_window, image);
+        }
+    })
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -502,6 +495,36 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
 
     let state_manager_ext = state_manager.clone();
     let ext_icon_cache: Rc<RefCell<HashMap<String, Image>>> = Rc::new(RefCell::new(HashMap::new()));
+    let cache_generation = Arc::new(AtomicU64::new(0));
+    let last_generation = Cell::new(0_u64);
+    let bump_icon_revision = |main_window_weak: slint::Weak<MainWindow>| {
+        if let Err(error) = slint::invoke_from_event_loop(move || {
+            if let Some(main_window) = main_window_weak.upgrade() {
+                let util_callbacks = main_window.global::<UtilCallbacks>();
+                let next_revision = util_callbacks.get_extension_icon_revision().wrapping_add(1);
+                util_callbacks.set_extension_icon_revision(next_revision);
+                main_window.window().request_redraw();
+            }
+        }) {
+            tracing::error!(
+                "Failed to bump extension icon revision on event loop: {:?}",
+                error
+            );
+        }
+    };
+    let ext_handler = state_manager_ext.get_extension_handler();
+    let cache_generation_updated = cache_generation.clone();
+    let mw_updated = main_window.as_weak();
+    let _ = ext_handler.on_extensions_updated.listen(move |_| {
+        cache_generation_updated.fetch_add(1, Ordering::Relaxed);
+        bump_icon_revision(mw_updated.clone());
+    });
+    let cache_generation_loaded = cache_generation.clone();
+    let mw_loaded = main_window.as_weak();
+    let _ = ext_handler.on_extension_icon_loaded.listen(move |_| {
+        cache_generation_loaded.fetch_add(1, Ordering::Relaxed);
+        bump_icon_revision(mw_loaded.clone());
+    });
     crate::slint_cb!(
         trace,
         main_window.global::<UtilCallbacks>(),
@@ -511,24 +534,23 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
             if pkg_str.is_empty() {
                 return Image::default();
             }
-            let Ok(ext) = state_manager_ext
-                .get_extension_handler()
-                .get_extension(pkg_str)
-            else {
-                return Image::default();
-            };
-            let detail = ext.get_extension_detail();
-            let Some(icon_path) = detail.extension_icon.as_deref().filter(|p| !p.is_empty()) else {
-                return Image::default();
-            };
-            if let Some(cached) = ext_icon_cache.borrow().get(icon_path) {
+            let current_generation = cache_generation.load(Ordering::Relaxed);
+            if last_generation.get() != current_generation {
+                ext_icon_cache.borrow_mut().clear();
+                last_generation.set(current_generation);
+            }
+            if let Some(cached) = ext_icon_cache.borrow().get(pkg_str) {
                 return cached.clone();
             }
-            let img = resolve_extension_icon(Some(&detail), None);
+            let img = state_manager_ext
+                .get_extension_handler()
+                .resolve_extension_icon(pkg_str)
+                .map(load_image)
+                .unwrap_or_default();
             if img.size().width > 0 {
                 ext_icon_cache
                     .borrow_mut()
-                    .insert(icon_path.to_string(), img.clone());
+                    .insert(pkg_str.to_string(), img.clone());
             }
             img
         }

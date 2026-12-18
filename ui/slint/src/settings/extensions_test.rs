@@ -1,15 +1,20 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, fs};
 
 use extensions::ExtensionInfo;
 use extensions_proto::moosync::types::ExtensionManifest;
+use image::{Rgba, RgbaImage};
 use rstest::rstest;
 use slint::{ComponentHandle, Model, ModelRc};
 use tracing_test::traced_test;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
 use crate::{
     AppCallbacks, ExtensionDetailsState, ExtensionItem, ExtensionsPageProps, MainWindow,
     pages::PageHandler,
-    settings::{extensions::ExtensionsPageHandler, handle_preference_change},
+    settings::{
+        extensions::{ExtensionsPageHandler, PendingExtensionPrompt},
+        handle_preference_change,
+    },
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
 };
 
@@ -221,12 +226,10 @@ async fn test_extensions_page_handler_render_and_preferences(
         ..Default::default()
     };
     let extensions = vec![extensions::ExtensionInfo::Local(detail)];
-    let cache_dir = sm.get_cache_dir();
-
     ExtensionsPageHandler::render_extensions(
         &main_window,
+        &sm,
         extensions,
-        cache_dir,
         std::collections::HashMap::new(),
     );
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -315,9 +318,7 @@ async fn test_extensions_page_handler_restores_spinner_and_download_progress(
             progress: None,
         },
     );
-    let cache_dir = sm.get_cache_dir();
-
-    ExtensionsPageHandler::render_extensions(&main_window, extensions, cache_dir, progress_map);
+    ExtensionsPageHandler::render_extensions(&main_window, &sm, extensions, progress_map);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
     let model = main_window.global::<ExtensionsPageProps>().get_extensions();
@@ -361,8 +362,8 @@ async fn test_extensions_page_handler_approve_updates_existing_row(
     };
     ExtensionsPageHandler::render_extensions(
         &main_window,
+        &sm,
         vec![ExtensionInfo::Remote(manifest)],
-        sm.get_cache_dir(),
         HashMap::new(),
     );
     let details_state = main_window.global::<ExtensionDetailsState>();
@@ -384,4 +385,167 @@ async fn test_extensions_page_handler_approve_updates_existing_row(
         .unwrap();
     assert!(updated.loading);
     assert!(updated.is_installed);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_apply_prompt_populates_modal_icon_from_local_and_http(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    use prost::Message;
+
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    sm.setup().await;
+    crate::setup_song_list_helper(&main_window, &sm);
+    let ext_handler = sm.get_extension_handler();
+    let pkg_dir = ext_handler.extensions_dir.join("app.test.local_modal");
+    fs::create_dir_all(&pkg_dir).unwrap();
+    let png_path = pkg_dir.join("icon.png");
+    let mut img = RgbaImage::new(2, 2);
+    img.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+    img.save(&png_path).unwrap();
+    let png_bytes = fs::read(&png_path).unwrap();
+    fs::write(pkg_dir.join("main.wasm"), b"wasm").unwrap();
+    let local_manifest = ExtensionManifest {
+        moosync_extension: true,
+        display_name: "Local Ext".to_string(),
+        package_name: "app.test.local_modal".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        icon: "icon.png".to_string(),
+        ..Default::default()
+    };
+    let manifest_path = pkg_dir.join("manifest.pb");
+    fs::write(&manifest_path, local_manifest.encode_to_vec()).unwrap();
+    ext_handler.load_extension(&manifest_path, true).unwrap();
+
+    ExtensionsPageHandler::apply_prompt(
+        &main_window,
+        &sm,
+        PendingExtensionPrompt {
+            manifest: Box::new(local_manifest),
+            local_package_path: String::new(),
+            is_unsigned: false,
+            unsigned_manifest_path: None,
+        },
+    );
+
+    let util_callbacks = main_window.global::<crate::UtilCallbacks>();
+    let local_item = main_window.global::<ExtensionDetailsState>().get_item();
+    assert_eq!(local_item.package_name, "app.test.local_modal");
+    assert_eq!(
+        util_callbacks
+            .invoke_resolve_extension_icon(local_item.package_name)
+            .size()
+            .width,
+        2
+    );
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "image/png")
+                .set_body_bytes(png_bytes),
+        )
+        .mount(&server)
+        .await;
+    let url = format!("{}/icon.png", server.uri());
+    let loaded = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let loaded_clone = std::sync::Arc::clone(&loaded);
+    let _handle = ext_handler.on_extension_icon_loaded.listen(move |pkg| {
+        if pkg == "app.test.remote_modal" {
+            loaded_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    ext_handler.set_remote_manifests(vec![ExtensionManifest {
+        display_name: "Remote Ext".to_string(),
+        package_name: "app.test.remote_modal".to_string(),
+        version: "1.0.0".to_string(),
+        icon: url.clone(),
+        ..Default::default()
+    }]);
+
+    ExtensionsPageHandler::apply_prompt(
+        &main_window,
+        &sm,
+        PendingExtensionPrompt {
+            manifest: Box::new(ExtensionManifest {
+                display_name: "Remote Ext".to_string(),
+                package_name: "app.test.remote_modal".to_string(),
+                version: "1.0.0".to_string(),
+                icon: url,
+                ..Default::default()
+            }),
+            local_package_path: String::new(),
+            is_unsigned: false,
+            unsigned_manifest_path: None,
+        },
+    );
+
+    let remote_item = main_window.global::<ExtensionDetailsState>().get_item();
+    assert_eq!(remote_item.package_name, "app.test.remote_modal");
+    assert_eq!(
+        util_callbacks
+            .invoke_resolve_extension_icon(remote_item.package_name.clone())
+            .size()
+            .width,
+        0
+    );
+    for _ in 0..50 {
+        if loaded.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(
+        util_callbacks
+            .invoke_resolve_extension_icon(remote_item.package_name)
+            .size()
+            .width
+            > 0
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_apply_extension_loading_updates_vec_model_row(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let manifest = ExtensionManifest {
+        display_name: "Lyrics".to_string(),
+        package_name: "app.moosync.lyrics".to_string(),
+        version: "1.0.0".to_string(),
+        ..Default::default()
+    };
+    ExtensionsPageHandler::render_extensions(
+        &main_window,
+        &sm,
+        vec![ExtensionInfo::Remote(manifest)],
+        HashMap::new(),
+    );
+
+    ExtensionsPageHandler::apply_extension_loading(
+        &main_window,
+        "app.moosync.lyrics",
+        None,
+        true,
+        Some(0.42),
+    );
+
+    let row = main_window
+        .global::<ExtensionsPageProps>()
+        .get_extensions()
+        .row_data(0)
+        .unwrap();
+    assert!(row.loading);
+    assert!(row.is_installed);
+    assert!((row.download_progress - 0.42).abs() < 1e-5);
 }

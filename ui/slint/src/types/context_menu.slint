@@ -11,6 +11,7 @@ export struct ContextMenuItem {
     action_id: string,
     title: string,
     icon: image,
+    extension_package: string,
     has_sub_menu: bool,
     sub_items: [ContextSubMenuItem],
 }
@@ -168,10 +169,6 @@ export global ContextMenuItems {
 
     pure public function get_remove_icon() -> image {
         return @image-url("../icons/cross.svg");
-    }
-
-    pure public function get_extension_icon() -> image {
-        return @image-url("../icons/extensions.svg");
     }
 
     pure public function get_plus_icon() -> image {

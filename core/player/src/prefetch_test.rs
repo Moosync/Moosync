@@ -271,7 +271,7 @@ async fn test_prefetch_upcoming_pauses_while_active_resolution_in_progress() {
                 self.release.notified().await;
             }
             Ok(PlaybackDetailsRequestedResponse {
-                url: Some("https://example.com/audio.mp3".to_string()),
+                url: "https://example.com/audio.mp3".to_string(),
                 ..Default::default()
             })
         }

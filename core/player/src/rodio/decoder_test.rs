@@ -541,7 +541,7 @@ async fn test_decoder_sabr_live_subsecond_open_and_time_seek() {
     let mut decoder = FFMPEGDecoder::open(&sabr_url, None, 48000, None).unwrap();
     let open_elapsed = open_started.elapsed();
     let first_chunk: Vec<f32> = decoder.by_ref().take(48_000).collect();
-    let (mut decoder, seek_res) = thread::spawn(move || {
+    let (decoder, seek_res) = thread::spawn(move || {
         let res = Source::try_seek(&mut decoder, Duration::from_secs(90));
         (decoder, res)
     })

@@ -174,23 +174,27 @@ impl RodioPlayerContext {
     /// Wraps a decoded `FFMPEGDecoder` with normalization into a
     /// `PrefetchedTrack`.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn build_prefetched_track(
+    async fn build_prefetched_track(
         &self,
         src_key: String,
         decoder: FFMPEGDecoder,
         events_tx: UnboundedSender<PlayerEvent>,
-    ) -> PrefetchedTrack {
+    ) -> Result<PrefetchedTrack, PlayerError> {
         let replay_gain = decoder.replay_gain();
         let total_duration = decoder.total_duration();
-        let buffered = BufferedSource::new(decoder);
-        let normalized =
-            NormalizedSource::new(buffered, replay_gain, Arc::clone(&self.norm_config));
-        PrefetchedTrack {
+        let norm_config = Arc::clone(&self.norm_config);
+        let normalized = tokio::task::spawn_blocking(move || {
+            let buffered = BufferedSource::new(decoder);
+            NormalizedSource::new(buffered, replay_gain, norm_config)
+        })
+        .await
+        .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
+        Ok(PrefetchedTrack {
             src_key,
             source: Box::new(normalized),
             total_duration,
             events_tx,
-        }
+        })
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -329,7 +333,12 @@ impl AudioPlayerContext for RodioPlayerContext {
             .reset(decoder.sample_rate().get(), decoder.channels().get());
 
         let replay_gain = decoder.replay_gain();
-        let normalized = NormalizedSource::new(decoder, replay_gain, Arc::clone(&self.norm_config));
+        let norm_config = Arc::clone(&self.norm_config);
+        let normalized = tokio::task::spawn_blocking(move || {
+            NormalizedSource::new(decoder, replay_gain, norm_config)
+        })
+        .await
+        .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
         let gapless =
             GaplessSource::new(Box::new(normalized), events_tx, Arc::clone(&self.prefetch));
         let control = Arc::new(CrossfadeControl::default());
@@ -340,9 +349,9 @@ impl AudioPlayerContext for RodioPlayerContext {
         );
 
         let player = self.create_deck_player()?;
-        player.append(crossfade);
         player.pause();
         player.set_volume(*self.volume.read().unwrap() as f32 / 100.0);
+        player.append(crossfade);
 
         *self.crossfade_control.lock().unwrap() = Some(control);
         if let Some(old_player) = self.primary.lock().unwrap().replace(player) {
@@ -361,7 +370,9 @@ impl AudioPlayerContext for RodioPlayerContext {
         let src_key = src.inner().into_owned();
         let output_sample_rate = self.ensure_sink()?;
         let decoder = self.open_decoder(src, output_sample_rate).await?;
-        let track = self.build_prefetched_track(src_key, decoder, events_tx);
+        let track = self
+            .build_prefetched_track(src_key, decoder, events_tx)
+            .await?;
 
         Ok(self.prefetch.store_if_current(expected_gen, track))
     }
@@ -391,6 +402,7 @@ impl AudioPlayerContext for RodioPlayerContext {
             let output_sample_rate = self.ensure_sink()?;
             let decoder = self.open_decoder(src, output_sample_rate).await?;
             self.build_prefetched_track(src_key, decoder, events_tx)
+                .await?
         };
 
         control.trigger(track, duration);

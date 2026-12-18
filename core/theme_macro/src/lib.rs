@@ -293,9 +293,12 @@ pub(crate) fn generate_theme_ui_helpers_from_content(content: &str) -> TokenStre
 
     quote! {
         #[tracing::instrument(level = "debug", skip_all)]
-        pub fn update_theme_constants_ui(main_window: &crate::MainWindow, theme: &themes_proto::moosync::types::ThemeDetails) {
-            let theme_item = theme.get_theme_item_or_default();
-            let default_item = types::prelude::get_default_theme_item();
+        pub fn update_theme_constants_ui(
+            main_window: &crate::MainWindow,
+            theme: &themes_proto::moosync::types::ThemeDetails,
+            default_item: &themes_proto::moosync::types::ThemeItem,
+        ) {
+            let explicit_item = theme.theme.as_ref();
             let mut constants_vec = Vec::new();
 
             #(#constant_pushers)*
@@ -316,7 +319,10 @@ fn build_constant_pushers(properties: &[(String, String, String)]) -> Vec<TokenS
         if prop_type == "color" {
             constant_pushers.push(quote! {
                 {
-                    let val = theme_item.get_constant(#name_str).or_else(|| default_item.get_constant(#name_str)).unwrap_or_default();
+                    let val = explicit_item
+                        .and_then(|item| item.get_constant(#name_str))
+                        .or_else(|| default_item.get_constant(#name_str))
+                        .unwrap_or_default();
                     let color = parse_color(&val).unwrap_or_default();
                     constants_vec.push(crate::ThemeConstant {
                         name: #name_str.into(),
@@ -334,7 +340,10 @@ fn build_constant_pushers(properties: &[(String, String, String)]) -> Vec<TokenS
         } else if prop_type == "length" {
             constant_pushers.push(quote! {
                 {
-                    let val = theme_item.get_constant(#name_str).or_else(|| default_item.get_constant(#name_str)).unwrap_or_default();
+                    let val = explicit_item
+                        .and_then(|item| item.get_constant(#name_str))
+                        .or_else(|| default_item.get_constant(#name_str))
+                        .unwrap_or_default();
                     let val_num = if val.ends_with("px") { &val[..val.len() - 2] } else { &val };
                     constants_vec.push(crate::ThemeConstant {
                         name: #name_str.into(),

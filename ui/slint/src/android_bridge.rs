@@ -1,4 +1,4 @@
-use std::{cell::RefCell, sync::Mutex, time::Duration};
+use std::{cell::RefCell, time::Duration};
 
 use jni::{
     Env, EnvUnowned, NativeMethod, jni_str,
@@ -7,24 +7,30 @@ use jni::{
 };
 use slint::{ComponentHandle, Weak};
 
-use crate::{MainWindow, SettingsPages, SettingsState, Theme};
-
-static PENDING_WINDOW_INSETS: Mutex<Option<(f32, f32)>> = Mutex::new(None);
+use crate::{
+    MainWindow, SettingsPages, SettingsState, Theme,
+    settings::themes::{pending_system_window_insets, record_system_window_insets},
+};
 
 thread_local! {
     static MAIN_WINDOW: RefCell<Option<Weak<MainWindow>>> = const { RefCell::new(None) };
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn apply_insets_to_window(main_window: &MainWindow, top_dp: f32, bottom_dp: f32) {
+fn apply_pending_insets_to_window(main_window: &MainWindow) {
+    let (top_dp, bottom_dp) = pending_system_window_insets();
     tracing::info!(
-        "apply_insets_to_window: top_dp={}, bottom_dp={}",
+        "apply_pending_insets_to_window: top_dp={:?}, bottom_dp={:?}",
         top_dp,
         bottom_dp
     );
     let theme = main_window.global::<Theme>();
-    theme.set_mobileTopBarPaddingTop(top_dp.max(24.0));
-    theme.set_mobileBottomBarPaddingBottom(bottom_dp.max(0.0));
+    if let Some(top) = top_dp {
+        theme.set_mobileTopBarPaddingTop(top);
+    }
+    if let Some(bottom) = bottom_dp {
+        theme.set_mobileBottomBarPaddingBottom(bottom);
+    }
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -32,16 +38,7 @@ pub fn set_main_window(main_window: &MainWindow) {
     MAIN_WINDOW.with(|cell| {
         *cell.borrow_mut() = Some(main_window.as_weak());
     });
-    match PENDING_WINDOW_INSETS.lock() {
-        Ok(guard) => {
-            if let Some((top_dp, bottom_dp)) = *guard {
-                apply_insets_to_window(main_window, top_dp, bottom_dp);
-            }
-        }
-        Err(err) => {
-            tracing::error!("Failed to lock PENDING_WINDOW_INSETS: {:?}", err);
-        }
-    }
+    apply_pending_insets_to_window(main_window);
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -64,19 +61,12 @@ pub extern "system" fn native_on_window_insets_changed(
     top_dp: jfloat,
     bottom_dp: jfloat,
 ) {
-    match PENDING_WINDOW_INSETS.lock() {
-        Ok(mut guard) => {
-            *guard = Some((top_dp, bottom_dp));
-        }
-        Err(err) => {
-            tracing::error!("Failed to lock PENDING_WINDOW_INSETS: {:?}", err);
-        }
-    }
+    record_system_window_insets(top_dp, bottom_dp);
 
     if let Err(err) = slint::invoke_from_event_loop(move || {
         MAIN_WINDOW.with(|cell| {
             if let Some(main_window) = cell.borrow().as_ref().and_then(|weak| weak.upgrade()) {
-                apply_insets_to_window(&main_window, top_dp, bottom_dp);
+                apply_pending_insets_to_window(&main_window);
             }
         });
     }) {

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     mem,
     sync::{Arc, Mutex},
     time::Duration,
@@ -13,13 +13,139 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use state_manager::StateManager;
 use themes_proto::moosync::types::{ThemeDetails, ThemeItem, ThemeManifest};
 use tracing::Instrument;
-use types::prelude::{ThemeExt, ThemeItemExt};
+use types::prelude::{ThemeExt, ThemeItemExt, get_default_theme_item};
 
 use crate::{
-    MainWindow, PreferenceItem, ThemesPageProps,
+    MainWindow, PreferenceItem, Theme, ThemesPageProps,
     pages::PageHandler,
     utils::{parse_color, parse_length, parse_rgba_color},
 };
+
+pub(crate) const MOBILE_TOP_BAR_PADDING_TOP: &str = "mobileTopBarPaddingTop";
+pub(crate) const MOBILE_BOTTOM_BAR_PADDING_BOTTOM: &str = "mobileBottomBarPaddingBottom";
+const MIN_TOP_INSET_DP: f32 = 24.0;
+const MIN_BOTTOM_INSET_DP: f32 = 0.0;
+
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SystemInsetsState {
+    insets: Option<(f32, f32)>,
+    top_overridden: bool,
+    bottom_overridden: bool,
+}
+
+impl SystemInsetsState {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn record(&mut self, top_dp: f32, bottom_dp: f32) {
+        self.insets = Some((
+            top_dp.max(MIN_TOP_INSET_DP),
+            bottom_dp.max(MIN_BOTTOM_INSET_DP),
+        ));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn pending_to_apply(&self) -> (Option<f32>, Option<f32>) {
+        let Some((top_dp, bottom_dp)) = self.insets else {
+            return (None, None);
+        };
+        let top = (!self.top_overridden).then_some(top_dp);
+        let bottom = (!self.bottom_overridden).then_some(bottom_dp);
+        (top, bottom)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn sync_overrides_from_theme(&mut self, explicit_item: Option<&ThemeItem>) {
+        self.top_overridden = explicit_item
+            .and_then(|item| item.get_constant(MOBILE_TOP_BAR_PADDING_TOP))
+            .is_some();
+        self.bottom_overridden = explicit_item
+            .and_then(|item| item.get_constant(MOBILE_BOTTOM_BAR_PADDING_BOTTOM))
+            .is_some();
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn mark_override(&mut self, constant_name: &str) {
+        if constant_name == MOBILE_TOP_BAR_PADDING_TOP {
+            self.top_overridden = true;
+        } else if constant_name == MOBILE_BOTTOM_BAR_PADDING_BOTTOM {
+            self.bottom_overridden = true;
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn apply_to_default_item(&self, default_item: &mut ThemeItem) {
+        if let Some((top_dp, bottom_dp)) = self.insets {
+            default_item.set_constant(MOBILE_TOP_BAR_PADDING_TOP, format!("{}px", top_dp));
+            default_item.set_constant(MOBILE_BOTTOM_BAR_PADDING_BOTTOM, format!("{}px", bottom_dp));
+        }
+    }
+}
+
+static SYSTEM_INSETS: Mutex<SystemInsetsState> = Mutex::new(SystemInsetsState {
+    insets: None,
+    top_overridden: false,
+    bottom_overridden: false,
+});
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn record_system_window_insets(top_dp: f32, bottom_dp: f32) {
+    match SYSTEM_INSETS.lock() {
+        Ok(mut guard) => {
+            guard.record(top_dp, bottom_dp);
+        }
+        Err(err) => {
+            tracing::error!("Failed to lock SYSTEM_INSETS: {:?}", err);
+        }
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn pending_system_window_insets() -> (Option<f32>, Option<f32>) {
+    match SYSTEM_INSETS.lock() {
+        Ok(guard) => guard.pending_to_apply(),
+        Err(err) => {
+            tracing::error!("Failed to lock SYSTEM_INSETS: {:?}", err);
+            (None, None)
+        }
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn effective_default_theme_item() -> ThemeItem {
+    let mut default_item = get_default_theme_item();
+    match SYSTEM_INSETS.lock() {
+        Ok(guard) => {
+            guard.apply_to_default_item(&mut default_item);
+        }
+        Err(err) => {
+            tracing::error!("Failed to lock SYSTEM_INSETS: {:?}", err);
+        }
+    }
+    default_item
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn sync_system_inset_overrides(explicit_item: Option<&ThemeItem>) {
+    match SYSTEM_INSETS.lock() {
+        Ok(mut guard) => {
+            guard.sync_overrides_from_theme(explicit_item);
+        }
+        Err(err) => {
+            tracing::error!("Failed to lock SYSTEM_INSETS: {:?}", err);
+        }
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn mark_system_inset_override(constant_name: &str) {
+    match SYSTEM_INSETS.lock() {
+        Ok(mut guard) => {
+            guard.mark_override(constant_name);
+        }
+        Err(err) => {
+            tracing::error!("Failed to lock SYSTEM_INSETS: {:?}", err);
+        }
+    }
+}
 
 #[cfg(not(target_os = "android"))]
 theme_macro::generate_theme_ui_helpers!("ui/slint/src/constants.slint");
@@ -198,23 +324,26 @@ impl ThemesPageHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn apply_theme(main_window: &MainWindow, theme: &ThemeDetails) {
-        let theme_global = main_window.global::<crate::Theme>();
-        let theme_item = theme.get_theme_item_or_default();
-        let default_item = types::prelude::get_default_theme_item();
+        let theme_global = main_window.global::<Theme>();
+        let explicit_item = theme.theme.as_ref();
+        let default_item = effective_default_theme_item();
+        sync_system_inset_overrides(explicit_item);
 
-        let mut all_keys = std::collections::HashSet::new();
+        let mut all_keys = HashSet::new();
         all_keys.extend(default_item.get_all_keys());
-        all_keys.extend(theme_item.get_all_keys());
+        if let Some(item) = explicit_item {
+            all_keys.extend(item.get_all_keys());
+        }
 
         for key in all_keys {
-            let val = theme_item
-                .get_constant(&key)
+            let val = explicit_item
+                .and_then(|item| item.get_constant(&key))
                 .or_else(|| default_item.get_constant(&key))
                 .unwrap_or_default();
             Self::apply_single_constant(&theme_global, &key, &val);
         }
 
-        update_theme_constants_ui(main_window, theme);
+        update_theme_constants_ui(main_window, theme, &default_item);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -287,10 +416,7 @@ impl ThemesPageHandler {
             theme.description = Some("Modified theme".to_string());
         }
 
-        let mut theme_item = theme
-            .theme
-            .clone()
-            .unwrap_or_else(types::prelude::get_default_theme_item);
+        let mut theme_item = theme.theme.clone().unwrap_or_default();
 
         // Insert all pending changes before saving so listeners never see a
         // stale 'current' theme
@@ -513,9 +639,10 @@ fn setup_theme_constant_changed(main_window: &MainWindow, state_manager: &StateM
             );
 
             if let Some(main_window) = main_window_weak.upgrade() {
-                let theme_global = main_window.global::<crate::Theme>();
+                let theme_global = main_window.global::<Theme>();
                 ThemesPageHandler::apply_single_constant(&theme_global, &constant_name, &value);
             }
+            mark_system_inset_override(&constant_name);
 
             let mut guard = debounce_state.lock().unwrap();
             guard.0.insert(constant_name, value);
@@ -732,6 +859,51 @@ fn listen_theme_holder_changed(
     });
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+fn refresh_active_theme_constants(
+    main_window_weak: slint::Weak<MainWindow>,
+    state_manager: &StateManager,
+) {
+    let theme_holder = state_manager.get_theme_holder();
+    let preference_config = state_manager.get_preference_config();
+    let active_theme_id = preference_config
+        .inner
+        .load(&ACTIVE_THEME_ID)
+        .value::<String>()
+        .unwrap_or_else(|| "default".to_string());
+
+    let active_theme = match theme_holder.inner.load_theme(active_theme_id.clone()) {
+        Ok(loaded) => loaded,
+        Err(err) => {
+            tracing::warn!(
+                "Active theme '{}' could not be loaded ({:?}); falling back to 'default'",
+                active_theme_id,
+                err
+            );
+            ThemeDetails {
+                id: "default".to_string(),
+                name: "Default".to_string(),
+                ..Default::default()
+            }
+        }
+    };
+    let default_item = effective_default_theme_item();
+
+    let update_ui = move |main_window: &MainWindow| {
+        update_theme_constants_ui(main_window, &active_theme, &default_item);
+    };
+
+    if let Some(main_window) = main_window_weak.upgrade() {
+        update_ui(&main_window);
+    } else if let Err(err) = slint::invoke_from_event_loop(move || {
+        if let Some(main_window) = main_window_weak.upgrade() {
+            update_ui(&main_window);
+        }
+    }) {
+        tracing::error!("Failed to dispatch theme constants UI update: {:?}", err);
+    }
+}
+
 impl PageHandler for ThemesPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn initialize(&self) {
@@ -753,7 +925,8 @@ impl PageHandler for ThemesPageHandler {
         tokio::spawn(
             async move {
                 update_available_themes(main_window_weak.clone(), state_manager.clone());
-                ThemesPageHandler::refresh_preferences(main_window_weak, &state_manager);
+                ThemesPageHandler::refresh_preferences(main_window_weak.clone(), &state_manager);
+                refresh_active_theme_constants(main_window_weak, &state_manager);
             }
             .in_current_span(),
         );

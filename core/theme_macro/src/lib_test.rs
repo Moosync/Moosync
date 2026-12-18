@@ -149,6 +149,23 @@ fn test_generate_theme_ui_helpers_from_content() {
 #[test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
+fn test_generate_theme_ui_helpers_reads_explicit_item_and_default_item() {
+    let content = r#"
+    global Theme {
+        property <length> mobileTopBarPaddingTop: 36px;
+    }
+    "#;
+
+    let output = generate_theme_ui_helpers_from_content(content);
+    let output_str = output.to_string();
+
+    assert!(output_str.contains("let explicit_item = theme . theme . as_ref () ;"));
+    assert!(output_str.contains("explicit_item . and_then (| item | item . get_constant (\"mobileTopBarPaddingTop\")) . or_else (|| default_item . get_constant (\"mobileTopBarPaddingTop\"))"));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_read_file_direct_path() {
     let temp_file = std::env::temp_dir().join("test_theme_read_file.slint");
     std::fs::write(&temp_file, "global Theme {}").expect("write failed");

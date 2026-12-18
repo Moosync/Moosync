@@ -26,11 +26,7 @@ use thiserror::Error;
 use tracing::{error, info, trace, warn};
 use types::player::{AudioCacheContext, CachedStream};
 
-use super::sabr::{
-    SabrError,
-    config::{SabrConfig, is_sabr_url},
-    reader::SabrStreamReader,
-};
+use crate::cache::open_in_memory_stream;
 
 const DEFAULT_CONVERSION_FORMAT: AVSampleFormat = AV_SAMPLE_FMT_FLT;
 const DEFAULT_FALLBACK_SAMPLE_RATE: u32 = 44100;
@@ -97,8 +93,8 @@ pub enum DecoderError {
     String(#[from] NulError),
     #[error("AVERROR({code}): `{msg}`", code = .0, msg = err2str(*.0).unwrap_or_else(|| "Unknown error code.".to_string()))]
     AV(c_int),
-    #[error("SABR stream error: {0}")]
-    Sabr(#[from] SabrError),
+    #[error("Stream error: {0}")]
+    Stream(String),
 }
 
 impl From<DecoderError> for SeekError {
@@ -197,52 +193,30 @@ pub struct FFMPEGDecoder {
     output_sample_rate: u32,
     demuxer_eof: bool,
     is_seekable: bool,
-    sabr_config: Option<SabrConfig>,
+    stream_url: Option<String>,
     replay_gain: Option<ReplayGainInfo>,
     #[cfg(target_os = "android")]
     _owned_fd: Option<std::os::fd::OwnedFd>,
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn open_sabr_format_context(
+fn is_remote_stream_url(path: &str) -> bool { path.contains("://") && !path.starts_with("file://") }
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn open_remote_stream(
     path: &str,
     decryption_key: Option<&str>,
-    options: &mut Option<AVDictionary>,
     cache_context: Option<&dyn AudioCacheContext>,
-) -> Result<(AVFormatContextInput, bool), DecoderError> {
+) -> Result<Box<dyn CachedStream>, DecoderError> {
     if let Some(ctx) = cache_context {
         match ctx.open_stream(path, decryption_key) {
-            Ok(stream) => {
-                tracing::info!("Opening SABR audio stream via AudioCacheContext");
-                let (avio, is_seekable) = build_avio_from_stream(stream);
-                let fmt_ctx = AVFormatContextInput::builder()
-                    .io_context(AVIOContextContainer::Custom(avio))
-                    .options(options)
-                    .open()
-                    .map_err(|err| {
-                        error!("Cached SABR AVIO open failed for {}: {:?}", path, err);
-                        DecoderError::AV(err.raw_error().unwrap_or_default())
-                    })?;
-                return Ok((fmt_ctx, is_seekable));
-            }
+            Ok(stream) => return Ok(stream),
             Err(err) => {
-                trace!("AudioCacheContext did not open SABR {}: {:?}", path, err);
+                trace!("AudioCacheContext did not open {}: {:?}", path, err);
             }
         }
     }
-
-    let config = SabrConfig::parse(path)?;
-    let reader = SabrStreamReader::open(config);
-    let (avio, is_seekable) = build_avio_from_stream(Box::new(reader));
-    let fmt_ctx = AVFormatContextInput::builder()
-        .io_context(AVIOContextContainer::Custom(avio))
-        .options(options)
-        .open()
-        .map_err(|err| {
-            error!("Direct SABR AVIO open failed for {}: {:?}", path, err);
-            DecoderError::AV(err.raw_error().unwrap_or_default())
-        })?;
-    Ok((fmt_ctx, is_seekable))
+    open_in_memory_stream(path, 0).map_err(|err| DecoderError::Stream(err.to_string()))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -368,47 +342,22 @@ impl FFMPEGDecoder {
     ) -> Result<FFMPEGDecoder, DecoderError> {
         let mut options = Self::build_format_options(path, decryption_key);
 
-        let (sabr_config, (format_ctx, is_seekable)) = if is_sabr_url(path) {
-            let parsed = SabrConfig::parse(path)?;
-            let opened =
-                open_sabr_format_context(path, decryption_key, &mut options, cache_context)?;
-            (Some(parsed), opened)
-        } else {
-            let input_path = format_input_url(path)?;
-            let cached_ctx = if (path.starts_with("http://") || path.starts_with("https://"))
-                && let Some(ctx) = cache_context
+        let (stream_url, (format_ctx, is_seekable)) = if is_remote_stream_url(path) {
+            let stream = open_remote_stream(path, decryption_key, cache_context)?;
+            let (avio, is_seekable) = build_avio_from_stream(stream);
+            match AVFormatContextInput::builder()
+                .io_context(AVIOContextContainer::Custom(avio))
+                .options(&mut options)
+                .open()
             {
-                match ctx.open_stream(path, decryption_key) {
-                    Ok(stream) => {
-                        let (avio, is_seekable) = build_avio_from_stream(stream);
-                        match AVFormatContextInput::builder()
-                            .io_context(AVIOContextContainer::Custom(avio))
-                            .options(&mut options)
-                            .open()
-                        {
-                            Ok(fmt_ctx) => Some((fmt_ctx, is_seekable)),
-                            Err(err) => {
-                                warn!(
-                                    "Cached AVIO open failed for {}, falling back to direct FFmpeg open: {:?}",
-                                    path, err
-                                );
-                                options = Self::build_format_options(path, decryption_key);
-                                None
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        trace!("AudioCacheContext did not open {}: {:?}", path, err);
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-
-            match cached_ctx {
-                Some(pair) => (None, pair),
-                None => {
+                Ok(fmt_ctx) => (Some(path.to_string()), (fmt_ctx, is_seekable)),
+                Err(err) if path.starts_with("http://") || path.starts_with("https://") => {
+                    warn!(
+                        "Stream AVIO open failed for {}, falling back to direct FFmpeg open: {:?}",
+                        path, err,
+                    );
+                    options = Self::build_format_options(path, decryption_key);
+                    let input_path = format_input_url(path)?;
                     let fmt_ctx = AVFormatContextInput::builder()
                         .url(&input_path)
                         .options(&mut options)
@@ -421,9 +370,28 @@ impl FFMPEGDecoder {
                             );
                             DecoderError::AV(e.raw_error().unwrap_or_default())
                         })?;
-                    (None, (fmt_ctx, true))
+                    (Some(path.to_string()), (fmt_ctx, true))
+                }
+                Err(err) => {
+                    error!("Stream AVIO open failed for {}: {:?}", path, err);
+                    return Err(DecoderError::AV(err.raw_error().unwrap_or_default()));
                 }
             }
+        } else {
+            let input_path = format_input_url(path)?;
+            let fmt_ctx = AVFormatContextInput::builder()
+                .url(&input_path)
+                .options(&mut options)
+                .open()
+                .map_err(|e| {
+                    tracing::error!(
+                        "avformat_open_input error {:?}, remaining options: {:?}",
+                        e,
+                        options
+                    );
+                    DecoderError::AV(e.raw_error().unwrap_or_default())
+                })?;
+            (None, (fmt_ctx, true))
         };
 
         let stream = format_ctx.find_best_stream(AVMEDIA_TYPE_AUDIO)?;
@@ -466,7 +434,7 @@ impl FFMPEGDecoder {
             output_sample_rate: target_sample_rate,
             demuxer_eof: false,
             is_seekable,
-            sabr_config,
+            stream_url,
             replay_gain,
             #[cfg(target_os = "android")]
             _owned_fd: owned_fd,
@@ -477,18 +445,19 @@ impl FFMPEGDecoder {
     pub fn replay_gain(&self) -> Option<ReplayGainInfo> { self.replay_gain }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn seek_sabr_at(&mut self, config: &SabrConfig, pos: Duration) -> Result<(), SeekError> {
-        let start_ms = i64::try_from(pos.as_millis()).unwrap_or(i64::MAX);
-        info!("seek_sabr_at start_ms={}", start_ms);
-        let reader = SabrStreamReader::open_at_with_handle(config.clone(), start_ms, None);
-        let (avio, _) = build_avio_from_stream(Box::new(reader));
+    fn reopen_stream_at(&mut self, url: &str, pos: Duration) -> Result<(), SeekError> {
+        let start_ms = u64::try_from(pos.as_millis()).unwrap_or(u64::MAX);
+        info!("reopen_stream_at start_ms={}", start_ms);
+        let stream = open_in_memory_stream(url, start_ms)
+            .map_err(|err| SeekError::from(DecoderError::Stream(err.to_string())))?;
+        let (avio, _) = build_avio_from_stream(stream);
         let mut options = None;
         let format_ctx = AVFormatContextInput::builder()
             .io_context(AVIOContextContainer::Custom(avio))
             .options(&mut options)
             .open()
             .map_err(|err| {
-                error!("seek_sabr_at open failed: {:?}", err);
+                error!("reopen_stream_at open failed: {:?}", err);
                 SeekError::from(DecoderError::AV(err.raw_error().unwrap_or_default()))
             })?;
 
@@ -517,7 +486,7 @@ impl FFMPEGDecoder {
         self.swr_ctx = swr_ctx;
         self.demuxer_eof = false;
         self.requested_seek_timestamp = 0;
-        info!("seek_sabr_at succeeded at start_ms={}", start_ms);
+        info!("reopen_stream_at succeeded at start_ms={}", start_ms);
         Ok(())
     }
 
@@ -751,14 +720,14 @@ impl Source for FFMPEGDecoder {
     #[tracing::instrument(level = "debug", skip_all)]
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         info!(
-            "FFMPEGDecoder::try_seek pos={:?} is_seekable={} has_sabr={}",
+            "FFMPEGDecoder::try_seek pos={:?} is_seekable={} has_stream_url={}",
             pos,
             self.is_seekable,
-            self.sabr_config.is_some()
+            self.stream_url.is_some()
         );
         if !self.is_seekable {
-            if let Some(config) = self.sabr_config.clone() {
-                return self.seek_sabr_at(&config, pos);
+            if let Some(url) = self.stream_url.clone() {
+                return self.reopen_stream_at(&url, pos);
             }
             return Err(SeekError::NotSupported {
                 underlying_source: "FFMPEGDecoder",

@@ -65,8 +65,6 @@ rust_library(
         "src/rodio/sabr/fetcher.rs",
         "src/rodio/sabr/fetcher_test.rs",
         "src/rodio/sabr/mod.rs",
-        "src/rodio/sabr/reader.rs",
-        "src/rodio/sabr/reader_test.rs",
         "src/rodio/sabr/session.rs",
         "src/rodio/sabr/session_test.rs",
         "src/source.rs",

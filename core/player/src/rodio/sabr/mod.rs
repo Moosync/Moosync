@@ -4,9 +4,6 @@ mod config_test;
 pub(crate) mod fetcher;
 #[cfg(test)]
 mod fetcher_test;
-pub(crate) mod reader;
-#[cfg(test)]
-mod reader_test;
 pub(crate) mod session;
 #[cfg(test)]
 mod session_test;

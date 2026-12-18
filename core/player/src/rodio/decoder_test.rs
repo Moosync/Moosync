@@ -417,7 +417,7 @@ fn test_decoder_sabr_invalid_url_error() {
 
     assert!(matches!(
         result,
-        Err(crate::rodio::decoder::DecoderError::Sabr(_))
+        Err(crate::rodio::decoder::DecoderError::Stream(_))
     ));
 }
 

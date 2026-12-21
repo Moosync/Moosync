@@ -218,6 +218,27 @@ impl ExtensionProcessManager {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn format_hash_mismatch(
+        binary_path: &Path,
+        algo: &str,
+        expected: &str,
+        computed: &str,
+    ) -> ExtensionError {
+        tracing::warn!(
+            binary = %binary_path.display(),
+            algo,
+            expected,
+            actual = computed,
+            "Binary hash verification failed"
+        );
+        let binary_name = binary_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("<unknown>");
+        ExtensionError::ProcessHashNotPermitted(format!("{computed} ({algo} for {binary_name})"))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn verify_binary_hash(
         &self,
         binary_path: &Path,
@@ -245,6 +266,10 @@ impl ExtensionProcessManager {
         };
 
         if perm.hashes.is_empty() {
+            tracing::warn!(
+                binary = %binary_path.display(),
+                "Binary has no hashes declared in manifest permissions"
+            );
             return Err(ExtensionError::ProcessHashNotPermitted(String::new()));
         }
 
@@ -257,22 +282,42 @@ impl ExtensionProcessManager {
                 "sha256" => {
                     let computed = sha256_hex(&file_bytes);
                     if !computed.eq_ignore_ascii_case(expected_hash) {
-                        return Err(ExtensionError::ProcessHashNotPermitted(computed));
+                        return Err(Self::format_hash_mismatch(
+                            binary_path,
+                            "sha256",
+                            expected_hash,
+                            &computed,
+                        ));
                     }
                 }
                 "sha512" => {
                     let computed = sha512_hex(&file_bytes);
                     if !computed.eq_ignore_ascii_case(expected_hash) {
-                        return Err(ExtensionError::ProcessHashNotPermitted(computed));
+                        return Err(Self::format_hash_mismatch(
+                            binary_path,
+                            "sha512",
+                            expected_hash,
+                            &computed,
+                        ));
                     }
                 }
                 "md5" => {
                     let computed = md5_hex(&file_bytes);
                     if !computed.eq_ignore_ascii_case(expected_hash) {
-                        return Err(ExtensionError::ProcessHashNotPermitted(computed));
+                        return Err(Self::format_hash_mismatch(
+                            binary_path,
+                            "md5",
+                            expected_hash,
+                            &computed,
+                        ));
                     }
                 }
                 _ => {
+                    tracing::warn!(
+                        binary = %binary_path.display(),
+                        algo,
+                        "Unsupported binary hash algorithm in manifest permissions"
+                    );
                     return Err(ExtensionError::ProcessHashNotPermitted(format!(
                         "unsupported algo: {algo}"
                     )));

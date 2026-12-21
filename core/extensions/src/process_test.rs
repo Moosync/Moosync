@@ -393,3 +393,79 @@ async fn test_spawn_process_dispatches_exited_event() {
 
     assert_eq!(exit_code, Some(0));
 }
+
+#[test]
+#[cfg(unix)]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_process_manager_hash_mismatch_identifies_binary_and_algo() {
+    let tmp = tempdir::TempDir::new("test_hash_diag").unwrap();
+    let (bin_path, _perm) = create_test_binary(tmp.path(), "aaudio_sink", "#!/bin/sh\necho hi\n");
+    let mut allowed_paths = HashMap::new();
+    allowed_paths.insert(
+        tmp.path().to_string_lossy().to_string(),
+        PathBuf::from("/cache/bin"),
+    );
+    let bad_perm = BinaryPermission {
+        name: bin_path.to_string_lossy().to_string(),
+        hashes: [(
+            "sha256".to_string(),
+            "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+        )]
+        .into_iter()
+        .collect(),
+        justification: "test".to_string(),
+    };
+    let mgr = ExtensionProcessManager::new(Some(allowed_paths), vec![bad_perm]);
+
+    let spawn_res = mgr.spawn_process(SpawnProcessRequest {
+        path: "/cache/bin/aaudio_sink".to_string(),
+        args: vec![],
+        env: Default::default(),
+    });
+
+    assert!(spawn_res.is_err());
+    let err_str = spawn_res.err().unwrap().to_string();
+    assert!(err_str.contains("Binary hash"));
+    assert!(err_str.contains("not declared in manifest permissions"));
+    assert!(err_str.contains("aaudio_sink"));
+    assert!(err_str.contains("sha256"));
+}
+
+#[test]
+#[cfg(unix)]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_process_manager_matches_distinct_binaries_in_same_allowed_dir() {
+    let tmp = tempdir::TempDir::new("test_distinct_bins").unwrap();
+    let (soloist_path, mut soloist_perm) =
+        create_test_binary(tmp.path(), "soloist", "#!/bin/sh\necho soloist\n");
+    let (aligned_path, mut aligned_perm) =
+        create_test_binary(tmp.path(), "soloist_aligned", "#!/bin/sh\necho aligned\n");
+    let (aaudio_path, mut aaudio_perm) =
+        create_test_binary(tmp.path(), "aaudio_sink", "#!/bin/sh\necho aaudio\n");
+    soloist_perm.name = soloist_path.to_string_lossy().to_string();
+    aligned_perm.name = aligned_path.to_string_lossy().to_string();
+    aaudio_perm.name = aaudio_path.to_string_lossy().to_string();
+    let mut allowed_paths = HashMap::new();
+    allowed_paths.insert(
+        tmp.path().to_string_lossy().to_string(),
+        PathBuf::from("/cache/bin"),
+    );
+    let mgr = ExtensionProcessManager::new(
+        Some(allowed_paths),
+        vec![soloist_perm, aligned_perm, aaudio_perm],
+    );
+
+    let aligned_res = mgr.spawn_process(SpawnProcessRequest {
+        path: "/cache/bin/soloist_aligned".to_string(),
+        args: vec![],
+        env: Default::default(),
+    });
+    let aaudio_res = mgr.spawn_process(SpawnProcessRequest {
+        path: "/cache/bin/aaudio_sink".to_string(),
+        args: vec![],
+        env: Default::default(),
+    });
+
+    assert!(aligned_res.is_ok());
+    assert!(aaudio_res.is_ok());
+}

@@ -143,6 +143,17 @@ impl Provider for TrapTestExtension {
             "spin" => loop {
                 core::hint::spin_loop();
             },
+            "slow" => {
+                let start = std::time::Instant::now();
+                while start.elapsed() < std::time::Duration::from_millis(250) {
+                    core::hint::spin_loop();
+                }
+                Ok(CustomRequestResponse {
+                    mime_type: Some("text/plain".to_string()),
+                    data: Some(b"done".to_vec()),
+                    redirect_url: None,
+                })
+            }
             "app_error" => Err(MoosyncError::String("normal application error".to_string())),
             _ => Ok(CustomRequestResponse {
                 mime_type: None,

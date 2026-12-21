@@ -311,12 +311,49 @@ fn lock_plugin_state<'a>(
 }
 
 #[tracing::instrument(level = "trace", skip_all)]
-fn update_cancel_handle(cancel_handle: &Mutex<CancelHandle>, new_handle: CancelHandle) {
-    let mut guard = match cancel_handle.lock() {
+fn lock_cancel_handle(cancel_handle: &Mutex<CancelHandle>) -> MutexGuard<'_, CancelHandle> {
+    match cancel_handle.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
-    };
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn update_cancel_handle(cancel_handle: &Mutex<CancelHandle>, new_handle: CancelHandle) {
+    let mut guard = lock_cancel_handle(cancel_handle);
     *guard = new_handle;
+}
+
+struct ExecutingCallGuard<'a> {
+    cancel_handle: &'a Mutex<CancelHandle>,
+    executing: &'a AtomicBool,
+}
+
+impl<'a> ExecutingCallGuard<'a> {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn enter(
+        cancel_handle: &'a Mutex<CancelHandle>,
+        cancelled: &AtomicBool,
+        executing: &'a AtomicBool,
+    ) -> Option<Self> {
+        let _guard = lock_cancel_handle(cancel_handle);
+        if cancelled.load(Ordering::SeqCst) {
+            return None;
+        }
+        executing.store(true, Ordering::SeqCst);
+        Some(Self {
+            cancel_handle,
+            executing,
+        })
+    }
+}
+
+impl Drop for ExecutingCallGuard<'_> {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn drop(&mut self) {
+        let _guard = lock_cancel_handle(self.cancel_handle);
+        self.executing.store(false, Ordering::SeqCst);
+    }
 }
 
 impl RecoveryContext {
@@ -449,6 +486,7 @@ impl RecoveryContext {
         &self,
         command: &ExtensionCommand,
         cancelled: &AtomicBool,
+        executing: &AtomicBool,
         attempt: u8,
     ) -> InvokeOutcome {
         let mut state = lock_plugin_state(&self.state, &self.package_name);
@@ -468,6 +506,13 @@ impl RecoveryContext {
             return InvokeOutcome::Completed(Box::new(Err(ExtensionError::NoContext)));
         };
 
+        let Some(exec_guard) = ExecutingCallGuard::enter(&self.cancel_handle, cancelled, executing)
+        else {
+            return InvokeOutcome::Completed(Box::new(Err(ExtensionError::Extism(
+                ExtismError::msg("cancelled"),
+            ))));
+        };
+
         tracing::debug!("Calling {:?} on {:?}", command, managed.plugin.id);
         let call_res = managed
             .plugin
@@ -475,6 +520,7 @@ impl RecoveryContext {
                 HANDLE_EXTENSION_COMMAND,
                 Prost(command.clone()),
             );
+        drop(exec_guard);
 
         match call_res {
             Ok(response) => {
@@ -496,16 +542,19 @@ impl RecoveryContext {
         &self,
         command: ExtensionCommand,
         cancelled: &AtomicBool,
+        executing: &AtomicBool,
     ) -> Result<ExtensionCommandResponse, ExtensionError> {
-        match self.invoke_once(&command, cancelled, 0) {
+        match self.invoke_once(&command, cancelled, executing, 0) {
             InvokeOutcome::Completed(result) => *result,
-            InvokeOutcome::RetryAfterTrap => match self.invoke_once(&command, cancelled, 1) {
-                InvokeOutcome::Completed(result) => *result,
-                InvokeOutcome::RetryAfterTrap => Err(ExtensionError::PluginTrapped {
-                    package_name: self.package_name.clone(),
-                    reason: "extension trapped again on retry".to_string(),
-                }),
-            },
+            InvokeOutcome::RetryAfterTrap => {
+                match self.invoke_once(&command, cancelled, executing, 1) {
+                    InvokeOutcome::Completed(result) => *result,
+                    InvokeOutcome::RetryAfterTrap => Err(ExtensionError::PluginTrapped {
+                        package_name: self.package_name.clone(),
+                        reason: "extension trapped again on retry".to_string(),
+                    }),
+                }
+            }
         }
     }
 }
@@ -638,15 +687,21 @@ files-total-size-soft-limit = "1Gi"
 struct CancelGuard {
     cancel_handle: Arc<Mutex<CancelHandle>>,
     cancelled: Arc<AtomicBool>,
+    executing: Arc<AtomicBool>,
     active: bool,
 }
 
 impl CancelGuard {
     #[tracing::instrument(level = "trace", skip_all)]
-    fn new(cancel_handle: Arc<Mutex<CancelHandle>>, cancelled: Arc<AtomicBool>) -> Self {
+    fn new(
+        cancel_handle: Arc<Mutex<CancelHandle>>,
+        cancelled: Arc<AtomicBool>,
+        executing: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             cancel_handle,
             cancelled,
+            executing,
             active: true,
         }
     }
@@ -658,12 +713,11 @@ impl CancelGuard {
 impl Drop for CancelGuard {
     fn drop(&mut self) {
         if self.active {
+            let handle = lock_cancel_handle(&self.cancel_handle);
             self.cancelled.store(true, Ordering::SeqCst);
-            let handle = match self.cancel_handle.lock() {
-                Ok(guard) => guard.clone(),
-                Err(poisoned) => poisoned.into_inner().clone(),
-            };
-            if let Err(error) = handle.cancel() {
+            if self.executing.load(Ordering::SeqCst)
+                && let Err(error) = handle.cancel()
+            {
                 tracing::error!("Failed to send Extism cancel event: {:?}", error);
             }
         }
@@ -678,13 +732,18 @@ impl ExtensionContext for ExtismContext {
         command: ExtensionCommand,
     ) -> Result<ExtensionCommandResponse, ExtensionError> {
         let cancelled = Arc::new(AtomicBool::new(false));
-        let mut guard = CancelGuard::new(Arc::clone(&self.cancel_handle), Arc::clone(&cancelled));
+        let executing = Arc::new(AtomicBool::new(false));
+        let mut guard = CancelGuard::new(
+            Arc::clone(&self.cancel_handle),
+            Arc::clone(&cancelled),
+            Arc::clone(&executing),
+        );
 
         let recovery = self.recovery_context();
         let (sender, receiver) = oneshot::channel();
 
         thread::spawn(move || {
-            let result = recovery.execute_with_recovery(command, &cancelled);
+            let result = recovery.execute_with_recovery(command, &cancelled, &executing);
             let _ = sender.send(result);
         });
 

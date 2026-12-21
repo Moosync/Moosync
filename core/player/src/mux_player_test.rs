@@ -1429,3 +1429,65 @@ async fn test_load_song_tries_origin_player_in_rule_3_when_rule_1_had_different_
     assert_ok!(result);
     assert_eq!(origin_player.can_play_calls.load(Ordering::SeqCst), 2);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_partially_cached_expired_url_falls_through_to_origin_player() {
+    let tmp = TempDir::new("mux_partial_cached_expired").unwrap();
+    let manager = Arc::new(CacheManager::new(tmp.path().to_path_buf()));
+    let mut store = SparseCacheFile::open_or_create(manager, "partial-key-1", None).unwrap();
+    store.write_chunk(0, b"partial").unwrap();
+    store.meta.total_size = Some(u64::from(store.meta.chunk_size) * 2);
+    assert!(!store.meta.check_complete());
+    store.persist_meta().unwrap();
+    let rodio_player = Arc::new(TrackingPlayer::new("rodio", "https://"));
+    let origin_player = Arc::new(TrackingPlayer::new(
+        "extension:app.moosync.spotify",
+        "spotify:track:",
+    ));
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![rodio_player.clone(), origin_player.clone()],
+    );
+    mux.set_audio_cache_context(Arc::new(DiskAudioCacheContext::new(
+        tmp.path().to_path_buf(),
+    )));
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let mut playback_url = PlaybackUrl {
+        url: "https://example.com/expired.m3u8".to_string(),
+        expires_at: Some(Default::default()),
+        decryption_key: None,
+        cache_key: Some("partial-key-1".to_string()),
+    };
+    if let Some(ts) = playback_url.expires_at.as_mut() {
+        ts.seconds = now_secs - 60;
+    }
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("app.moosync.spotify:spotify:track:abc".to_string()),
+            extension: Some("app.moosync.spotify".to_string()),
+            url: Some("spotify:track:abc".to_string()),
+            playback_url: Some(playback_url),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let result = mux.load_song(&song).await;
+
+    assert_ok!(result);
+    assert_eq!(
+        origin_player.last_src.lock().unwrap().as_deref(),
+        Some("spotify:track:abc")
+    );
+    assert!(rodio_player.last_src.lock().unwrap().is_none());
+}

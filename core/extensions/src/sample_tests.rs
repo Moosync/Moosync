@@ -1305,4 +1305,43 @@ mod sample_trap_test {
         assert_eq!(ping_res.unwrap().data, Some(b"pong".to_vec()));
         assert_eq!(count_init_calls(&captured_commands), 0);
     }
+
+    #[tokio::test]
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn test_cancelling_queued_call_does_not_interrupt_running_call() {
+        let (handler, pkg, captured_commands, _guard) = setup().await;
+        let ext = {
+            let map = handler.extensions_map.read().unwrap();
+            map.get(&pkg).unwrap().clone()
+        };
+        let ext_for_slow = ext.clone();
+        let slow_task = tokio::spawn(async move {
+            ext_for_slow
+                .custom_request(CustomRequest {
+                    request_id: "slow".to_string(),
+                    ..Default::default()
+                })
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+
+        let cancelled = tokio::time::timeout(
+            Duration::from_millis(30),
+            ext.custom_request(CustomRequest {
+                request_id: "ping".to_string(),
+                ..Default::default()
+            }),
+        )
+        .await;
+        let slow_res = slow_task.await.unwrap();
+
+        assert!(cancelled.is_err());
+        assert!(
+            slow_res.is_ok(),
+            "expected slow call to complete uninterrupted, got {:?}",
+            slow_res
+        );
+        assert_eq!(slow_res.unwrap().data, Some(b"done".to_vec()));
+        assert_eq!(count_init_calls(&captured_commands), 0);
+    }
 }

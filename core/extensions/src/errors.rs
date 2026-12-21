@@ -103,6 +103,9 @@ pub enum ExtensionError {
     #[error("Binary at {0} is outside allowed extension paths")]
     ProcessBinaryNotPermitted(std::path::PathBuf),
 
+    #[error("Binary at {0} is not declared in manifest permissions")]
+    ProcessBinaryNotDeclared(std::path::PathBuf),
+
     #[error("Binary hash {0} is not declared in manifest permissions")]
     ProcessHashNotPermitted(String),
 

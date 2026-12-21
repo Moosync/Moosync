@@ -469,3 +469,27 @@ fn test_process_manager_matches_distinct_binaries_in_same_allowed_dir() {
     assert!(aligned_res.is_ok());
     assert!(aaudio_res.is_ok());
 }
+
+#[test]
+#[cfg(unix)]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_process_manager_undeclared_binary_reports_not_declared_in_manifest() {
+    let tmp = tempdir::TempDir::new("test_undeclared_bin").unwrap();
+    let (bin_path, mut perm) =
+        create_test_binary(tmp.path(), "soloist_v2.1.1_new", "#!/bin/sh\necho hi\n");
+    perm.name = "soloist_v2.1.1_old".to_string();
+    let mut allowed_paths = HashMap::new();
+    allowed_paths.insert("bin".to_string(), tmp.path().to_path_buf());
+    let mgr = ExtensionProcessManager::new(Some(allowed_paths), vec![perm]);
+
+    let spawn_res = mgr.spawn_process(SpawnProcessRequest {
+        path: bin_path.file_name().unwrap().to_str().unwrap().to_string(),
+        args: vec![],
+        env: Default::default(),
+    });
+
+    assert!(spawn_res.is_err());
+    let err_str = spawn_res.err().unwrap().to_string();
+    assert!(err_str.contains("is not declared in manifest permissions"));
+    assert!(!err_str.contains("outside allowed extension paths"));
+}

@@ -260,7 +260,7 @@ impl ExtensionProcessManager {
         });
 
         let Some(perm) = matching_perm else {
-            return Err(ExtensionError::ProcessBinaryNotPermitted(
+            return Err(ExtensionError::ProcessBinaryNotDeclared(
                 binary_path.to_path_buf(),
             ));
         };

@@ -114,6 +114,26 @@ pub struct FallbackLoadResult {
     pub details: ResolvedSongDetails,
 }
 
+enum ResolutionAction<'a> {
+    SelectOnly,
+    Load(&'a mut TransitionState),
+}
+
+enum PlayerCandidateFilter<'a> {
+    Any,
+    OnlyId(&'a str),
+    OtherExtensions(&'a HashSet<String>),
+}
+
+struct ResolvedTarget {
+    idx: usize,
+    player: Arc<dyn AudioPlayerContext>,
+    src: ValidSrc<'static>,
+    url_extension: Option<String>,
+    fallback_extension: Option<String>,
+    details: ResolvedSongDetails,
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn playback_url_from_response(resp: &PlaybackDetailsRequestedResponse) -> PlaybackUrl {
     PlaybackUrl {
@@ -528,6 +548,112 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    async fn activate_player_for_src<'a>(
+        &self,
+        transition: &mut TransitionState,
+        idx: usize,
+        player: &Arc<dyn AudioPlayerContext>,
+        src: &ValidSrc<'a>,
+    ) -> Result<(), PlayerError> {
+        if idx == transition.active.idx {
+            self.stop_other_players(transition, Some(idx)).await;
+            let (new_events_tx, new_events_rx) = unbounded_channel();
+            player.set_src(src.clone(), new_events_tx.clone()).await?;
+            self.replace_events_listener(transition, new_events_tx, new_events_rx);
+        } else {
+            self.switch_to_player(transition, idx, player, src).await?;
+        }
+        *self.prequeued_src.write().unwrap() = None;
+        self.record_cache_status_for_src(src);
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn ordered_candidate_players(
+        &self,
+        current_idx: usize,
+        filter: PlayerCandidateFilter<'_>,
+    ) -> Vec<(usize, Arc<dyn AudioPlayerContext>)> {
+        let players = self.players.read().unwrap().clone();
+        match filter {
+            PlayerCandidateFilter::Any => {
+                let mut ordered = Vec::with_capacity(players.len());
+                if let Some(current_player) = players.get(current_idx) {
+                    ordered.push((current_idx, Arc::clone(current_player)));
+                }
+                for (idx, player) in players.into_iter().enumerate() {
+                    if idx != current_idx {
+                        ordered.push((idx, player));
+                    }
+                }
+                ordered
+            }
+            PlayerCandidateFilter::OnlyId(target_id) => players
+                .into_iter()
+                .enumerate()
+                .filter(|(_, player)| player.get_id() == target_id)
+                .collect(),
+            PlayerCandidateFilter::OtherExtensions(blacklist) => players
+                .into_iter()
+                .enumerate()
+                .filter(|(_, player)| {
+                    player
+                        .get_id()
+                        .strip_prefix("extension:")
+                        .is_some_and(|extension| !blacklist.contains(extension))
+                })
+                .collect(),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn try_candidate_players(
+        &self,
+        action: &mut ResolutionAction<'_>,
+        candidates: Vec<(usize, Arc<dyn AudioPlayerContext>)>,
+        src: &ValidSrc<'_>,
+        tried: &mut HashSet<(String, String)>,
+        mut failed_extensions: Option<&mut HashSet<String>>,
+    ) -> Option<(usize, Arc<dyn AudioPlayerContext>)> {
+        let src_key = src.inner().into_owned();
+        for (idx, player) in candidates {
+            let attempt_key = (player.get_id().to_string(), src_key.clone());
+            if !tried.contains(&attempt_key) {
+                if !player.can_play(src).await {
+                    tried.insert(attempt_key);
+                } else {
+                    match action {
+                        ResolutionAction::SelectOnly => return Some((idx, player)),
+                        ResolutionAction::Load(transition) => {
+                            match self
+                                .activate_player_for_src(transition, idx, &player, src)
+                                .await
+                            {
+                                Ok(()) => return Some((idx, player)),
+                                Err(err) => {
+                                    tracing::error!(
+                                        "Failed to set src on player {}: {:?}",
+                                        idx,
+                                        err
+                                    );
+                                    tried.insert(attempt_key);
+                                    if let Some(ref mut blacklist) = failed_extensions
+                                        && let Some(extension) =
+                                            player.get_id().strip_prefix("extension:")
+                                    {
+                                        blacklist.insert(extension.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_src<'a>(&self, src: ValidSrc<'a>) -> Result<(), PlayerError> {
         let mut transition = self.transition.lock().await;
         self.load_src_locked(&mut transition, src).await
@@ -539,51 +665,16 @@ impl MuxPlayer {
         transition: &mut TransitionState,
         src: ValidSrc<'a>,
     ) -> Result<(), PlayerError> {
-        let current_idx = transition.active.idx;
-        let active_player = {
-            let players = self.players.read().unwrap();
-            players.get(current_idx).cloned()
-        };
-
-        if let Some(player) = active_player
-            && player.can_play(&src).await
+        let candidates =
+            self.ordered_candidate_players(transition.active.idx, PlayerCandidateFilter::Any);
+        let mut action = ResolutionAction::Load(transition);
+        let mut tried = HashSet::new();
+        if self
+            .try_candidate_players(&mut action, candidates, &src, &mut tried, None)
+            .await
+            .is_some()
         {
-            self.stop_other_players(transition, Some(current_idx)).await;
-            let (new_events_tx, new_events_rx) = unbounded_channel();
-            match player.set_src(src.clone(), new_events_tx.clone()).await {
-                Ok(()) => {
-                    self.replace_events_listener(transition, new_events_tx, new_events_rx);
-                    *self.prequeued_src.write().unwrap() = None;
-                    self.record_cache_status_for_src(&src);
-                    return Ok(());
-                }
-                Err(e) => {
-                    tracing::error!(
-                        "Failed to set src on active player {}: {:?}",
-                        current_idx,
-                        e
-                    );
-                }
-            }
-        }
-
-        let players = self.players.read().unwrap().clone();
-        for (idx, player) in players.into_iter().enumerate() {
-            if idx == current_idx {
-                continue;
-            }
-            if player.can_play(&src).await {
-                match self.switch_to_player(transition, idx, &player, &src).await {
-                    Ok(()) => {
-                        *self.prequeued_src.write().unwrap() = None;
-                        self.record_cache_status_for_src(&src);
-                        return Ok(());
-                    }
-                    Err(e) => {
-                        tracing::error!("Failed to set src on player {}: {:?}", idx, e);
-                    }
-                }
-            }
+            return Ok(());
         }
         Err(PlayerError::NoPlayerFound(Box::default()))
     }
@@ -637,52 +728,11 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn try_player_by_id(
-        &self,
-        transition: &mut TransitionState,
-        target_id: &str,
-        src: &ValidSrc<'_>,
-    ) -> bool {
-        let players = self.players.read().unwrap().clone();
-        for (idx, player) in players.into_iter().enumerate() {
-            if player.get_id() == target_id
-                && player.can_play(src).await
-                && self
-                    .switch_to_player(transition, idx, &player, src)
-                    .await
-                    .is_ok()
-            {
-                return true;
-            }
+    fn active_idx_for_action(&self, action: &ResolutionAction<'_>) -> usize {
+        match action {
+            ResolutionAction::SelectOnly => self.active_idx.load(Ordering::Acquire),
+            ResolutionAction::Load(transition) => transition.active.idx,
         }
-        false
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn try_other_extension_players(
-        &self,
-        transition: &mut TransitionState,
-        blacklist: &mut HashSet<String>,
-        src: &ValidSrc<'_>,
-    ) -> Option<String> {
-        let players = self.players.read().unwrap().clone();
-        for (idx, player) in players.into_iter().enumerate() {
-            let Some(ext_name) = player.get_id().strip_prefix("extension:") else {
-                continue;
-            };
-            if blacklist.contains(ext_name) || !player.can_play(src).await {
-                continue;
-            }
-            if self
-                .switch_to_player(transition, idx, &player, src)
-                .await
-                .is_ok()
-            {
-                return Some(ext_name.to_string());
-            }
-            blacklist.insert(ext_name.to_string());
-        }
-        None
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -691,11 +741,14 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn load_song_with_details(
+    async fn resolve_song_pipeline(
         &self,
         song: &Song,
-    ) -> Result<ResolvedSongDetails, PlayerError> {
-        let mut transition = self.transition.lock().await;
+        action: &mut ResolutionAction<'_>,
+    ) -> Result<ResolvedTarget, PlayerError> {
+        let current_idx = self.active_idx_for_action(action);
+        let mut tried = HashSet::new();
+
         // 1. Check if we already have a playback url/valid src, if yes try to
         //    play it
         if let Ok(src) = get_valid_src(song) {
@@ -703,39 +756,68 @@ impl MuxPlayer {
                 ValidSrc::Url { .. } => song.song.as_ref().and_then(|s| s.extension.clone()),
                 ValidSrc::Path(_) => None,
             };
-            if self.load_src_locked(&mut transition, src).await.is_ok() {
-                self.record_playback_source(url_extension.as_deref());
-                return Ok(ResolvedSongDetails::default());
+            let candidates =
+                self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
+            if let Some((idx, player)) = self
+                .try_candidate_players(action, candidates, &src, &mut tried, None)
+                .await
+            {
+                return Ok(ResolvedTarget {
+                    idx,
+                    player,
+                    src: src.into_owned(),
+                    url_extension,
+                    fallback_extension: None,
+                    details: ResolvedSongDetails::default(),
+                });
             }
         }
 
         // 2. If no, check if the same extension which gave us the song can
         //    resolve the URL, if yes then get the URL from that extension and
         //    play it
-        if let Ok(resp) = self.source_resolver.resolve(song, false).await {
-            let (details, src) = details_from_response(resp);
-            if self.load_src_locked(&mut transition, src).await.is_ok() {
-                self.record_playback_source(
-                    song.song.as_ref().and_then(|s| s.extension.as_deref()),
-                );
-                return Ok(details);
+        if let Ok(response) = self.source_resolver.resolve(song, false).await {
+            let (details, src) = details_from_response(response);
+            let candidates =
+                self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
+            if let Some((idx, player)) = self
+                .try_candidate_players(action, candidates, &src, &mut tried, None)
+                .await
+            {
+                return Ok(ResolvedTarget {
+                    idx,
+                    player,
+                    src,
+                    url_extension: song.song.as_ref().and_then(|s| s.extension.clone()),
+                    fallback_extension: None,
+                    details,
+                });
             }
         }
 
         // 2b. If resolution failed, fall back to an expired playback URL when
         //     it is completely cached on disk.
         let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref())
-            && self.load_src_locked(&mut transition, src).await.is_ok()
-        {
-            self.record_playback_source(song.song.as_ref().and_then(|s| s.extension.as_deref()));
-            return Ok(ResolvedSongDetails::default());
+        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref()) {
+            let candidates =
+                self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
+            if let Some((idx, player)) = self
+                .try_candidate_players(action, candidates, &src, &mut tried, None)
+                .await
+            {
+                return Ok(ResolvedTarget {
+                    idx,
+                    player,
+                    src: src.into_owned(),
+                    url_extension: song.song.as_ref().and_then(|s| s.extension.clone()),
+                    fallback_extension: None,
+                    details: ResolvedSongDetails::default(),
+                });
+            }
         }
 
-        let origin_ext = song.song.as_ref().and_then(|s| s.extension.as_deref());
-        let origin_player_id = origin_ext.map(|ext| format!("extension:{ext}"));
-
-        // Candidate src from song url for extension players (Rules 3 and 4)
+        let origin_extension = song.song.as_ref().and_then(|s| s.extension.as_deref());
+        let origin_player_id = origin_extension.map(|ext| format!("extension:{ext}"));
         let candidate_src = song
             .song
             .as_ref()
@@ -746,30 +828,60 @@ impl MuxPlayer {
         //    yes try to play the song through that extension (rely on can_play)
         if let Some(ref target_id) = origin_player_id
             && let Some(ref src) = candidate_src
-            && self.try_player_by_id(&mut transition, target_id, src).await
         {
-            self.record_playback_source(None);
-            return Ok(ResolvedSongDetails::default());
+            let candidates = self
+                .ordered_candidate_players(current_idx, PlayerCandidateFilter::OnlyId(target_id));
+            if let Some((idx, player)) = self
+                .try_candidate_players(action, candidates, src, &mut tried, None)
+                .await
+            {
+                return Ok(ResolvedTarget {
+                    idx,
+                    player,
+                    src: src.clone().into_owned(),
+                    url_extension: None,
+                    fallback_extension: None,
+                    details: ResolvedSongDetails::default(),
+                });
+            }
         }
 
         // 4. If no, fall back to other extensions to handle the song
         let mut blacklist = HashSet::new();
-        if let Some(ext) = origin_ext {
-            blacklist.insert(ext.to_string());
+        if let Some(extension) = origin_extension {
+            blacklist.insert(extension.to_string());
         }
-        let candidate_url = song.song.as_ref().and_then(|s| s.url.as_deref());
-        self.try_fallback_sources(&mut transition, song, &mut blacklist, candidate_url)
-            .await
-            .map(|res| res.details)
+        self.try_fallback_sources(
+            action,
+            song,
+            &mut blacklist,
+            candidate_src.as_ref(),
+            &mut tried,
+        )
+        .await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn load_song_with_details(
+        &self,
+        song: &Song,
+    ) -> Result<ResolvedSongDetails, PlayerError> {
+        let mut transition = self.transition.lock().await;
+        let mut action = ResolutionAction::Load(&mut transition);
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action)).await?;
+        self.record_playback_source(resolved.url_extension.as_deref());
+        Ok(resolved.details)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn try_fallback_url_resolvers(
         &self,
-        transition: &mut TransitionState,
+        action: &mut ResolutionAction<'_>,
         song: &Song,
         blacklist: &mut HashSet<String>,
-    ) -> Option<FallbackLoadResult> {
+        tried: &mut HashSet<(String, String)>,
+    ) -> Option<ResolvedTarget> {
+        let current_idx = self.active_idx_for_action(action);
         loop {
             let excluded: Vec<String> = blacklist.iter().cloned().collect();
             let Ok(resolved) = self
@@ -780,33 +892,53 @@ impl MuxPlayer {
                 return None;
             };
             let (details, src) = details_from_response(resolved.response);
-            if self.load_src_locked(transition, src).await.is_ok() {
-                self.record_playback_source(resolved.extension.as_deref());
-                return Some(FallbackLoadResult {
-                    extension: resolved.extension,
+            let candidates =
+                self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
+            if let Some((idx, player)) = self
+                .try_candidate_players(action, candidates, &src, tried, None)
+                .await
+            {
+                return Some(ResolvedTarget {
+                    idx,
+                    player,
+                    src,
+                    url_extension: resolved.extension.clone(),
+                    fallback_extension: resolved.extension,
                     details,
                 });
             }
-            let ext = resolved.extension?;
-            blacklist.insert(ext);
+            let extension = resolved.extension?;
+            blacklist.insert(extension);
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn try_fallback_player_providers(
         &self,
-        transition: &mut TransitionState,
+        action: &mut ResolutionAction<'_>,
         blacklist: &mut HashSet<String>,
-        candidate_url: Option<&str>,
-    ) -> Option<FallbackLoadResult> {
-        let url = candidate_url?;
-        let src = ValidSrc::new_url(url);
-        let extension = self
-            .try_other_extension_players(transition, blacklist, &src)
+        candidate_src: Option<&ValidSrc<'_>>,
+        tried: &mut HashSet<(String, String)>,
+    ) -> Option<ResolvedTarget> {
+        let src = candidate_src?;
+        let current_idx = self.active_idx_for_action(action);
+        let candidates = self.ordered_candidate_players(
+            current_idx,
+            PlayerCandidateFilter::OtherExtensions(blacklist),
+        );
+        let (idx, player) = self
+            .try_candidate_players(action, candidates, src, tried, Some(blacklist))
             .await?;
-        self.record_playback_source(None);
-        Some(FallbackLoadResult {
-            extension: Some(extension),
+        let fallback_extension = player
+            .get_id()
+            .strip_prefix("extension:")
+            .map(str::to_string);
+        Some(ResolvedTarget {
+            idx,
+            player,
+            src: src.clone().into_owned(),
+            url_extension: None,
+            fallback_extension,
             details: ResolvedSongDetails::default(),
         })
     }
@@ -814,22 +946,23 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn try_fallback_sources(
         &self,
-        transition: &mut TransitionState,
+        action: &mut ResolutionAction<'_>,
         song: &Song,
         blacklist: &mut HashSet<String>,
-        candidate_url: Option<&str>,
-    ) -> Result<FallbackLoadResult, PlayerError> {
-        if let Some(res) = self
-            .try_fallback_url_resolvers(transition, song, blacklist)
+        candidate_src: Option<&ValidSrc<'_>>,
+        tried: &mut HashSet<(String, String)>,
+    ) -> Result<ResolvedTarget, PlayerError> {
+        if let Some(resolved) = self
+            .try_fallback_url_resolvers(action, song, blacklist, tried)
             .await
         {
-            return Ok(res);
+            return Ok(resolved);
         }
-        if let Some(res) = self
-            .try_fallback_player_providers(transition, blacklist, candidate_url)
+        if let Some(resolved) = self
+            .try_fallback_player_providers(action, blacklist, candidate_src, tried)
             .await
         {
-            return Ok(res);
+            return Ok(resolved);
         }
         Err(PlayerError::NoPlayerFound(Box::new(song.clone())))
     }
@@ -841,38 +974,35 @@ impl MuxPlayer {
         blacklist: &mut HashSet<String>,
     ) -> Result<FallbackLoadResult, PlayerError> {
         let mut transition = self.transition.lock().await;
-        if let Some(ext) = self
+        if let Some(extension) = self
             .get_active_player_id()
             .as_deref()
             .and_then(|id| id.strip_prefix("extension:"))
         {
-            blacklist.insert(ext.to_string());
-        } else if let Some(ext) = song.song.as_ref().and_then(|s| s.extension.as_deref()) {
-            blacklist.insert(ext.to_string());
+            blacklist.insert(extension.to_string());
+        } else if let Some(extension) = song.song.as_ref().and_then(|s| s.extension.as_deref()) {
+            blacklist.insert(extension.to_string());
         }
-        let candidate_url = song.song.as_ref().and_then(|s| s.url.as_deref());
-        self.try_fallback_sources(&mut transition, song, blacklist, candidate_url)
-            .await
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn find_player_for_src(
-        &self,
-        src: &ValidSrc<'_>,
-    ) -> Option<(usize, Arc<dyn AudioPlayerContext>)> {
-        let current_idx = self.active_idx.load(Ordering::Acquire);
-        let players = self.players.read().unwrap().clone();
-        if let Some(player) = players.get(current_idx)
-            && player.can_play(src).await
-        {
-            return Some((current_idx, Arc::clone(player)));
-        }
-        for (idx, player) in players.into_iter().enumerate() {
-            if idx != current_idx && player.can_play(src).await {
-                return Some((idx, player));
-            }
-        }
-        None
+        let candidate_src = song
+            .song
+            .as_ref()
+            .and_then(|s| s.url.as_deref())
+            .map(ValidSrc::new_url);
+        let mut action = ResolutionAction::Load(&mut transition);
+        let mut tried = HashSet::new();
+        let resolved = Box::pin(self.try_fallback_sources(
+            &mut action,
+            song,
+            blacklist,
+            candidate_src.as_ref(),
+            &mut tried,
+        ))
+        .await?;
+        self.record_playback_source(resolved.url_extension.as_deref());
+        Ok(FallbackLoadResult {
+            extension: resolved.fallback_extension,
+            details: resolved.details,
+        })
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -880,79 +1010,9 @@ impl MuxPlayer {
         &self,
         song: &Song,
     ) -> Result<(usize, Arc<dyn AudioPlayerContext>, ValidSrc<'static>), PlayerError> {
-        // 1. Check if we already have a playback url/valid src, if yes find a
-        //    player for it.
-        if let Ok(src) = get_valid_src(song)
-            && let Some((idx, player)) = self.find_player_for_src(&src).await
-        {
-            return Ok((idx, player, src.into_owned()));
-        }
-
-        // 2. If no, check if the same extension which gave us the song can
-        //    resolve the URL.
-        if let Ok(resp) = self.source_resolver.resolve(song, false).await {
-            let src =
-                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
-            if let Some((idx, player)) = self.find_player_for_src(&src).await {
-                return Ok((idx, player, src.into_owned()));
-            }
-        }
-
-        // 2b. If resolution failed, fall back to an expired playback URL when
-        //     it is completely cached on disk.
-        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref())
-            && let Some((idx, player)) = self.find_player_for_src(&src).await
-        {
-            return Ok((idx, player, src.into_owned()));
-        }
-
-        let origin_ext = song.song.as_ref().and_then(|s| s.extension.as_deref());
-        let origin_player_id = origin_ext.map(|ext| format!("extension:{ext}"));
-        let candidate_src = song
-            .song
-            .as_ref()
-            .and_then(|s| s.url.as_deref())
-            .map(ValidSrc::new_url);
-
-        // 3. If no, check if the origin extension implements Player provider
-        //    scope.
-        if let Some(ref target_id) = origin_player_id
-            && let Some(ref src) = candidate_src
-        {
-            let players = self.players.read().unwrap().clone();
-            for (idx, player) in players.into_iter().enumerate() {
-                if player.get_id() == target_id && player.can_play(src).await {
-                    return Ok((idx, player, src.clone().into_owned()));
-                }
-            }
-        }
-
-        // 4a. Fall back to other extensions to resolve the URL.
-        if let Ok(resp) = self.source_resolver.resolve_fallback(song, false).await {
-            let src =
-                ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
-            if let Some((idx, player)) = self.find_player_for_src(&src).await {
-                return Ok((idx, player, src.into_owned()));
-            }
-        }
-
-        // 4b. Fall back to other extensions to play using their player
-        // provider.
-        if let Some(ref src) = candidate_src {
-            let players = self.players.read().unwrap().clone();
-            for (idx, player) in players.into_iter().enumerate() {
-                let pid = player.get_id();
-                if pid.starts_with("extension:")
-                    && origin_player_id.as_deref() != Some(pid)
-                    && player.can_play(src).await
-                {
-                    return Ok((idx, player, src.clone().into_owned()));
-                }
-            }
-        }
-
-        Err(PlayerError::NoPlayerFound(Box::new(song.clone())))
+        let mut action = ResolutionAction::SelectOnly;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action)).await?;
+        Ok((resolved.idx, resolved.player, resolved.src))
     }
 
     /// Prefetches `song` on the active player so its transition sources can

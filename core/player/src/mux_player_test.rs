@@ -1212,3 +1212,220 @@ async fn test_mux_player_cache_status_filters_by_active_key() {
     assert_eq!(after_other, "Cache: Downloading");
     assert_eq!(after_active, "Cache: Cached");
 }
+
+struct CountingRejectExtensionPlayer {
+    id: String,
+    can_play_calls: Arc<AtomicUsize>,
+    accept_prefix: Option<String>,
+}
+
+impl CountingRejectExtensionPlayer {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new(id: &str, accept_prefix: Option<&str>) -> Self {
+        Self {
+            id: id.to_string(),
+            can_play_calls: Arc::new(AtomicUsize::new(0)),
+            accept_prefix: accept_prefix.map(str::to_string),
+        }
+    }
+}
+
+#[async_trait]
+impl AudioPlayerContext for CountingRejectExtensionPlayer {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_id(&self) -> &str { &self.id }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn can_play(&self, src: &ValidSrc<'_>) -> bool {
+        self.can_play_calls.fetch_add(1, Ordering::SeqCst);
+        self.accept_prefix
+            .as_deref()
+            .is_some_and(|prefix| src.inner().starts_with(prefix))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn set_src<'a>(
+        &self,
+        _src: ValidSrc<'a>,
+        _events_tx: UnboundedSender<Event>,
+    ) -> Result<(), PlayerError> {
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn play(&self) -> Result<(), PlayerError> { Ok(()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn stop(&self) -> Result<(), PlayerError> { Ok(()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Stopped) }
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_load_song_does_not_retry_origin_player_already_rejected_in_rule_1() {
+    let origin_player = Arc::new(CountingRejectExtensionPlayer::new(
+        "extension:app.moosync.spotify",
+        None,
+    ));
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(RejectAudioPlayer), origin_player.clone()],
+    );
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            playback_url: Some(PlaybackUrl {
+                url: "spotify:track:123".to_string(),
+                ..Default::default()
+            }),
+            url: Some("spotify:track:123".to_string()),
+            extension: Some("app.moosync.spotify".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let result = mux.load_song(&song).await;
+
+    assert_err!(result);
+    assert_eq!(origin_player.can_play_calls.load(Ordering::SeqCst), 1);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_next_song_does_not_retry_origin_player_already_rejected_in_rule_1() {
+    let origin_player = Arc::new(CountingRejectExtensionPlayer::new(
+        "extension:app.moosync.spotify",
+        None,
+    ));
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(RejectAudioPlayer), origin_player.clone()],
+    );
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            playback_url: Some(PlaybackUrl {
+                url: "spotify:track:123".to_string(),
+                ..Default::default()
+            }),
+            url: Some("spotify:track:123".to_string()),
+            extension: Some("app.moosync.spotify".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let result = mux.prefetch_next_song(&song).await;
+
+    assert_err!(result);
+    assert_eq!(origin_player.can_play_calls.load(Ordering::SeqCst), 1);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_load_song_does_not_retry_other_extension_player_already_rejected_in_rule_1() {
+    let origin_player = Arc::new(CountingRejectExtensionPlayer::new(
+        "extension:origin_ext",
+        None,
+    ));
+    let other_player = Arc::new(CountingRejectExtensionPlayer::new(
+        "extension:other_ext",
+        None,
+    ));
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![
+            Arc::new(RejectAudioPlayer),
+            origin_player.clone(),
+            other_player.clone(),
+        ],
+    );
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            playback_url: Some(PlaybackUrl {
+                url: "custom://track/1".to_string(),
+                ..Default::default()
+            }),
+            url: Some("custom://track/1".to_string()),
+            extension: Some("origin_ext".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let result = mux.load_song(&song).await;
+
+    assert_err!(result);
+    assert_eq!(origin_player.can_play_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(other_player.can_play_calls.load(Ordering::SeqCst), 1);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_load_song_tries_origin_player_in_rule_3_when_rule_1_had_different_src() {
+    let origin_player = Arc::new(CountingRejectExtensionPlayer::new(
+        "extension:origin_ext",
+        Some("custom://"),
+    ));
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(RejectAudioPlayer), origin_player.clone()],
+    );
+    mux.set_resolver(Arc::new(AdvancedMockResolver {
+        ext_a_url: None,
+        fallback_url: None,
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            playback_url: Some(PlaybackUrl {
+                url: "https://unplayable.example.com/a.mp3".to_string(),
+                ..Default::default()
+            }),
+            url: Some("custom://track/1".to_string()),
+            extension: Some("origin_ext".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let result = mux.load_song(&song).await;
+
+    assert_ok!(result);
+    assert_eq!(origin_player.can_play_calls.load(Ordering::SeqCst), 2);
+}

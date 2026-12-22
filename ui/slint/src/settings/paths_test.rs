@@ -25,7 +25,7 @@ async fn test_paths_page_handler_initialize(
 
     handler.initialize();
 
-    assert_eq!(PathsPageHandler::get_preferences().len(), 7);
+    assert_eq!(PathsPageHandler::get_preferences().len(), 8);
 }
 
 #[rstest]
@@ -43,7 +43,7 @@ async fn test_paths_page_handler_on_show(
 
     handler.on_show();
 
-    assert_eq!(PathsPageHandler::get_preferences().len(), 7);
+    assert_eq!(PathsPageHandler::get_preferences().len(), 8);
 }
 
 #[rstest]
@@ -86,5 +86,5 @@ async fn test_paths_page_handler_refresh_preferences(
     PathsPageHandler::refresh_preferences(main_window.as_weak(), state_manager.clone()).await;
 
     let items = main_window.global::<AppPreferences>().get_paths_items();
-    assert_eq!(items.row_count(), 7);
+    assert_eq!(items.row_count(), 8);
 }

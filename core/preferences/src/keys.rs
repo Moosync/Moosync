@@ -6,6 +6,7 @@ use preferences_proto::moosync::types::{
 };
 
 pub const DEFAULT_ARTIST_SPLITTER: &str = r",|;|&|\s+/\s+|(?i)\b(?:feat|ft)\.?";
+pub const DEFAULT_MIN_SONG_DURATION_SECS: i32 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NormalizationLevel {
@@ -343,6 +344,13 @@ define_preferences! {
         title: "Scan Interval",
         subtitle: "Interval in seconds between automatic library scans (0 to disable)",
         validation: ">= 0",
+    };
+    MIN_SONG_DURATION = "min_song_duration" => {
+        type: NumberInputGroup,
+        title: "Minimum Song Duration (s)",
+        subtitle: "Skip local audio files shorter than this duration in seconds (0 to scan all)",
+        validation: ">= 0",
+        default_number: 30.0,
     };
     THUMBNAIL_PATH = "thumbnail_path" => {
         type: SingleFileInput,

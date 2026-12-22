@@ -10,8 +10,78 @@ import { ButtonGroupMobile } from "button_group_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { SaveThemeState } from "../common/save_theme_modal_props.slint";
 import { SettingsPageLayoutMobile } from "settings_page_layout_mobile.slint";
-import { ColorTabCard } from "themes.slint";
-import { ThemesPageProps } from "themes_props.slint";
+import { ThemesPageProps, ColorPickerModalState } from "themes_props.slint";
+
+component ColorRowMobile inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <RgbaColor> active_val;
+    callback clicked();
+
+    background: touch.pressed ? Theme.tertiary : transparent;
+    border-radius: Theme.borderRadiusMd;
+    min-width: 0px;
+    width: 100%;
+    height: row_layout.preferred-height;
+
+    touch := TouchArea {
+        accessible-role: button;
+        accessible-label: root.title;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    row_layout := HorizontalLayout {
+        spacing: Theme.spacingMd;
+        padding-top: Theme.paddingXs;
+        padding-bottom: Theme.paddingXs;
+        min-width: 0px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: Theme.borderWidthLg;
+
+            Text {
+                accessible-role: text;
+                accessible-label: root.title + " label";
+                text: root.title;
+                font-size: Theme.modelTitle;
+                font-weight: 600;
+                color: Theme.textPrimary;
+                horizontal-alignment: left;
+                overflow: elide;
+                min-width: 0px;
+            }
+
+            Text {
+                text: root.desc;
+                font-size: Theme.caption;
+                color: Theme.textSecondary;
+                horizontal-alignment: left;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                accessible-role: button;
+                accessible-label: root.title + " swatch";
+                width: Theme.size6Xl;
+                height: Theme.size3Xl;
+                border-radius: Theme.sizeSm;
+                background: rgba(root.active_val.r, root.active_val.g, root.active_val.b, root.active_val.a);
+                border-width: Theme.borderWidth;
+                border-color: Theme.textSecondary.transparentize(Theme.percent50);
+            }
+        }
+    }
+}
 
 component ThemeCardMobile inherits Rectangle {
     in property <ThemeConfig> config;
@@ -200,12 +270,12 @@ export component ThemesPageMobile inherits SettingsPageLayoutMobile {
 
             // Accordion Header
             accordion_touch := TouchArea {
-                height: Theme.size4Xl;
+                height: Math.max(Theme.size4Xl, header_layout.preferred-height);
                 clicked => {
                     root.advanced-expanded = !root.advanced-expanded;
                 }
 
-                HorizontalLayout {
+                header_layout := HorizontalLayout {
                     alignment: space-between;
 
                     VerticalLayout {
@@ -244,16 +314,19 @@ export component ThemesPageMobile inherits SettingsPageLayoutMobile {
             if root.advanced-expanded: VerticalLayout {
                 spacing: Theme.spacingLg;
                 padding-top: Theme.paddingMd;
+                min-width: 0px;
 
                 for item in ThemesPageProps.theme_constants: VerticalLayout {
                     spacing: Theme.spacingMd;
-                    if item.is-color: ColorTabCard {
+                    min-width: 0px;
+                    if item.is-color: ColorRowMobile {
                         title: item.name;
                         desc: @tr("Adjust the color for {}", item.name);
-                        active-val: item.color-value;
-                        changed(val) => {
-                            let val-str = "rgba(" + round(val.r) + "," + round(val.g) + "," + round(val.b) + "," + val.a + ")";
-                            AppCallbacks.theme_constant_changed(item.name, val-str);
+                        active_val: item.color-value;
+                        clicked => {
+                            ColorPickerModalState.constant_name = item.name;
+                            ColorPickerModalState.color_value = item.color-value;
+                            ColorPickerModalState.show_modal = true;
                         }
                     }
                     if !item.is-color: NumberInputGroupMobile {

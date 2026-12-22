@@ -69,6 +69,7 @@ async fn test_desktop_scanner_context_start_scan(temp_dir_fixture: TempDir) {
         thumbnail_dir: thumb_dir,
         artist_split: ";".to_string(),
         scan_threads: Some(2),
+        min_song_duration_secs: 30,
     };
 
     let res = ctx.scan(params, &on_song, &on_playlist, &on_progress).await;

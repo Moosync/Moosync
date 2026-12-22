@@ -20,7 +20,7 @@ pub mod context;
 pub use crate::context::AndroidScannerContext;
 #[cfg(not(target_os = "android"))]
 pub use crate::context::DesktopScannerContext;
-pub use crate::context::{ScanParameters, ScannerContext};
+pub use crate::context::{DEFAULT_MIN_SONG_DURATION_SECS, ScanParameters, ScannerContext};
 
 #[cfg(test)]
 mod lib_test;
@@ -57,6 +57,7 @@ struct ScannerConfig {
     artist_split: Option<String>,
     exclude_dirs: Vec<PathBuf>,
     scan_threads: Option<i32>,
+    min_song_duration_secs: Option<i64>,
     on_song: Option<OnSongScanned>,
     on_playlist: Option<OnPlaylistScanned>,
 }
@@ -131,6 +132,20 @@ impl ScannerHolder {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_min_song_duration(&self, secs: i64) {
+        self.config.lock().unwrap().min_song_duration_secs = Some(secs.max(0));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_min_song_duration(&self) -> i64 {
+        self.config
+            .lock()
+            .unwrap()
+            .min_song_duration_secs
+            .unwrap_or(DEFAULT_MIN_SONG_DURATION_SECS)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_on_song<F, Fut>(&self, cb: F)
     where
         F: Fn(Option<String>, Vec<Song>) -> Fut + Send + Sync + 'static,
@@ -167,6 +182,7 @@ impl ScannerHolder {
             artist_split,
             exclude_dirs,
             scan_threads,
+            min_song_duration_secs,
             on_song,
             on_playlist,
         ) = {
@@ -183,6 +199,9 @@ impl ScannerHolder {
                 .artist_split
                 .clone()
                 .unwrap_or_else(|| ";".to_string());
+            let min_song_duration_secs = config
+                .min_song_duration_secs
+                .unwrap_or(DEFAULT_MIN_SONG_DURATION_SECS);
             let on_song = config
                 .on_song
                 .clone()
@@ -197,6 +216,7 @@ impl ScannerHolder {
                 artist_split,
                 config.exclude_dirs.clone(),
                 config.scan_threads,
+                min_song_duration_secs,
                 on_song,
                 on_playlist,
             )
@@ -225,6 +245,7 @@ impl ScannerHolder {
             thumbnail_dir,
             artist_split,
             scan_threads,
+            min_song_duration_secs,
         };
 
         let res = self

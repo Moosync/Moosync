@@ -4,10 +4,10 @@ use preferences_proto::moosync::types::{
 use tracing_test::traced_test;
 
 use crate::keys::{
-    ACTIVE_THEME_ID, ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE, EXCLUDE_MUSIC_PATHS,
-    EXTENSION_REGISTRIES, I18N_LANGUAGE, JUKEBOX_MODE, MINIMIZE_TO_TRAY, MUSIC_PATHS,
-    PreferenceItemExt, SCAN_INTERVAL, SCAN_THREADS, THEME_REGISTRIES, THUMBNAIL_PATH,
-    VOLUME_PERSIST_MODE,
+    ACTIVE_THEME_ID, ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE,
+    DEFAULT_MIN_SONG_DURATION_SECS, EXCLUDE_MUSIC_PATHS, EXTENSION_REGISTRIES, I18N_LANGUAGE,
+    JUKEBOX_MODE, MIN_SONG_DURATION, MINIMIZE_TO_TRAY, MUSIC_PATHS, PreferenceItemExt,
+    SCAN_INTERVAL, SCAN_THREADS, THEME_REGISTRIES, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
 };
 
 #[test]
@@ -47,6 +47,21 @@ fn test_preference_constants_definitions() {
         PreferenceType::NumberInputGroup as i32
     );
     assert_eq!(SCAN_INTERVAL.validation, ">= 0");
+
+    assert_eq!(MIN_SONG_DURATION.id, "min_song_duration");
+    assert_eq!(
+        MIN_SONG_DURATION.pref_type,
+        PreferenceType::NumberInputGroup as i32
+    );
+    assert_eq!(MIN_SONG_DURATION.validation, ">= 0");
+    assert_eq!(
+        MIN_SONG_DURATION.value::<i32>(),
+        Some(DEFAULT_MIN_SONG_DURATION_SECS)
+    );
+    assert_eq!(
+        MIN_SONG_DURATION.platform(),
+        crate::keys::PreferencePlatform::All
+    );
 
     assert_eq!(THUMBNAIL_PATH.id, "thumbnail_path");
     assert_eq!(

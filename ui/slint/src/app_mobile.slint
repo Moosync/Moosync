@@ -54,7 +54,10 @@ import {
 import { SaveThemeModalMobile } from "common/save_theme_modal_mobile.slint";
 import { PageWrapperMobile } from "common/page_wrapper_mobile.slint";
 import { ContextMenuItem, ContextMenuItems } from "types/context_menu.slint";
-import { AccountsProps } from "common/accounts_props.slint";
+import { AccountsProps, LogoutConfirmState } from "common/accounts_props.slint";
+import {
+    LogoutConfirmModalMobile,
+} from "common/logout_confirm_modal_mobile.slint";
 import { AccountsPopupMobile } from "common/accounts_popup_mobile.slint";
 import {
     Preferences,
@@ -76,7 +79,10 @@ import {
     ExtensionsPreferenceProps,
     ExtensionPreferenceGroup,
 } from "settings/extensions_props.slint";
-import { ThemesPageProps } from "settings/themes_props.slint";
+import {
+    ThemesPageProps,
+    ColorPickerModalState,
+} from "settings/themes_props.slint";
 import { Utils, DefaultIconType } from "utils.slint";
 import { OAuthModalMobile } from "common/oauth_modal_mobile.slint";
 import {
@@ -143,6 +149,7 @@ export {
     ExtensionCacheItem,
     OrphanCacheItem,
     ThemesPageProps,
+    ColorPickerModalState,
     ExtensionsPageProps,
     ExtensionsPreferenceProps,
     ExtensionPreferenceGroup,
@@ -207,6 +214,7 @@ export {
     ContextMenuItem,
     ContextMenuItems,
     AccountsProps,
+    LogoutConfirmState,
 }
 export { AppTray } from "tray.slint";
 
@@ -234,7 +242,7 @@ export component MainWindow inherits Window {
     }
 
     public function close_all_modals() -> bool {
-        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode;
+        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal;
         if (AccountsProps.show_accounts) {
             root.accounts_closing = true;
             accounts_close_timer.running = true;
@@ -250,6 +258,9 @@ export component MainWindow inherits Window {
         OAuthState.show_oauth_modal = false;
         ExtensionDetailsState.show_modal = false;
         QueuePageProps.show_queue = false;
+        TopBarProps.is_search_open = false;
+        LogoutConfirmState.show_modal = false;
+        ColorPickerModalState.show_modal = false;
         if (SongSelectionState.selection_mode) {
             SongSelectionState.trigger_clear_selection();
         }
@@ -522,6 +533,13 @@ export component MainWindow inherits Window {
     if ExtensionDetailsState.show_modal: ExtensionDetailsModalMobile {
         close => {
             ExtensionDetailsState.show_modal = false;
+        }
+    }
+
+    if LogoutConfirmState.show_modal: LogoutConfirmModalMobile {
+        account: LogoutConfirmState.account;
+        close => {
+            LogoutConfirmState.show_modal = false;
         }
     }
 }

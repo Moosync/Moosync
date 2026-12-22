@@ -9,6 +9,7 @@ message ScanRequest {
   repeated string exclude_dirs = 2;
   string thumbnail_dir = 3;
   string artist_split = 4;
+  optional int64 min_song_duration_secs = 5;
 }
 
 message ScannedPlaylist {

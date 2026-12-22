@@ -199,6 +199,7 @@ impl ScannerContext for AndroidScannerContext {
                 .collect(),
             thumbnail_dir: params.thumbnail_dir.to_string_lossy().to_string(),
             artist_split: params.artist_split,
+            min_song_duration_secs: Some(params.min_song_duration_secs),
         };
         let thumbnail_dir = params.thumbnail_dir;
         let request_bytes = encode_request(&request);

@@ -137,6 +137,7 @@ impl ScannerContext for DesktopScannerContext {
             params.thumbnail_dir,
             params.artist_split,
             params.scan_threads,
+            params.min_song_duration_secs,
         );
         let playlist_scanner = PlaylistScanner::new(&file_list);
 

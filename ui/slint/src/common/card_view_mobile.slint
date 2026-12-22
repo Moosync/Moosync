@@ -27,16 +27,19 @@ export component CardViewMobile inherits VerticalLayout {
         if (root.extension != ""): Rectangle {
             x: parent.width - self.width - Theme.paddingXs;
             y: Theme.paddingXs;
-            width: Theme.iconSizeSm;
-            height: Theme.iconSizeSm;
+            width: Theme.iconSizeXl + Theme.sizeXxs;
+            height: Theme.iconSizeXl + Theme.sizeXxs;
             background: Theme.primary.with-alpha(0.85);
             border-radius: self.width / 2;
+            clip: true;
 
             Image {
-                width: parent.width - Theme.sizeXxs;
-                height: parent.height - Theme.sizeXxs;
-                x: Theme.borderWidthLg;
-                y: Theme.borderWidthLg;
+                accessible-role: image;
+                accessible-label: @tr("Playlist Extension Icon");
+                width: Theme.iconSizeLg;
+                height: Theme.iconSizeLg;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
                 source: Utils.extension_icon_for(root.extension);
                 image-fit: contain;
             }

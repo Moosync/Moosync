@@ -1,9 +1,9 @@
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model};
 use slint_app::{
-    AccountsProps, AppCallbacks, MainWindow, OAuthState,
+    AccountsProps, AppCallbacks, LogoutConfirmState, MainWindow, OAuthState,
     accounts::AccountsHandler,
-    test_utils::integration::{ExtensionFixture, integration_test, wait_until},
+    test_utils::integration::{ExtensionFixture, click_element, integration_test, wait_until},
 };
 use state_manager::StateManager;
 
@@ -614,11 +614,147 @@ async fn do_oauth_modal_login_extra_content_markdown(
     assert!(closed);
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_accounts_logout_confirmation_cancel(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let _ext = ExtensionFixture::new(&state_manager).await;
+    AccountsHandler::fetch_and_render_accounts(main_window.as_weak(), state_manager.clone());
+    let loaded = wait_until(|| {
+        main_window
+            .global::<AccountsProps>()
+            .get_accounts()
+            .row_count()
+            == 1
+    })
+    .await;
+    assert!(loaded);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_account_login("app.moosync.sample".into(), "sample_spotify".into());
+    let _ = wait_until(|| main_window.global::<OAuthState>().get_show_oauth_modal()).await;
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_submit_oauth_code("sample_callback?code=sample_code".into());
+    let logged_in = wait_until(|| {
+        main_window
+            .global::<AccountsProps>()
+            .get_accounts()
+            .row_data(0)
+            .is_some_and(|a| a.logged_in)
+    })
+    .await;
+    assert!(logged_in);
+    let account = main_window
+        .global::<AccountsProps>()
+        .get_accounts()
+        .row_data(0)
+        .unwrap();
+    let confirm = main_window.global::<LogoutConfirmState>();
+    confirm.set_account(account);
+    confirm.set_show_modal(true);
+    let opened = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Cancel Logout").count() == 1
+    })
+    .await;
+    assert!(opened);
+
+    let cancel_btn = ElementHandle::find_by_accessible_label(&main_window, "Cancel Logout")
+        .next()
+        .unwrap();
+    click_element(&cancel_btn).await;
+
+    let closed = wait_until(|| {
+        !main_window.global::<LogoutConfirmState>().get_show_modal()
+            && ElementHandle::find_by_accessible_label(&main_window, "Cancel Logout").count() == 0
+    })
+    .await;
+    assert!(closed);
+    assert!(
+        main_window
+            .global::<AccountsProps>()
+            .get_accounts()
+            .row_data(0)
+            .unwrap()
+            .logged_in
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_accounts_logout_confirmation_confirm(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let _ext = ExtensionFixture::new(&state_manager).await;
+    AccountsHandler::fetch_and_render_accounts(main_window.as_weak(), state_manager.clone());
+    let loaded = wait_until(|| {
+        main_window
+            .global::<AccountsProps>()
+            .get_accounts()
+            .row_count()
+            == 1
+    })
+    .await;
+    assert!(loaded);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_account_login("app.moosync.sample".into(), "sample_spotify".into());
+    let _ = wait_until(|| main_window.global::<OAuthState>().get_show_oauth_modal()).await;
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_submit_oauth_code("sample_callback?code=sample_code".into());
+    let logged_in = wait_until(|| {
+        main_window
+            .global::<AccountsProps>()
+            .get_accounts()
+            .row_data(0)
+            .is_some_and(|a| a.logged_in)
+    })
+    .await;
+    assert!(logged_in);
+    let account = main_window
+        .global::<AccountsProps>()
+        .get_accounts()
+        .row_data(0)
+        .unwrap();
+    let confirm = main_window.global::<LogoutConfirmState>();
+    confirm.set_account(account);
+    confirm.set_show_modal(true);
+    let opened = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Confirm Logout").count() == 1
+    })
+    .await;
+    assert!(opened);
+
+    let confirm_btn = ElementHandle::find_by_accessible_label(&main_window, "Confirm Logout")
+        .next()
+        .unwrap();
+    click_element(&confirm_btn).await;
+
+    let logged_out = wait_until(|| {
+        !main_window.global::<LogoutConfirmState>().get_show_modal()
+            && main_window
+                .global::<AccountsProps>()
+                .get_accounts()
+                .row_data(0)
+                .is_some_and(|a| !a.logged_in)
+    })
+    .await;
+    assert!(logged_out);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Confirm Logout").count(),
+        0
+    );
+}
+
 integration_test!(
     test_accounts_open_popup => do_accounts_open_popup,
     test_accounts_login_opens_oauth_modal => do_accounts_login_opens_oauth_modal,
     test_accounts_submit_oauth_code_and_modal_dismissal => do_accounts_submit_oauth_code_and_modal_dismissal,
     test_accounts_logout => do_accounts_logout,
+    test_accounts_logout_confirmation_cancel => do_accounts_logout_confirmation_cancel,
+    test_accounts_logout_confirmation_confirm => do_accounts_logout_confirmation_confirm,
     test_accounts_deep_link_login => do_accounts_deep_link_login,
     test_oauth_modal_plain_code_routing => do_oauth_modal_plain_code_routing,
     test_oauth_modal_extra_markdown_pairing => do_oauth_modal_extra_markdown_pairing,

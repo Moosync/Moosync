@@ -3,8 +3,8 @@ use std::sync::LazyLock;
 use i_slint_backend_testing::ElementHandle;
 use preferences::keys::{
     ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE, EXCLUDE_MUSIC_PATHS,
-    EXTENSION_REGISTRIES, I18N_LANGUAGE, MINIMIZE_TO_TRAY, MUSIC_PATHS, PreferenceItemExt,
-    SCAN_INTERVAL, SCAN_THREADS, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
+    EXTENSION_REGISTRIES, I18N_LANGUAGE, MIN_SONG_DURATION, MINIMIZE_TO_TRAY, MUSIC_PATHS,
+    PreferenceItemExt, SCAN_INTERVAL, SCAN_THREADS, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
 };
 use preferences_proto::moosync::types::PreferenceItem;
 use slint::{ComponentHandle, Model, ModelRc};
@@ -341,6 +341,12 @@ parameterized_test!(
         "scan_threads",
         &SCAN_THREADS,
         8
+    ),
+    (
+        test_preference_min_song_duration,
+        "min_song_duration",
+        &MIN_SONG_DURATION,
+        15
     ),
 );
 

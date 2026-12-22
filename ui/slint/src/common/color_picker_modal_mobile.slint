@@ -1,0 +1,341 @@
+import { Theme, RgbaColor } from "../constants_mobile.slint";
+import { AppCallbacks } from "../callbacks.slint";
+import { IconButtonMobile } from "icon_button_mobile.slint";
+import { PillButton } from "pill_button_mobile.slint";
+import { ColorPickerModalState } from "../settings/themes_props.slint";
+
+export component ColorPickerModalMobile inherits Rectangle {
+    in property <string> constant_name: ColorPickerModalState.constant_name;
+    in-out property <RgbaColor> color_value: ColorPickerModalState.color_value;
+    callback close();
+
+    pure function rgb_to_hsv(r: float, g: float, b: float) -> { h: float, s: float, v: float } {
+        let r_n = r / 255.0;
+        let g_n = g / 255.0;
+        let b_n = b / 255.0;
+
+        let max_val = Math.max(r_n, Math.max(g_n, b_n));
+        let min_val = Math.min(r_n, Math.min(g_n, b_n));
+        let delta = max_val - min_val;
+
+        let delta_safe = (delta > 0.0001) ? delta : 1.0;
+        let g_b = (g_n - b_n) / delta_safe;
+        let g_b_mod = g_b - 6.0 * Math.floor(g_b / 6.0);
+
+        let h = (delta <= 0.0001) ? 0.0 : (max_val == r_n) ? (60.0 * g_b_mod) : (max_val == g_n) ? (60.0 * (((b_n - r_n) / delta_safe) + 2.0)) : (60.0 * (((r_n - g_n) / delta_safe) + 4.0));
+
+        let s = (max_val > 0.0001) ? (delta / max_val) : 0.0;
+        let v = max_val;
+
+        return { h: h, s: s, v: v };
+    }
+
+    pure function hsv_to_rgb(h: float, s: float, v: float) -> RgbaColor {
+        let c = v * s;
+        let h_div = h / 60.0;
+        let h_mod = h_div - 2.0 * Math.floor(h_div / 2.0);
+        let x = c * (1.0 - Math.abs(h_mod - 1.0));
+        let m = v - c;
+
+        let r = (h < 60.0) ? c : (h < 120.0) ? x : (h < 180.0) ? 0.0 : (h < 240.0) ? 0.0 : (h < 300.0) ? x : c;
+        let g = (h < 60.0) ? x : (h < 120.0) ? c : (h < 180.0) ? c : (h < 240.0) ? x : (h < 300.0) ? 0.0 : 0.0;
+        let b = (h < 60.0) ? 0.0 : (h < 120.0) ? 0.0 : (h < 180.0) ? x : (h < 240.0) ? c : (h < 300.0) ? c : x;
+
+        return { r: (r + m) * 255.0, g: (g + m) * 255.0, b: (b + m) * 255.0, a: 1.0 };
+    }
+
+    function emit_color(r: float, g: float, b: float, a: float) {
+        let val = { r: r, g: g, b: b, a: a };
+        ColorPickerModalState.color_value = val;
+        root.color_value = val;
+        let val_str = "rgba(" + round(r) + "," + round(g) + "," + round(b) + "," + a + ")";
+        AppCallbacks.theme_constant_changed(root.constant_name, val_str);
+    }
+
+    property <float> hsv_h: root.rgb_to_hsv(root.color_value.r, root.color_value.g, root.color_value.b).h;
+    property <float> hsv_s: root.rgb_to_hsv(root.color_value.r, root.color_value.g, root.color_value.b).s;
+    property <float> hsv_v: root.rgb_to_hsv(root.color_value.r, root.color_value.g, root.color_value.b).v;
+    property <float> local_alpha: root.color_value.a;
+    property <bool> is_interacting: sv_touch.pressed || hue_touch.pressed || opacity_touch.pressed;
+    property <RgbaColor> hue_rgb: root.hsv_to_rgb(root.hsv_h, 1.0, 1.0);
+
+    init => {
+        let hsv = root.rgb_to_hsv(ColorPickerModalState.color_value.r, ColorPickerModalState.color_value.g, ColorPickerModalState.color_value.b);
+        root.hsv_h = hsv.h;
+        root.hsv_s = hsv.s;
+        root.hsv_v = hsv.v;
+        root.local_alpha = ColorPickerModalState.color_value.a;
+    }
+
+    changed color_value => {
+        if (!root.is_interacting) {
+            let hsv = root.rgb_to_hsv(root.color_value.r, root.color_value.g, root.color_value.b);
+            if (hsv.s > 0.01 && hsv.v > 0.01) {
+                root.hsv_h = hsv.h;
+            }
+            root.hsv_s = hsv.s;
+            root.hsv_v = hsv.v;
+            root.local_alpha = root.color_value.a;
+        }
+    }
+
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    Rectangle {
+        background: Theme.modalBackdrop;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+
+    dialog_card := Rectangle {
+        x: Theme.paddingLg;
+        width: parent.width - (Theme.paddingLg * 2);
+        height: card_layout.preferred-height;
+        y: (parent.height - self.height) / 2;
+        background: Theme.secondary;
+        border-radius: Theme.mobileBottomSheetRadius;
+        clip: true;
+
+        TouchArea { }
+
+        card_layout := VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingLg;
+            alignment: start;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Rectangle {
+                        width: Theme.sizeXl;
+                        height: Theme.sizeXl;
+                        border-radius: self.width / 2;
+                        background: rgba(root.color_value.r, root.color_value.g, root.color_value.b, root.color_value.a);
+                        border-width: Theme.borderWidth;
+                        border-color: Theme.textSecondary.transparentize(Theme.percent50);
+                    }
+                }
+
+                Text {
+                    text: root.constant_name;
+                    font-size: Theme.modelTitle;
+                    font-weight: 700;
+                    color: Theme.textPrimary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    min-width: 0px;
+                }
+
+                IconButtonMobile {
+                    accessible-label: @tr("Close");
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeSm;
+                    width: Theme.searchBarHeight;
+                    height: Theme.searchBarHeight;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+
+            picker_area := HorizontalLayout {
+                spacing: Theme.spacingLg;
+                alignment: center;
+
+                property <length> sv_size: Math.min(Theme.menuWidth, parent.width - Theme.sizeXl - Theme.spacingLg - Theme.paddingLg * 2);
+
+                Rectangle {
+                    width: picker_area.sv_size;
+                    height: picker_area.sv_size;
+                    clip: true;
+                    border-radius: Theme.borderRadiusLg;
+
+                    Rectangle {
+                        background: rgba(root.hue_rgb.r, root.hue_rgb.g, root.hue_rgb.b, 1.0);
+                        border-radius: Theme.borderRadiusLg;
+                    }
+
+                    Rectangle {
+                        background: @linear-gradient(Theme.angle90, #ffffff, transparent);
+                        border-radius: Theme.borderRadiusLg;
+                    }
+
+                    Rectangle {
+                        background: @linear-gradient(Theme.angle180, transparent, #000000);
+                        border-radius: Theme.borderRadiusLg;
+                    }
+
+                    sv_touch := TouchArea {
+                        accessible-role: slider;
+                        accessible-label: @tr("Color Saturation and Value");
+
+                        clicked => {
+                            root.hsv_s = Math.max(0.0, Math.min(1.0, (self.mouse-x / Theme.unitLength) / (self.width / Theme.unitLength)));
+                            root.hsv_v = Math.max(0.0, Math.min(1.0, 1.0 - ((self.mouse-y / Theme.unitLength) / (self.height / Theme.unitLength))));
+                            let new_rgb = root.hsv_to_rgb(root.hsv_h, root.hsv_s, root.hsv_v);
+                            root.emit_color(new_rgb.r, new_rgb.g, new_rgb.b, root.local_alpha);
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.hsv_s = Math.max(0.0, Math.min(1.0, (self.mouse-x / Theme.unitLength) / (self.width / Theme.unitLength)));
+                                root.hsv_v = Math.max(0.0, Math.min(1.0, 1.0 - ((self.mouse-y / Theme.unitLength) / (self.height / Theme.unitLength))));
+                                let new_rgb = root.hsv_to_rgb(root.hsv_h, root.hsv_s, root.hsv_v);
+                                root.emit_color(new_rgb.r, new_rgb.g, new_rgb.b, root.local_alpha);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: root.hsv_s * parent.width - Theme.sizeLg / 2;
+                        y: (1.0 - root.hsv_v) * parent.height - Theme.sizeLg / 2;
+                        width: Theme.sizeLg;
+                        height: Theme.sizeLg;
+                        border-radius: self.width / 2;
+                        border-width: Theme.borderWidthXxl;
+                        border-color: #ffffff;
+
+                        Rectangle {
+                            border-radius: self.width / 2;
+                            border-width: Theme.borderWidth;
+                            border-color: #000000.transparentize(Theme.percent50);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: Theme.sizeXl;
+                    height: picker_area.sv_size;
+
+                    Rectangle {
+                        border-radius: Theme.sizeSm;
+                        background: @linear-gradient(Theme.angle180, #ff0000 0%, #ffff00 Theme.percent17, #00ff00 Theme.percent33, #00ffff Theme.percent50, #0000ff Theme.percent67, #ff00ff Theme.percent83, #ff0000 100%);
+                    }
+
+                    hue_touch := TouchArea {
+                        accessible-role: slider;
+                        accessible-label: @tr("Color Hue");
+
+                        clicked => {
+                            root.hsv_h = Math.max(0.0, Math.min(360.0, ((self.mouse-y / Theme.unitLength) / (self.height / Theme.unitLength)) * 360.0));
+                            let new_rgb = root.hsv_to_rgb(root.hsv_h, root.hsv_s, root.hsv_v);
+                            root.emit_color(new_rgb.r, new_rgb.g, new_rgb.b, root.local_alpha);
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.hsv_h = Math.max(0.0, Math.min(360.0, ((self.mouse-y / Theme.unitLength) / (self.height / Theme.unitLength)) * 360.0));
+                                let new_rgb = root.hsv_to_rgb(root.hsv_h, root.hsv_s, root.hsv_v);
+                                root.emit_color(new_rgb.r, new_rgb.g, new_rgb.b, root.local_alpha);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: (root.hsv_h / 360.0) * parent.height - self.height / 2;
+                        width: Theme.sizeLg;
+                        height: Theme.sizeLg;
+                        border-radius: self.width / 2;
+                        border-width: Theme.borderWidthXxl;
+                        border-color: #ffffff;
+
+                        Rectangle {
+                            border-radius: self.width / 2;
+                            border-width: Theme.borderWidth;
+                            border-color: #000000.transparentize(Theme.percent50);
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+
+                Text {
+                    text: @tr("Opacity");
+                    color: Theme.textSecondary;
+                    font-size: Theme.caption;
+                    vertical-alignment: center;
+                    width: Theme.size3Xl + Theme.spacingXs;
+                }
+
+                opacity_touch := TouchArea {
+                    accessible-role: slider;
+                    accessible-label: @tr("Color Opacity");
+                    height: Theme.sizeXl;
+                    horizontal-stretch: 1;
+
+                    clicked => {
+                        root.local_alpha = Math.max(0.0, Math.min(1.0, (self.mouse-x / Theme.unitLength) / (self.width / Theme.unitLength)));
+                        root.emit_color(root.color_value.r, root.color_value.g, root.color_value.b, root.local_alpha);
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.local_alpha = Math.max(0.0, Math.min(1.0, (self.mouse-x / Theme.unitLength) / (self.width / Theme.unitLength)));
+                            root.emit_color(root.color_value.r, root.color_value.g, root.color_value.b, root.local_alpha);
+                        }
+                    }
+
+                    Rectangle {
+                        width: 100%;
+                        height: Theme.borderRadiusMd;
+                        y: (parent.height - self.height) / 2;
+                        background: Theme.tertiary;
+                        border-radius: Theme.borderWidthXxl;
+
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * root.local_alpha;
+                            height: 100%;
+                            background: Theme.accent;
+                            border-radius: Theme.borderWidthXxl;
+                        }
+
+                        Rectangle {
+                            x: root.local_alpha * parent.width - self.width / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: Theme.sizeMd;
+                            height: Theme.sizeMd;
+                            border-radius: self.width / 2;
+                            background: Theme.textPrimary;
+                            border-width: Theme.borderWidth;
+                            border-color: Theme.textSecondary;
+                        }
+                    }
+                }
+
+                Text {
+                    text: "\{round(root.local_alpha * 100)}%";
+                    color: Theme.textPrimary;
+                    vertical-alignment: center;
+                    width: Theme.dropdownHeight;
+                    horizontal-alignment: right;
+                    font-size: Theme.caption;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+
+                PillButton {
+                    text: @tr("Done");
+                    accessible-label: @tr("Close Color Picker");
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+}

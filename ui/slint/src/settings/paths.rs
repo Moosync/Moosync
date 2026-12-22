@@ -1,8 +1,8 @@
 use std::sync::LazyLock;
 
 use preferences::keys::{
-    ARTIST_SPLITTER, ARTWORK_PATH, EXCLUDE_MUSIC_PATHS, MUSIC_PATHS, SCAN_INTERVAL, SCAN_THREADS,
-    THUMBNAIL_PATH,
+    ARTIST_SPLITTER, ARTWORK_PATH, EXCLUDE_MUSIC_PATHS, MIN_SONG_DURATION, MUSIC_PATHS,
+    SCAN_INTERVAL, SCAN_THREADS, THUMBNAIL_PATH,
 };
 use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
 use slint::ComponentHandle;
@@ -18,6 +18,7 @@ pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[
     &EXCLUDE_MUSIC_PATHS,
     &SCAN_THREADS,
     &ARTIST_SPLITTER,
+    &MIN_SONG_DURATION,
     &SCAN_INTERVAL,
     &THUMBNAIL_PATH,
     &ARTWORK_PATH,

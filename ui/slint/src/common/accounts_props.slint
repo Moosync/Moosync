@@ -4,3 +4,8 @@ export global AccountsProps {
     in-out property <[AccountItem]> accounts;
     in-out property <bool> show_accounts: false;
 }
+
+export global LogoutConfirmState {
+    in-out property <bool> show_modal: false;
+    in-out property <AccountItem> account;
+}

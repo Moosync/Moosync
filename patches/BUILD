@@ -6,4 +6,5 @@ exports_files([
     "rules_foreign_cc_windows.patch",
     "rules_cc_autoconf_gcc16.patch",
     "rpmpack.patch",
+    "i_slint_core_swipe_flush_delayed_press.patch",
 ])

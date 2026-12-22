@@ -42,23 +42,23 @@ msgstr "Filter songs..."
 msgid "Card Title"
 msgstr "Card Title"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/callbacks.slint:113
 msgid "Title"
 msgstr "Title"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/callbacks.slint:121
 msgid "Date"
 msgstr "Date"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/callbacks.slint:129
 msgid "Album"
 msgstr "Album"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/callbacks.slint:137
 msgid "Track Number"
 msgstr "Track Number"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/callbacks.slint:145
 msgid "Artist"
 msgstr "Artist"
 
@@ -82,7 +82,7 @@ msgstr "Show Lyrics"
 msgid "Save as playlist"
 msgstr "Save as playlist"
 
-#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:133
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:135
 msgid "Clear"
 msgstr "Clear"
 
@@ -1029,7 +1029,7 @@ msgstr ""
 msgid "Settings > Cache"
 msgstr ""
 
-#: ui/slint/src/settings/logs.slint:6
+#: ui/slint/src/settings/logs.slint:6 ui/slint/src/settings/logs.slint:7
 msgid "Settings > Logs"
 msgstr ""
 
@@ -1119,4 +1119,140 @@ msgstr ""
 
 #: ui/slint/src/types/context_menu.slint:142
 msgid "New Playlist…"
+msgstr ""
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:46
+msgid "Account Extension Icon"
+msgstr ""
+
+#: ui/slint/src/common/card_view_mobile.slint:38
+msgid "Playlist Extension Icon"
+msgstr ""
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:182
+msgid "Color Saturation and Value"
+msgstr ""
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:228
+msgid "Color Hue"
+msgstr ""
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:275
+msgid "Color Opacity"
+msgstr ""
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:333
+msgid "Close Color Picker"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Analytics"
+msgstr ""
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:69
+msgid "Log out"
+msgstr ""
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {} ({})?"
+msgstr ""
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {}?"
+msgstr ""
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:113
+msgid "Cancel Logout"
+msgstr ""
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:122
+msgid "Confirm Logout"
+msgstr ""
+
+#: ui/slint/src/main_content/albums_mobile.slint:11
+msgid "No albums"
+msgstr ""
+
+#: ui/slint/src/main_content/artists_mobile.slint:11
+msgid "No artists"
+msgstr ""
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Release to remove"
+msgstr ""
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Remove"
+msgstr ""
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:923
+msgid "Reorder queue"
+msgstr ""
+
+#: ui/slint/src/settings/cache_props.slint:69
+msgid "Audio Stream Cache"
+msgstr ""
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Cached remote song audio chunks for offline and seekable playback"
+msgstr ""
+
+#: ui/slint/src/settings/cache_props.slint:114
+msgid "Files on disk in the cache directory not recorded in the cache database"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:32
+msgid "Live Logs"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:50
+msgid "Resume"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:106
+msgid "Filter text..."
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:114
+msgid "Filter source / span / crate..."
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:126
+msgid "From HH:MM:SS"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:135
+msgid "To HH:MM:SS"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:155
+msgid "Text"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:156
+msgid "Search message..."
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:165
+msgid "Source"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:166
+msgid "Origin, target, file:line, span..."
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:199
+msgid "Crate:"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:265
+msgid "From"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:275
+msgid "To"
+msgstr ""
+
+#: ui/slint/src/settings/log_viewer.slint:294
+msgid "No log entries match the current filters."
 msgstr ""

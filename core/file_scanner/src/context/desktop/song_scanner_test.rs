@@ -17,7 +17,7 @@ use crate::{
     FileList, OnProgressUpdated, OnSongScanned, ScanProgress,
     context::desktop::song_scanner::{
         SongScanner, check_directory, extract_cover_art, extract_metadata, parse_artists_string,
-        process_thumbnail, scan_directory_for_cover, update_scan_progress,
+        process_thumbnail, scan_directory_for_cover, should_skip_short_song, update_scan_progress,
     },
 };
 
@@ -163,7 +163,7 @@ async fn test_song_scanner_scan_song_non_audio(temp_dir_fixture: TempDir) {
         file_list: vec![(song_path.clone(), 1234.0)],
         playlist_list: vec![],
     };
-    let scanner = SongScanner::new(&file_list, thumb_dir, ";".to_string(), Some(1));
+    let scanner = SongScanner::new(&file_list, thumb_dir, ";".to_string(), Some(1), 30);
 
     let result = scanner.scan_song(1234.0, song_path).await;
 
@@ -253,7 +253,7 @@ async fn test_song_scanner_lifecycle(temp_dir_fixture: TempDir) {
         file_list: vec![(song_a, 1000.0), (song_b, 2000.0)],
         playlist_list: vec![],
     };
-    let scanner = SongScanner::new(&file_list, thumb_dir, ";".to_string(), Some(2));
+    let scanner = SongScanner::new(&file_list, thumb_dir, ";".to_string(), Some(2), 30);
     let mut scanned = 0;
     let scanned_songs = Arc::new(Mutex::new(Vec::new()));
     let scanned_songs_clone = scanned_songs.clone();
@@ -268,4 +268,48 @@ async fn test_song_scanner_lifecycle(temp_dir_fixture: TempDir) {
     assert_ok!(scanner.scan(&mut scanned, 2, &on_song, &on_progress).await);
     assert_eq!(scanned, 2);
     assert_len_eq_x!(&*scanned_songs.lock().unwrap(), 2);
+}
+
+#[rstest]
+#[case(10, 30, true)]
+#[case(30, 30, false)]
+#[case(45, 30, false)]
+#[case(10, 0, false)]
+#[case(10, 15, true)]
+#[case(20, 15, false)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_should_skip_short_song(
+    #[case] duration_secs: i64,
+    #[case] min_duration_secs: i64,
+    #[case] expected_skip: bool,
+) {
+    let song = songs_proto::moosync::types::Song {
+        song: Some(songs_proto::moosync::types::InnerSong {
+            duration: Some(songs_proto::duration_proto::google::protobuf::Duration {
+                seconds: duration_secs,
+                nanos: 0,
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let skipped = should_skip_short_song(&song, min_duration_secs);
+
+    assert_eq!(skipped, expected_skip);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_should_skip_short_song_missing_duration() {
+    let song = songs_proto::moosync::types::Song {
+        song: Some(songs_proto::moosync::types::InnerSong::default()),
+        ..Default::default()
+    };
+
+    let skipped = should_skip_short_song(&song, 30);
+
+    assert!(!skipped);
 }

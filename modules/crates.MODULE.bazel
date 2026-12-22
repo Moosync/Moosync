@@ -23,6 +23,13 @@ crates.annotation(
     ],
 )
 crates.annotation(
+    crate = "i-slint-core",
+    patch_args = ["-p1"],
+    patches = [
+        "//patches:i_slint_core_swipe_flush_delayed_press.patch",
+    ],
+)
+crates.annotation(
     crate = "protoc-gen-prost",
     gen_binaries = ["protoc-gen-prost"],
 )

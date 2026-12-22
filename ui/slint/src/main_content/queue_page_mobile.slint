@@ -28,25 +28,15 @@ import {
 
 component QueueItemMobile inherits Rectangle {
     in property <SongModel> song;
-    in property <int> item-idx;
     in property <int> model-idx;
     in property <bool> is-active: false;
     in property <bool> is-ghost: false;
     in property <bool> draggable: true;
-    in property <string> drag-prefix: "";
-    in-out property <int> drag-source-idx: -1;
-    in-out property <int> drag-target-idx: -1;
-    in-out property <bool> drag_source_autoplay: false;
-    in-out property <bool> drag_target_autoplay: false;
-    in-out property <length> drag-mouse-y: -Theme.borderWidth;
-    in property <length> list-viewport-y: 0px;
-    in property <length> list_y_offset: 0px;
     in property <length> swipe_x: 0px;
     in property <bool> is_swiping: false;
     in property <bool> is_resetting_swipe: false;
     in property <length> swipe_threshold: 120px;
     callback clicked();
-    callback update_drag_target(length);
 
     accessible-role: list-item;
     accessible-label: root.song.title;
@@ -139,48 +129,6 @@ component QueueItemMobile inherits Rectangle {
             if (root.draggable): Rectangle {
                 width: Theme.sizeXl + 4px;
                 height: 100%;
-
-                TouchArea {
-                    width: 100%;
-                    height: 100%;
-
-                    pointer-event(event) => {
-                        if (event.kind == PointerEventKind.down) {
-                            root.drag_source_autoplay = root.drag-prefix != "";
-                            root.drag_target_autoplay = root.drag-prefix != "";
-                            root.drag-source-idx = root.model-idx;
-                            root.drag-target-idx = root.item-idx;
-                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                            if (event.kind == PointerEventKind.up && root.drag-source-idx != -1 && root.drag-target-idx != -1) {
-                                if (root.drag_source_autoplay) {
-                                    if (root.drag_target_autoplay) {
-                                        if (root.drag-source-idx != root.drag-target-idx) {
-                                            AppCallbacks.move-autoplay-item(root.drag-prefix + root.drag-source-idx, root.drag-target-idx);
-                                        }
-                                    } else {
-                                        AppCallbacks.move-queue-item(root.drag-prefix + root.drag-source-idx, root.drag-target-idx);
-                                    }
-                                } else if (root.drag-source-idx != root.drag-target-idx) {
-                                    AppCallbacks.move-queue-item(root.drag-source-idx, root.drag-target-idx);
-                                }
-                            }
-                            root.drag-source-idx = -1;
-                            root.drag-target-idx = -1;
-                            root.drag_source_autoplay = false;
-                            root.drag_target_autoplay = false;
-                            root.drag-mouse-y = -Theme.borderWidth;
-                        }
-                    }
-
-                    moved => {
-                        if (self.pressed && root.drag-source-idx != -1) {
-                            let row_h = Theme.mobileSongListItemHeight + Theme.spacingXs;
-                            let list_y = root.list_y_offset + root.item-idx * row_h + self.mouse-y;
-                            root.drag-mouse-y = list_y + root.list-viewport-y;
-                            root.update_drag_target(list_y);
-                        }
-                    }
-                }
 
                 VerticalLayout {
                     alignment: center;
@@ -283,6 +231,7 @@ export component QueuePageMobile inherits Rectangle {
     property <length> active_swipe_x: 0px;
     property <bool> is_horizontal_swipe_locked: false;
     property <bool> is_resetting_swipe: false;
+    property <bool> is_scrolling: false;
     property <length> swipe_touch_slop: 8px;
     property <length> swipe_threshold: Math.min(120px, queue_list.width * 0.4);
 
@@ -328,6 +277,80 @@ export component QueuePageMobile inherits Rectangle {
         }
     }
 
+    function reset_drag_state() {
+        root.drag-source-idx = -1;
+        root.drag-target-idx = -1;
+        root.drag_source_autoplay = false;
+        root.drag_target_autoplay = false;
+        root.drag-mouse-y = -Theme.borderWidth;
+    }
+
+    function begin_drag_at(pressed_y: length) {
+        let row_h = Theme.mobileSongListItemHeight + Theme.spacingXs;
+        let list_y = pressed_y - queue_list.content-y;
+        let queue_h = QueuePageProps.queue.length * row_h;
+        let divider_h = QueuePageProps.autoplay_queue.length > 0 ? Theme.sizeXl : 0px;
+        if (list_y >= 0px && list_y < queue_h) {
+            let idx = Math.floor(list_y / row_h);
+            root.drag_source_autoplay = false;
+            root.drag_target_autoplay = false;
+            root.drag-source-idx = idx;
+            root.drag-target-idx = idx;
+            root.drag-mouse-y = pressed_y;
+        } else if (QueuePageProps.autoplay_queue.length > 0 && list_y >= queue_h + divider_h) {
+            let ap_idx = Math.floor((list_y - queue_h - divider_h) / row_h);
+            if (ap_idx >= 0 && ap_idx < QueuePageProps.autoplay_queue.length) {
+                root.drag_source_autoplay = true;
+                root.drag_target_autoplay = true;
+                root.drag-source-idx = ap_idx;
+                root.drag-target-idx = ap_idx;
+                root.drag-mouse-y = pressed_y;
+            }
+        }
+    }
+
+    function commit_drag() {
+        if (root.drag-source-idx != -1 && root.drag-target-idx != -1) {
+            if (root.drag_source_autoplay) {
+                if (root.drag_target_autoplay) {
+                    if (root.drag-source-idx != root.drag-target-idx) {
+                        AppCallbacks.move-autoplay-item("autoplay:" + root.drag-source-idx, root.drag-target-idx);
+                    }
+                } else {
+                    AppCallbacks.move-queue-item("autoplay:" + root.drag-source-idx, root.drag-target-idx);
+                }
+            } else if (root.drag-source-idx != root.drag-target-idx) {
+                AppCallbacks.move-queue-item(root.drag-source-idx, root.drag-target-idx);
+            }
+        }
+        root.reset_drag_state();
+    }
+
+    scroll_momentum_timer := Timer {
+        interval: 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.is_scrolling = false;
+        }
+    }
+
+    drag_autoscroll_timer := Timer {
+        interval: 16ms;
+        running: root.drag-source-idx != -1;
+        triggered => {
+            if (root.drag-source-idx != -1 && root.drag-mouse-y >= 0px) {
+                if (root.drag-mouse-y < Theme.size3Xl) {
+                    queue_list.content-y = Math.min(0px, queue_list.content-y + (Theme.size3Xl - root.drag-mouse-y) * 0.25);
+                    root.update_drag_target(root.drag-mouse-y - queue_list.content-y);
+                } else if (root.drag-mouse-y > queue_list.height - Theme.size3Xl) {
+                    queue_list.content-y = Math.max(Math.min(0px, -(queue_list.content-height - queue_list.height)), queue_list.content-y - (root.drag-mouse-y - (queue_list.height - Theme.size3Xl)) * 0.25);
+                    root.update_drag_target(root.drag-mouse-y - queue_list.content-y);
+                }
+            }
+        }
+    }
+
     remove_timer := Timer {
         interval: Theme.durationFast;
         running: false;
@@ -348,24 +371,33 @@ export component QueuePageMobile inherits Rectangle {
         AppCallbacks.lyrics_visibility_changed(self.lyrics_visible);
     }
 
+    changed active_tab => {
+        if (root.active_tab != 1) {
+            root.is_scrolling = false;
+            scroll_momentum_timer.running = false;
+            root.reset_drag_state();
+        }
+    }
+
     changed queue-alias => {
-        root.drag-source-idx = -1;
-        root.drag-target-idx = -1;
-        root.drag_source_autoplay = false;
-        root.drag_target_autoplay = false;
-        root.drag-mouse-y = -Theme.borderWidth;
+        root.reset_drag_state();
         swipe_gesture.cancel();
         root.reset_swipe_state(true);
         if (QueuePageProps.queue.length == 0 && QueuePageProps.autoplay_queue.length == 0) {
             queue_list.content-y = 0px;
+            root.is_scrolling = false;
+            scroll_momentum_timer.running = false;
         }
     }
 
     changed autoplay_queue_alias => {
+        root.reset_drag_state();
         swipe_gesture.cancel();
         root.reset_swipe_state(true);
         if (QueuePageProps.queue.length == 0 && QueuePageProps.autoplay_queue.length == 0) {
             queue_list.content-y = 0px;
+            root.is_scrolling = false;
+            scroll_momentum_timer.running = false;
         }
     }
 
@@ -380,19 +412,6 @@ export component QueuePageMobile inherits Rectangle {
             root.drag_target_autoplay = false;
             let max_idx = root.drag_source_autoplay ? QueuePageProps.queue.length : Math.max(0, QueuePageProps.queue.length - 1);
             root.drag-target-idx = Math.max(0, Math.min(max_idx, Math.floor(list_y / row_h)));
-        }
-    }
-
-    changed drag-mouse-y => {
-        if (root.drag-source-idx != -1 && root.drag-mouse-y >= 0px) {
-            if (root.drag-mouse-y < Theme.size3Xl) {
-                queue_list.content-y = Math.min(0px, queue_list.content-y + (Theme.size3Xl - root.drag-mouse-y) * 0.5);
-                root.update_drag_target(root.drag-mouse-y - queue_list.content-y);
-            }
-            if (root.drag-mouse-y > queue_list.height - Theme.size3Xl) {
-                queue_list.content-y = Math.max(-(queue_list.content-height - queue_list.height), queue_list.content-y - (root.drag-mouse-y - (queue_list.height - Theme.size3Xl)) * 0.5);
-                root.update_drag_target(root.drag-mouse-y - queue_list.content-y);
-            }
         }
     }
 
@@ -719,7 +738,7 @@ export component QueuePageMobile inherits Rectangle {
                         swipe_gesture := SwipeGestureHandler {
                             width: 100%;
                             height: 100%;
-                            enabled: root.drag-source-idx == -1 && !remove_timer.running;
+                            enabled: root.drag-source-idx == -1 && !remove_timer.running && !root.is_scrolling;
                             handle-swipe-left: true;
                             handle-swipe-right: true;
                             handle-swipe-up: false;
@@ -774,6 +793,9 @@ export component QueuePageMobile inherits Rectangle {
                                 mouse-drag-pan-enabled: true;
 
                                 scrolled => {
+                                    root.is_scrolling = true;
+                                    scroll_momentum_timer.running = false;
+                                    scroll_momentum_timer.running = true;
                                     if (!root.is_horizontal_swipe_locked) {
                                         swipe_gesture.cancel();
                                     }
@@ -789,7 +811,6 @@ export component QueuePageMobile inherits Rectangle {
 
                                             QueueItemMobile {
                                                 song: QueuePageProps.autoplay_queue[root.drag-source-idx];
-                                                item-idx: index;
                                                 model-idx: index;
                                                 is-ghost: true;
                                                 draggable: false;
@@ -803,23 +824,13 @@ export component QueuePageMobile inherits Rectangle {
 
                                             QueueItemMobile {
                                                 song: mapped-song;
-                                                item-idx: index;
                                                 model-idx: mapped-idx;
                                                 is-active: mapped-idx == QueuePageProps.active-idx;
                                                 is-ghost: root.drag_source_autoplay ? false : (mapped-idx == root.drag-source-idx && index == root.drag-target-idx);
-                                                drag-source-idx <=> root.drag-source-idx;
-                                                drag-target-idx <=> root.drag-target-idx;
-                                                drag_source_autoplay <=> root.drag_source_autoplay;
-                                                drag_target_autoplay <=> root.drag_target_autoplay;
-                                                drag-mouse-y <=> root.drag-mouse-y;
-                                                list-viewport-y: queue_list.content-y;
                                                 swipe_x: is_swiped_row ? root.active_swipe_x : 0px;
                                                 is_swiping: is_swiped_row && swipe_gesture.swiping && root.is_horizontal_swipe_locked;
                                                 is_resetting_swipe: root.is_resetting_swipe;
                                                 swipe_threshold: root.swipe_threshold;
-                                                update_drag_target(list_y) => {
-                                                    root.update_drag_target(list_y);
-                                                }
 
                                                 clicked => {
                                                     AppCallbacks.play-queue-index(mapped-idx);
@@ -834,7 +845,6 @@ export component QueuePageMobile inherits Rectangle {
 
                                             QueueItemMobile {
                                                 song: QueuePageProps.autoplay_queue[root.drag-source-idx];
-                                                item-idx: QueuePageProps.queue.length;
                                                 model-idx: QueuePageProps.queue.length;
                                                 is-ghost: true;
                                                 draggable: false;
@@ -885,32 +895,47 @@ export component QueuePageMobile inherits Rectangle {
 
                                         QueueItemMobile {
                                             song: mapped-song;
-                                            item-idx: autoplay-idx;
                                             model-idx: mapped-idx;
                                             is-active: false;
                                             is-ghost: root.drag_source_autoplay ? (root.drag_target_autoplay ? (mapped-idx == root.drag-source-idx && autoplay-idx == root.drag-target-idx) : (autoplay-idx == root.drag-source-idx)) : false;
                                             draggable: true;
-                                            drag-prefix: "autoplay:";
-                                            drag-source-idx <=> root.drag-source-idx;
-                                            drag-target-idx <=> root.drag-target-idx;
-                                            drag_source_autoplay <=> root.drag_source_autoplay;
-                                            drag_target_autoplay <=> root.drag_target_autoplay;
-                                            drag-mouse-y <=> root.drag-mouse-y;
-                                            list-viewport-y: queue_list.content-y;
-                                            list_y_offset: QueuePageProps.queue.length * (Theme.mobileSongListItemHeight + Theme.spacingXs) + Theme.sizeXl;
                                             swipe_x: is_swiped_row ? root.active_swipe_x : 0px;
                                             is_swiping: is_swiped_row && swipe_gesture.swiping && root.is_horizontal_swipe_locked;
                                             is_resetting_swipe: root.is_resetting_swipe;
                                             swipe_threshold: root.swipe_threshold;
-                                            update_drag_target(list_y) => {
-                                                root.update_drag_target(list_y);
-                                            }
 
                                             clicked => {
                                                 AppCallbacks.play-autoplay-index(mapped-idx);
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        drag_handle_overlay := TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: Theme.paddingXs + Theme.sizeXl + 4px + Theme.spacingSm;
+                            height: 100%;
+                            enabled: (QueuePageProps.queue.length > 0 || QueuePageProps.autoplay_queue.length > 0) && !root.is_horizontal_swipe_locked && !remove_timer.running;
+                            accessible-role: button;
+                            accessible-label: @tr("Reorder queue");
+
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    root.begin_drag_at(self.pressed-y);
+                                } else if (event.kind == PointerEventKind.up) {
+                                    root.commit_drag();
+                                } else if (event.kind == PointerEventKind.cancel) {
+                                    root.reset_drag_state();
+                                }
+                            }
+
+                            moved => {
+                                if (self.pressed && root.drag-source-idx != -1) {
+                                    root.drag-mouse-y = self.mouse-y;
+                                    root.update_drag_target(self.mouse-y - queue_list.content-y);
                                 }
                             }
                         }

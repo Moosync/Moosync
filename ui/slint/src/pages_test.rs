@@ -3,7 +3,8 @@ use slint::ComponentHandle;
 use tracing_test::traced_test;
 
 use crate::{
-    AppProps, MainWindow, Pages, SettingsPages, TopBarProps,
+    AppProps, ColorPickerModalState, LogoutConfirmState, MainWindow, Pages, SettingsPages,
+    TopBarProps,
     pages::{NavigationHistory, NavigationManager, PageLifecycleManager},
     test_utils::main_window,
 };
@@ -387,4 +388,53 @@ fn test_lifecycle_initialize_and_update_all_visibility() {
 
     assert_eq!(lifecycle.main_pages().len(), 2);
     assert_eq!(lifecycle.settings_pages().len(), 1);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_navigation_manager_go_back_closes_search_bar_first(main_window: MainWindow) {
+    let mut nav = NavigationManager::new(Pages::AllSongs, SettingsPages::Paths);
+    nav.on_main_page_changed(Pages::Albums, &main_window);
+    main_window.global::<TopBarProps>().set_is_search_open(true);
+
+    let first_back = nav.go_back(&main_window);
+    let search_open_after_first = main_window.global::<TopBarProps>().get_is_search_open();
+    let page_after_first = main_window.global::<AppProps>().get_active_page();
+    let second_back = nav.go_back(&main_window);
+    let page_after_second = main_window.global::<AppProps>().get_active_page();
+
+    assert!(first_back);
+    assert!(!search_open_after_first);
+    assert_eq!(page_after_first, Pages::Albums);
+    assert!(second_back);
+    assert_eq!(page_after_second, Pages::AllSongs);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_navigation_manager_go_back_closes_logout_and_color_picker_modals(main_window: MainWindow) {
+    let mut nav = NavigationManager::new(Pages::AllSongs, SettingsPages::Paths);
+    nav.on_main_page_changed(Pages::Albums, &main_window);
+    main_window
+        .global::<LogoutConfirmState>()
+        .set_show_modal(true);
+    main_window
+        .global::<ColorPickerModalState>()
+        .set_show_modal(true);
+
+    let handled = nav.go_back(&main_window);
+
+    assert!(handled);
+    assert!(!main_window.global::<LogoutConfirmState>().get_show_modal());
+    assert!(
+        !main_window
+            .global::<ColorPickerModalState>()
+            .get_show_modal()
+    );
+    assert_eq!(
+        main_window.global::<AppProps>().get_active_page(),
+        Pages::Albums
+    );
 }

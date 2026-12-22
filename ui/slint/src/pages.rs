@@ -5,8 +5,8 @@ use songs_proto::moosync::types::Song;
 use state_manager::StateManager;
 
 use crate::{
-    AppCallbacks, AppProps, MainWindow, Pages, SettingsPages, SongDetailAction, TopBarProps,
-    main_content, settings,
+    AppCallbacks, AppProps, ColorPickerModalState, LogoutConfirmState, MainWindow, Pages,
+    SettingsPages, SongDetailAction, TopBarProps, main_content, settings,
 };
 
 pub(crate) trait PageHandler {
@@ -176,7 +176,10 @@ impl NavigationManager {
         let ext_details = main_window.global::<crate::ExtensionDetailsState>();
         let settings = main_window.global::<crate::SettingsState>();
         let accounts = main_window.global::<crate::AccountsProps>();
+        let logout_confirm = main_window.global::<LogoutConfirmState>();
+        let color_picker = main_window.global::<ColorPickerModalState>();
         let queue_props = main_window.global::<crate::QueuePageProps>();
+        let top_bar_props = main_window.global::<TopBarProps>();
 
         let any_open = save_playlist.get_show_modal()
             || save_theme.get_show_modal()
@@ -184,7 +187,10 @@ impl NavigationManager {
             || ext_details.get_show_modal()
             || settings.get_show_settings()
             || accounts.get_show_accounts()
-            || queue_props.get_show_queue();
+            || logout_confirm.get_show_modal()
+            || color_picker.get_show_modal()
+            || queue_props.get_show_queue()
+            || top_bar_props.get_is_search_open();
 
         save_playlist.set_show_modal(false);
         save_theme.set_show_modal(false);
@@ -192,7 +198,10 @@ impl NavigationManager {
         ext_details.set_show_modal(false);
         settings.set_show_settings(false);
         accounts.set_show_accounts(false);
+        logout_confirm.set_show_modal(false);
+        color_picker.set_show_modal(false);
         queue_props.set_show_queue(false);
+        top_bar_props.set_is_search_open(false);
 
         any_open
     }

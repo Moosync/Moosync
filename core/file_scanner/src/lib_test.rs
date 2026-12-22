@@ -168,3 +168,49 @@ async fn test_scanner_holder_new_with_context(temp_dir_fixture: TempDir) {
     assert_ok!(res);
     assert_eq!(progress_rx.try_recv().unwrap(), ScanProgress::STOPPED);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_scanner_holder_min_song_duration_default_and_clamp(default_scanner: ScannerHolder) {
+    assert_eq!(default_scanner.get_min_song_duration(), 30);
+
+    default_scanner.set_min_song_duration(12);
+    assert_eq!(default_scanner.get_min_song_duration(), 12);
+
+    default_scanner.set_min_song_duration(0);
+    assert_eq!(default_scanner.get_min_song_duration(), 0);
+
+    default_scanner.set_min_song_duration(-5);
+    assert_eq!(default_scanner.get_min_song_duration(), 0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_scanner_holder_forwards_min_song_duration_to_context(temp_dir_fixture: TempDir) {
+    let seen_duration = Arc::new(Mutex::new(None));
+    let seen_duration_clone = Arc::clone(&seen_duration);
+    let mut mock_context = crate::context::MockScannerContext::new();
+    mock_context
+        .expect_scan()
+        .times(1)
+        .returning(move |params, _, _, on_progress| {
+            *seen_duration_clone.lock().unwrap() = Some(params.min_song_duration_secs);
+            on_progress(ScanProgress::STOPPED);
+            Box::pin(async { Ok(()) })
+        });
+    let scanner = ScannerHolder::new_with_context(Box::new(mock_context));
+    scanner.set_scan_dirs(vec![temp_dir_fixture.path().to_path_buf()]);
+    scanner.set_thumbnail_dir(temp_dir_fixture.path().to_path_buf());
+    scanner.set_on_song(|_pl, _songs| async {});
+    scanner.set_on_playlist(|_pls| async {});
+    scanner.set_min_song_duration(45);
+
+    let res = scanner.start_scan().await;
+
+    assert_ok!(res);
+    assert_eq!(*seen_duration.lock().unwrap(), Some(45));
+}

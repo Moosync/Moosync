@@ -69,7 +69,8 @@ import { SaveThemeModal } from "common/save_theme_modal.slint";
 import { SaveThemeState } from "common/save_theme_modal_props.slint";
 import { PageWrapper } from "common/page_wrapper.slint";
 import { ContextMenuItem, ContextMenuItems } from "types/context_menu.slint";
-import { AccountsProps } from "common/accounts_props.slint";
+import { AccountsProps, LogoutConfirmState } from "common/accounts_props.slint";
+import { LogoutConfirmModal } from "common/logout_confirm_modal.slint";
 import {
     Preferences,
     AppPreferences,
@@ -90,7 +91,10 @@ import {
     ExtensionsPreferenceProps,
     ExtensionPreferenceGroup,
 } from "settings/extensions_props.slint";
-import { ThemesPageProps } from "settings/themes_props.slint";
+import {
+    ThemesPageProps,
+    ColorPickerModalState,
+} from "settings/themes_props.slint";
 import {
     CacheCategory,
     CacheItem,
@@ -132,6 +136,7 @@ export {
     ExtensionCacheItem,
     OrphanCacheItem,
     ThemesPageProps,
+    ColorPickerModalState,
     ExtensionsPageProps,
     ExtensionsPreferenceProps,
     ExtensionPreferenceGroup,
@@ -194,6 +199,7 @@ export {
     ContextMenuItem,
     ContextMenuItems,
     AccountsProps,
+    LogoutConfirmState,
 }
 export { AppTray } from "tray.slint";
 export component MainWindow inherits Window {
@@ -372,6 +378,13 @@ export component MainWindow inherits Window {
         }
         close => {
             OAuthState.show_oauth_modal = false;
+        }
+    }
+
+    if LogoutConfirmState.show_modal: LogoutConfirmModal {
+        account: LogoutConfirmState.account;
+        close => {
+            LogoutConfirmState.show_modal = false;
         }
     }
 }

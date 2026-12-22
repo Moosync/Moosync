@@ -17,18 +17,22 @@ export component NumberInputGroupMobile inherits HorizontalLayout {
     callback edited(float);
 
     spacing: Theme.spacingMd;
-    alignment: center;
 
     VerticalLayout {
         horizontal-stretch: 1;
+        min-width: 0px;
         alignment: center;
         spacing: Theme.borderWidthLg;
 
         Text {
+            accessible-role: text;
+            accessible-label: root.title;
             text: root.title;
             font-size: Theme.modelTitle;
             font-weight: 600;
-            wrap: word-wrap;
+            horizontal-alignment: left;
+            overflow: elide;
+            min-width: 0px;
             color: Theme.textPrimary;
         }
 
@@ -36,52 +40,61 @@ export component NumberInputGroupMobile inherits HorizontalLayout {
             text: root.subtitle;
             font-size: Theme.caption;
             color: Theme.textSecondary;
+            horizontal-alignment: left;
             wrap: word-wrap;
+            min-width: 0px;
         }
     }
 
-    Rectangle {
-        height: Theme.mobileButtonSize;
-        width: Theme.size6Xl;
-        border-radius: Theme.borderRadiusMd;
-        border-color: !root.is_valid ? Theme.danger : (text_input.has-focus ? Theme.accent : Theme.divider);
-        border-width: Theme.borderWidth;
-        background: Theme.tertiary;
+    VerticalLayout {
+        alignment: center;
 
-        HorizontalLayout {
-            padding-left: Theme.paddingSm;
-            padding-right: Theme.paddingSm;
-            spacing: Theme.spacingXxs;
+        Rectangle {
+            accessible-role: spinbox;
+            accessible-label: root.title + " input";
+            height: Theme.mobileButtonSize;
+            width: Theme.size6Xl;
+            border-radius: Theme.borderRadiusMd;
+            border-color: !root.is_valid ? Theme.danger : (text_input.has-focus ? Theme.accent : Theme.divider);
+            border-width: Theme.borderWidth;
+            background: Theme.tertiary;
 
-            text_input := TextInput {
-                horizontal-stretch: 1;
-                text: root.value;
-                input-type: number;
-                vertical-alignment: center;
-                color: Theme.textPrimary;
-                font-size: Theme.body;
+            HorizontalLayout {
+                padding-left: Theme.paddingSm;
+                padding-right: Theme.paddingSm;
+                spacing: Theme.spacingXxs;
 
-                edited => {
-                    let num = self.text.to-float();
-                    root.value = num;
-                    if (root.is_valid && root.preference.id != "") {
-                        AppCallbacks.preference_changed({
-                            id: root.preference.id,
-                            value_string: "",
-                            value_bool: false,
-                            value_number: root.value,
-                            value_list: []
-                        });
+                text_input := TextInput {
+                    accessible-role: none;
+                    horizontal-stretch: 1;
+                    text: root.value;
+                    input-type: number;
+                    vertical-alignment: center;
+                    color: Theme.textPrimary;
+                    font-size: Theme.body;
+
+                    edited => {
+                        let num = self.text.to-float();
+                        root.value = num;
+                        if (root.is_valid && root.preference.id != "") {
+                            AppCallbacks.preference_changed({
+                                id: root.preference.id,
+                                value_string: "",
+                                value_bool: false,
+                                value_number: root.value,
+                                value_list: []
+                            });
+                        }
+                        root.edited(root.value);
                     }
-                    root.edited(root.value);
                 }
-            }
 
-            if (root.unit != ""): Text {
-                text: root.unit;
-                color: Theme.textSecondary;
-                font-size: Theme.caption;
-                vertical-alignment: center;
+                if (root.unit != ""): Text {
+                    text: root.unit;
+                    color: Theme.textSecondary;
+                    font-size: Theme.caption;
+                    vertical-alignment: center;
+                }
             }
         }
     }

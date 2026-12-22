@@ -1,4 +1,4 @@
-import { ThemeConfig, ThemeConstant } from "../constants.slint";
+import { RgbaColor, ThemeConfig, ThemeConstant } from "../constants.slint";
 import { PreferenceItem } from "preferences.slint";
 
 export global ThemesPageProps {
@@ -6,4 +6,10 @@ export global ThemesPageProps {
     in-out property <[ThemeConfig]> available_themes;
     in-out property <[ThemeConstant]> theme_constants;
     in-out property <[PreferenceItem]> static_preferences;
+}
+
+export global ColorPickerModalState {
+    in-out property <bool> show_modal: false;
+    in-out property <string> constant_name: "";
+    in-out property <RgbaColor> color_value;
 }

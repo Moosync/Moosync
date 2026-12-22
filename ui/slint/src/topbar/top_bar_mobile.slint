@@ -2,6 +2,7 @@ import { Theme, Pages } from "../constants_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
 import { AppProps } from "../app_props.slint";
+import { TopBarProps } from "top_bar_props.slint";
 import { AccountsProps } from "../common/accounts_props.slint";
 import { SearchPageProps } from "../main_content/search_props.slint";
 import { SearchBarMobile } from "search_bar_mobile.slint";
@@ -10,10 +11,17 @@ import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
 import { TopBarContextMenuMobile } from "top_bar_context_menu_mobile.slint";
 
 export component TopBarMobile inherits Rectangle {
-    property <bool> is_search_open: false;
+    in-out property <bool> is_search_open <=> TopBarProps.is_search_open;
+    property <float> search_progress: root.is_search_open ? 1.0 : 0.0;
+
+    animate search_progress {
+        duration: Theme.durationNormal;
+        easing: ease-in-out;
+    }
 
     height: Theme.mobileHeaderHeight;
     background: Theme.primary;
+    clip: true;
 
     Rectangle {
         y: parent.height - Theme.borderWidth;
@@ -94,13 +102,8 @@ export component TopBarMobile inherits Rectangle {
         padding-left: Theme.paddingMd;
         padding-right: Theme.paddingMd;
         spacing: Theme.spacingSm;
-        opacity: root.is_search_open ? 0.0 : 1.0;
-        visible: !root.is_search_open && !SongSelectionState.selection_mode;
-
-        animate opacity {
-            duration: Theme.durationFast;
-            easing: ease-in-out;
-        }
+        opacity: 1.0 - root.search_progress;
+        visible: (!root.is_search_open || root.search_progress < 1.0) && !SongSelectionState.selection_mode;
 
         // Spacer to push action buttons to the right
         Rectangle {
@@ -176,20 +179,15 @@ export component TopBarMobile inherits Rectangle {
 
     // Animated inline Search Bar
     HorizontalLayout {
-        x: root.is_search_open ? 0px : parent.width;
+        x: (1.0 - root.search_progress) * parent.width;
         y: 0px;
         width: 100%;
         height: 100%;
         padding-left: Theme.paddingSm;
         padding-right: Theme.paddingLg;
         spacing: Theme.spacingSm;
-        opacity: root.is_search_open ? 1.0 : 0.0;
-        visible: root.is_search_open && !SongSelectionState.selection_mode;
-
-        animate x, opacity {
-            duration: Theme.durationNormal;
-            easing: ease-out;
-        }
+        opacity: root.search_progress;
+        visible: (root.is_search_open || root.search_progress > 0.0) && !SongSelectionState.selection_mode;
 
         VerticalLayout {
             alignment: center;

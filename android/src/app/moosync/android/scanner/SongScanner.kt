@@ -19,7 +19,12 @@ import moosync.types.Songs.SongType
 
 object SongScanner {
     private const val TAG = "MoosyncScanner"
-    private const val MIN_SONG_DURATION_MS = 30_000L
+    const val DEFAULT_MIN_SONG_DURATION_SECS = 30L
+    const val DEFAULT_MIN_SONG_DURATION_MS = DEFAULT_MIN_SONG_DURATION_SECS * 1000L
+
+    fun isTooShort(durationMs: Long?, minDurationMs: Long): Boolean {
+        return minDurationMs > 0L && durationMs != null && durationMs < minDurationMs
+    }
 
     private val AUDIO_EXTENSIONS = setOf(
         "flac", "mp3", "ogg", "m4a", "webm", "wav", "wv", "aac", "opus"
@@ -29,18 +34,19 @@ object SongScanner {
         context: Context,
         filter: PathFilter,
         thumbnailDir: String,
-        artistSplit: String
+        artistSplit: String,
+        minDurationMs: Long = DEFAULT_MIN_SONG_DURATION_MS
     ): List<Song> {
         val songsByPath = linkedMapOf<String, Song>()
 
-        for (song in queryMediaStore(context, filter, thumbnailDir, artistSplit)) {
+        for (song in queryMediaStore(context, filter, thumbnailDir, artistSplit, minDurationMs)) {
             val path = song.song.path
             if (path.isNotEmpty()) {
                 songsByPath[path] = song
             }
         }
 
-        for (song in scanDirectories(filter, thumbnailDir, artistSplit, songsByPath.keys, context)) {
+        for (song in scanDirectories(filter, thumbnailDir, artistSplit, songsByPath.keys, context, minDurationMs)) {
             val path = song.song.path
             if (path.isNotEmpty() && !songsByPath.containsKey(path)) {
                 songsByPath[path] = song
@@ -55,7 +61,8 @@ object SongScanner {
         thumbnailDir: String,
         artistSplit: String,
         alreadyScannedPaths: Set<String> = emptySet(),
-        context: Context? = null
+        context: Context? = null,
+        minDurationMs: Long = DEFAULT_MIN_SONG_DURATION_MS
     ): List<Song> {
         val songs = mutableListOf<Song>()
         val audioFiles = mutableSetOf<File>()
@@ -69,6 +76,7 @@ object SongScanner {
                         thumbnailDir = thumbnailDir,
                         artistSplit = artistSplit,
                         alreadyScannedPaths = alreadyScannedPaths,
+                        minDurationMs = minDurationMs,
                         out = songs
                     )
                 }
@@ -79,7 +87,7 @@ object SongScanner {
         for (file in audioFiles) {
             val canonical = canonicalOrAbsolute(file)
             if (canonical !in alreadyScannedPaths) {
-                buildSongFromFile(file, canonical, thumbnailDir, artistSplit)?.let { songs.add(it) }
+                buildSongFromFile(file, canonical, thumbnailDir, artistSplit, minDurationMs)?.let { songs.add(it) }
             }
         }
         return songs
@@ -89,7 +97,8 @@ object SongScanner {
         context: Context,
         filter: PathFilter,
         thumbnailDir: String,
-        artistSplit: String
+        artistSplit: String,
+        minDurationMs: Long
     ): List<Song> {
         val songs = mutableListOf<Song>()
         val projection = mutableListOf(
@@ -151,7 +160,7 @@ object SongScanner {
                     val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else null
                     val albumArtist = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null
                     val durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0L
-                    if (durationMs < MIN_SONG_DURATION_MS) continue
+                    if (isTooShort(durationMs, minDurationMs)) continue
                     val year = if (yearCol >= 0) cursor.getInt(yearCol).takeIf { it > 0 }?.toString() else null
                     val trackRaw = if (trackCol >= 0) cursor.getInt(trackCol) else 0
                     val trackNo = (trackRaw % 1000).takeIf { it > 0 }?.toDouble()
@@ -198,7 +207,8 @@ object SongScanner {
         file: File,
         canonicalPath: String,
         thumbnailDir: String,
-        artistSplit: String
+        artistSplit: String,
+        minDurationMs: Long
     ): Song? {
         var title: String? = null
         var artist: String? = null
@@ -242,8 +252,8 @@ object SongScanner {
             Log.e(TAG, "MediaMetadataRetriever failed for file $canonicalPath", t)
         }
 
-        if (durationMs != null && durationMs < MIN_SONG_DURATION_MS) {
-            Log.d(TAG, "Skipping short file song (${durationMs}ms): $canonicalPath")
+        if (isTooShort(durationMs, minDurationMs)) {
+            Log.d(TAG, "Skipping short file song (${durationMs}ms < ${minDurationMs}ms): $canonicalPath")
             return null
         }
 
@@ -283,6 +293,7 @@ object SongScanner {
         thumbnailDir: String,
         artistSplit: String,
         alreadyScannedPaths: Set<String>,
+        minDurationMs: Long,
         out: MutableList<Song>
     ) {
         val rootDocId = try {
@@ -300,6 +311,7 @@ object SongScanner {
             thumbnailDir = thumbnailDir,
             artistSplit = artistSplit,
             alreadyScannedPaths = alreadyScannedPaths,
+            minDurationMs = minDurationMs,
             out = out
         )
     }
@@ -312,6 +324,7 @@ object SongScanner {
         thumbnailDir: String,
         artistSplit: String,
         alreadyScannedPaths: Set<String>,
+        minDurationMs: Long,
         out: MutableList<Song>
     ) {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
@@ -349,6 +362,7 @@ object SongScanner {
                             thumbnailDir,
                             artistSplit,
                             alreadyScannedPaths,
+                            minDurationMs,
                             out
                         )
                     } else if (
@@ -365,7 +379,8 @@ object SongScanner {
                             size = size,
                             dateAdded = modified,
                             thumbnailDir = thumbnailDir,
-                            artistSplit = artistSplit
+                            artistSplit = artistSplit,
+                            minDurationMs = minDurationMs
                         )?.let { out.add(it) }
                     }
                 }
@@ -383,7 +398,8 @@ object SongScanner {
         size: Double,
         dateAdded: Long,
         thumbnailDir: String,
-        artistSplit: String
+        artistSplit: String,
+        minDurationMs: Long
     ): Song? {
         var title: String? = null
         var artist: String? = null
@@ -427,8 +443,8 @@ object SongScanner {
             Log.e(TAG, "MediaMetadataRetriever failed for content URI $docUri", t)
         }
 
-        if (durationMs != null && durationMs < MIN_SONG_DURATION_MS) {
-            Log.d(TAG, "Skipping short content song (${durationMs}ms): $uriStr")
+        if (isTooShort(durationMs, minDurationMs)) {
+            Log.d(TAG, "Skipping short content song (${durationMs}ms < ${minDurationMs}ms): $uriStr")
             return null
         }
 

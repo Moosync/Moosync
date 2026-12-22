@@ -28,12 +28,13 @@ object MediaScanner {
         val dirScanDirs = request.scanDirsList.ifEmpty { defaultAndroidMusicDirs() }
         val dirFilter = PathFilter(dirScanDirs, request.excludeDirsList)
         val artistSplit = request.artistSplit
+        val minDurationMs = minDurationMsFromRequest(request)
 
         val songsByPath = linkedMapOf<String, moosync.types.Songs.Song>()
-        for (song in SongScanner.scan(context, mediaStoreFilter, request.thumbnailDir, artistSplit)) {
+        for (song in SongScanner.scan(context, mediaStoreFilter, request.thumbnailDir, artistSplit, minDurationMs)) {
             songsByPath[song.song.path] = song
         }
-        for (song in SongScanner.scanDirectories(dirFilter, request.thumbnailDir, artistSplit, songsByPath.keys, context)) {
+        for (song in SongScanner.scanDirectories(dirFilter, request.thumbnailDir, artistSplit, songsByPath.keys, context, minDurationMs)) {
             songsByPath.putIfAbsent(song.song.path, song)
         }
 
@@ -52,11 +53,13 @@ object MediaScanner {
         val request = ScanRequest.parseFrom(requestBytes)
         val filter = PathFilter(request.scanDirsList, request.excludeDirsList)
         val artistSplit = request.artistSplit
+        val minDurationMs = minDurationMsFromRequest(request)
 
         val songs = SongScanner.scanDirectories(
             filter = filter,
             thumbnailDir = request.thumbnailDir,
-            artistSplit = artistSplit
+            artistSplit = artistSplit,
+            minDurationMs = minDurationMs
         )
         val playlists = PlaylistScanner.scan(filter)
 
@@ -65,6 +68,15 @@ object MediaScanner {
             .addAllPlaylists(playlists)
             .build()
             .toByteArray()
+    }
+
+    private fun minDurationMsFromRequest(request: ScanRequest): Long {
+        val secs = if (request.hasMinSongDurationSecs()) {
+            request.minSongDurationSecs.coerceAtLeast(0L)
+        } else {
+            SongScanner.DEFAULT_MIN_SONG_DURATION_SECS
+        }
+        return secs * 1000L
     }
 
     private fun defaultAndroidMusicDirs(): List<String> {

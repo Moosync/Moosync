@@ -47,20 +47,25 @@ export component SongItemTitleMobile inherits Text {
     color: Theme.textPrimary;
     font-size: Theme.body;
     font-weight: 600;
+    vertical-alignment: center;
     overflow: elide;
 }
 
-export component SongItemExtensionIconMobile inherits Image {
+export component SongItemExtensionIconMobile inherits VerticalLayout {
     in property <SongModel> song;
     in property <string> extension: root.song.extension;
 
-    accessible-role: image;
-    accessible-label: @tr("Extension Icon");
+    alignment: center;
 
-    width: Theme.iconSizeSm;
-    height: Theme.iconSizeSm;
-    image-fit: contain;
-    source: Utils.extension_icon_for(root.extension);
+    Image {
+        accessible-role: image;
+        accessible-label: @tr("Extension Icon");
+
+        width: Theme.iconSizeSm;
+        height: Theme.iconSizeSm;
+        image-fit: contain;
+        source: Utils.extension_icon_for(root.extension);
+    }
 }
 
 export component SongArtistsListMobile inherits HorizontalLayout {

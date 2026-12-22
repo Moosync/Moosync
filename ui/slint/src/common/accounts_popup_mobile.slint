@@ -1,7 +1,7 @@
 import { Theme } from "../constants_mobile.slint";
 import { AccountItem } from "../types/extension_view.slint";
 import { AppCallbacks } from "../callbacks.slint";
-import { AccountsProps } from "accounts_props.slint";
+import { AccountsProps, LogoutConfirmState } from "accounts_props.slint";
 import { IconButton } from "icon_button_mobile.slint";
 import { PillButton } from "pill_button_mobile.slint";
 import { SettingsState } from "../settings/settings_props.slint";
@@ -33,16 +33,21 @@ component GoogleAccountRow inherits Rectangle {
             alignment: center;
 
             Rectangle {
+                property <bool> has_custom_icon: Utils.resolve_extension_icon(root.item.package_name).width > 0;
+
                 width: Theme.size3Xl;
                 height: Theme.size3Xl;
                 border-radius: self.width / 2;
                 background: root.item.bg_color.alpha > 0 ? root.item.bg_color : Theme.accent;
+                clip: true;
 
                 Image {
-                    width: Theme.iconSizeMd;
-                    height: Theme.iconSizeMd;
+                    accessible-role: image;
+                    accessible-label: @tr("Account Extension Icon");
+                    width: parent.has_custom_icon ? parent.width : Theme.iconSizeLg;
+                    height: parent.has_custom_icon ? parent.height : Theme.iconSizeLg;
                     source: Utils.extension_icon_for(root.item.package_name);
-                    image-fit: contain;
+                    image-fit: parent.has_custom_icon ? cover : contain;
                 }
             }
         }
@@ -237,7 +242,8 @@ export component AccountsPopupMobile inherits Rectangle {
                                     clicked => {
                                         if (!root.is_closing) {
                                             if (item.logged_in) {
-                                                AppCallbacks.account_logout(item.package_name, item.id);
+                                                LogoutConfirmState.account = item;
+                                                LogoutConfirmState.show_modal = true;
                                             } else {
                                                 AppCallbacks.account_login(item.package_name, item.id);
                                             }

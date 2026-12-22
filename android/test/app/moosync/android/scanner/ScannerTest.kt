@@ -194,4 +194,20 @@ class ScannerTest {
         thumbDir.deleteRecursively()
     }
 }
+
+    @Test
+    fun testSongScannerMinDurationHelperAndProtoRoundTrip() {
+    checkTrue(SongScanner.isTooShort(10_000L, 30_000L), "10s < 30s should be skipped")
+    checkTrue(!SongScanner.isTooShort(30_000L, 30_000L), "30s == 30s should be kept")
+    checkTrue(!SongScanner.isTooShort(45_000L, 30_000L), "45s > 30s should be kept")
+    checkTrue(!SongScanner.isTooShort(5_000L, 0L), "0ms threshold disables filtering")
+    checkTrue(!SongScanner.isTooShort(null, 30_000L), "null duration should not be skipped")
+
+    val request = ScanRequest.newBuilder()
+        .setMinSongDurationSecs(15L)
+        .build()
+    val decoded = ScanRequest.parseFrom(request.toByteArray())
+    checkTrue(decoded.hasMinSongDurationSecs(), "min_song_duration_secs should be present")
+    checkEqual(15L, decoded.minSongDurationSecs, "min_song_duration_secs round-trip")
+}
 }

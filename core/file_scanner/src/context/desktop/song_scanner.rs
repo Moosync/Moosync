@@ -25,7 +25,16 @@ use crate::{
     error::ScannerError,
 };
 
-const MIN_SONG_DURATION_SECS: i64 = 30;
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn should_skip_short_song(song: &Song, min_duration_secs: i64) -> bool {
+    if min_duration_secs <= 0 {
+        return false;
+    }
+    song.song
+        .as_ref()
+        .and_then(|s| s.duration.as_ref())
+        .is_some_and(|d| d.seconds < min_duration_secs)
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn check_directory(dir: PathBuf) -> Result<(), ScannerError> {
@@ -280,6 +289,7 @@ pub struct SongScanner<'a> {
     thumbnail_dir: PathBuf,
     artist_split: String,
     scan_threads: Option<i32>,
+    min_song_duration_secs: i64,
 }
 
 impl<'a> SongScanner<'a> {
@@ -289,12 +299,14 @@ impl<'a> SongScanner<'a> {
         thumbnail_dir: PathBuf,
         artist_split: String,
         scan_threads: Option<i32>,
+        min_song_duration_secs: i64,
     ) -> Self {
         Self {
             file_list,
             thumbnail_dir,
             artist_split,
             scan_threads,
+            min_song_duration_secs: min_song_duration_secs.max(0),
         }
     }
 
@@ -361,15 +373,10 @@ impl<'a> SongScanner<'a> {
         let mut songs = Vec::new();
         for res in results {
             if let Ok(song) = res {
-                let too_short = song
-                    .song
-                    .as_ref()
-                    .and_then(|s| s.duration.as_ref())
-                    .is_some_and(|d| d.seconds < MIN_SONG_DURATION_SECS);
-                if too_short {
+                if should_skip_short_song(&song, self.min_song_duration_secs) {
                     tracing::debug!(
                         "Skipping short song (< {}s): {:?}",
-                        MIN_SONG_DURATION_SECS,
+                        self.min_song_duration_secs,
                         song.song.as_ref().and_then(|s| s.path.as_ref())
                     );
                 } else {

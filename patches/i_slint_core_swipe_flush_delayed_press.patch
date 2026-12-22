@@ -1,0 +1,69 @@
+diff --git a/items/input_items.rs b/items/input_items.rs
+--- a/items/input_items.rs
++++ b/items/input_items.rs
+@@ -883,9 +883,12 @@
+                 if self.swiping() {
+                     InputEventFilterResult::Intercept
+                 } else if !self.pressed.get() {
+-                    InputEventFilterResult::ForwardEvent
++                    InputEventFilterResult::ForwardAndIgnore
+                 } else if self.is_over_threshold(position) {
+                     InputEventFilterResult::Intercept
++                } else if self.is_over_orthogonal_threshold(position) {
++                    self.pressed.set(false);
++                    InputEventFilterResult::ForwardAndIgnore
+                 } else {
+                     InputEventFilterResult::ForwardAndInterceptGrab
+                 }
+@@ -1030,6 +1033,17 @@
+             || (self.handle_swipe_left() && dx < -threshold && dx < -dy.abs() / 2 as Coord)
+             || (self.handle_swipe_right() && dx > threshold && dx > dy.abs() / 2 as Coord)
+     }
++
++    fn is_over_orthogonal_threshold(self: Pin<&Self>, position: &LogicalPoint) -> bool {
++        let pressed_pos = self.pressed_position();
++        let dx = position.x - pressed_pos.x as Coord;
++        let dy = position.y - pressed_pos.y as Coord;
++        let threshold = super::flickable::DISTANCE_THRESHOLD.get();
++        (!self.handle_swipe_down() && dy > threshold && dy >= dx.abs())
++            || (!self.handle_swipe_up() && dy < -threshold && -dy >= dx.abs())
++            || (!self.handle_swipe_right() && dx > threshold && dx >= dy.abs())
++            || (!self.handle_swipe_left() && dx < -threshold && -dx >= dy.abs())
++    }
+ }
+ 
+ /// The implementation of the `ScaleRotateGestureHandler` element.
+diff --git a/input.rs b/input.rs
+--- a/input.rs
++++ b/input.rs
+@@ -1825,6 +1825,30 @@
+     let moved_outside_delaying_item = accepted
+         && is_move
+         && delaying_item.is_some_and(|w| !result.item_stack.iter().any(|(x, _)| x == w));
++    if is_move
++        && mouse_input_state.delayed.as_ref().is_some_and(|d| d._timer.is_some())
++        && !moved_outside_delaying_item
++    {
++        let delaying_item_abandoned = delaying_item.is_some_and(|w| {
++            !result.item_stack.iter().any(|(x, res)| {
++                x == w && !matches!(res, InputEventFilterResult::ForwardAndIgnore)
++            })
++        });
++        if delaying_item_abandoned {
++            let prev_top = mouse_input_state.top_item();
++            let flushed = process_delayed_event(window_adapter, mouse_input_state);
++            if flushed.top_item() != prev_top || !flushed.has_delayed_event() {
++                return process_mouse_input(
++                    root,
++                    menu_owner_path,
++                    mouse_event,
++                    window_adapter,
++                    flushed,
++                );
++            }
++            return MouseInputResult { state: flushed, accepted: false };
++        }
++    }
+     let accepted_by_other_item = Option::zip(result.item_stack.last(), delaying_item)
+         .is_none_or(|((accepting_item, _), delaying_item)| accepting_item != delaying_item);
+     let delaying_item_still_undecided = is_move && !result.grabbed;

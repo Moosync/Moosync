@@ -1,0 +1,94 @@
+import { Theme } from "../constants.slint";
+import { AccountItem } from "../types/extension_view.slint";
+import { AppCallbacks } from "../callbacks.slint";
+import { Modal, ModalSize } from "modal.slint";
+import { IconButton } from "icon_button.slint";
+import { PillButton } from "pill_button.slint";
+import { Utils } from "../utils.slint";
+
+export component LogoutConfirmModal inherits Modal {
+    in property <AccountItem> account;
+
+    modalSize: ModalSize.Md;
+    custom_width: Theme.modalWidthMd;
+    custom_height: 190px;
+
+    Rectangle {
+        background: Theme.secondary;
+        border-radius: Theme.borderRadiusXl;
+        border-width: Theme.borderWidth;
+        border-color: Theme.divider;
+        clip: true;
+
+        VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Image {
+                        width: Theme.iconSizeLg;
+                        height: Theme.iconSizeLg;
+                        source: Utils.extension_icon_for(root.account.package_name);
+                        image-fit: contain;
+                    }
+                }
+
+                Text {
+                    text: @tr("Log out");
+                    font-size: Theme.modelTitle;
+                    font-weight: 700;
+                    color: Theme.textPrimary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                IconButton {
+                    accessible-label: @tr("Close");
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeSm;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+
+            Text {
+                text: root.account.username != "" ? @tr("Are you sure you want to log out of {} ({})?", root.account.name, root.account.username) : @tr("Are you sure you want to log out of {}?", root.account.name);
+                font-size: Theme.body;
+                color: Theme.textSecondary;
+                wrap: word-wrap;
+                vertical-stretch: 1;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacingMd;
+
+                PillButton {
+                    text: @tr("Cancel");
+                    accessible-label: @tr("Cancel Logout");
+                    filled: false;
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                PillButton {
+                    text: @tr("Log out");
+                    accessible-label: @tr("Confirm Logout");
+                    is_destructive: true;
+                    clicked => {
+                        AppCallbacks.account_logout(root.account.package_name, root.account.id);
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+}

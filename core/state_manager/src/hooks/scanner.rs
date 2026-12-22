@@ -11,8 +11,9 @@ use file_scanner::{PlaylistSongId, ScannerHolder};
 use platform_dirs::UserDirs;
 use preferences::{
     keys::{
-        ARTIST_SPLITTER, DEFAULT_ARTIST_SPLITTER, EXCLUDE_MUSIC_PATHS, MUSIC_PATHS,
-        PreferenceItemExt, SCAN_INTERVAL, SCAN_THREADS,
+        ARTIST_SPLITTER, DEFAULT_ARTIST_SPLITTER, DEFAULT_MIN_SONG_DURATION_SECS,
+        EXCLUDE_MUSIC_PATHS, MIN_SONG_DURATION, MUSIC_PATHS, PreferenceItemExt, SCAN_INTERVAL,
+        SCAN_THREADS,
     },
     preferences::PreferenceConfig,
 };
@@ -93,6 +94,15 @@ fn load_artist_splitter(preferences: &PreferenceConfig) -> String {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+fn load_min_song_duration(preferences: &PreferenceConfig) -> i64 {
+    preferences
+        .load(&MIN_SONG_DURATION)
+        .value::<i32>()
+        .unwrap_or(DEFAULT_MIN_SONG_DURATION_SECS)
+        .max(0) as i64
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 async fn sync_music_paths(
     key: String,
     scanner: Arc<ScannerHolder>,
@@ -129,6 +139,7 @@ async fn sync_music_paths(
     scanner.set_exclude_dirs(exclude_dirs);
     scanner.set_scan_threads(threads);
     scanner.set_artist_split(load_artist_splitter(&preferences));
+    scanner.set_min_song_duration(load_min_song_duration(&preferences));
 
     if key == MUSIC_PATHS.id {
         if !scan_dirs.is_empty()
@@ -183,6 +194,7 @@ impl Hook for ScannerHook {
         let database = state_manager.plugins.get::<Database>();
 
         scanner.set_artist_split(load_artist_splitter(&preferences));
+        scanner.set_min_song_duration(load_min_song_duration(&preferences));
         let thumbnail_dir = state_manager.get_cache_dir().join("thumbnails");
         let _ = std::fs::create_dir_all(&thumbnail_dir);
         scanner.set_thumbnail_dir(thumbnail_dir);
@@ -225,27 +237,29 @@ impl Hook for ScannerHook {
             {
                 let scanner = scanner.clone();
                 let preferences = preferences.clone();
-                move |_| {
+                move |key| {
                     let scanner = scanner.clone();
                     let preferences = preferences.clone();
                     tokio::spawn(
                         async move {
-                            let artist_split = load_artist_splitter(&preferences);
-                            scanner.set_artist_split(artist_split);
+                            if key == ARTIST_SPLITTER.id {
+                                let artist_split = load_artist_splitter(&preferences);
+                                scanner.set_artist_split(artist_split);
+                            } else if key == MIN_SONG_DURATION.id {
+                                let min_duration = load_min_song_duration(&preferences);
+                                scanner.set_min_song_duration(min_duration);
+                            }
                             if (!scanner.get_scan_dirs().is_empty() || cfg!(target_os = "android"))
                                 && let Err(e) = scanner.start_scan().await
                             {
-                                tracing::error!(
-                                    "Rescan after artist splitter change failed: {:?}",
-                                    e
-                                );
+                                tracing::error!("Rescan after {} change failed: {:?}", key, e);
                             }
                         }
                         .in_current_span(),
                     );
                 }
             },
-            vec![ARTIST_SPLITTER.id.clone()],
+            vec![ARTIST_SPLITTER.id.clone(), MIN_SONG_DURATION.id.clone()],
         );
 
         let periodic_task = Arc::new(Mutex::new(None));

@@ -3,7 +3,7 @@
     "protoc-gen-prost 0.5.0",
     "slint-lsp 1.19.0"
   ],
-  "checksum": "53505929ba6d56ff2c5b27fa002cbacd1e3beb52609e2d19447caed95653a3d1",
+  "checksum": "984e6fb72ba686bcf50bf79c14a511d0990c838b13b91085f2c369d888072937",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -20585,6 +20585,12 @@
       "package_url": "https://github.com/slint-ui/slint",
       "repository": {
         "Http": {
+          "patch_args": [
+            "-p1"
+          ],
+          "patches": [
+            "@@//patches:i_slint_core_swipe_flush_delayed_press.patch"
+          ],
           "sha256": "9590458a3ba4ad8e66a6b572dbe758cc5d4f84f57e682a097358e4fe0f02b006",
           "url": "https://static.crates.io/crates/i-slint-core/1.19.0/download"
         }

@@ -31,6 +31,10 @@ async fn test_build_song_context_menu_items(
     let items = build_song_context_menu_items(&main_window, state_manager.clone(), &song_models);
 
     assert_eq!(items.row_count(), 4);
+    for i in 0..items.row_count() {
+        let item = items.row_data(i).unwrap();
+        assert!(item.icon.size().width > 0);
+    }
 }
 
 #[rstest]

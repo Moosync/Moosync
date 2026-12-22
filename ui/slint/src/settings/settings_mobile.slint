@@ -7,6 +7,10 @@ import { PathsPageMobile } from "paths_mobile.slint";
 import { SystemPageMobile } from "system_mobile.slint";
 import { ExtensionsPageMobile } from "extensions_mobile.slint";
 import { ThemesPageMobile } from "themes_mobile.slint";
+import { ColorPickerModalState } from "themes_props.slint";
+import {
+    ColorPickerModalMobile,
+} from "../common/color_picker_modal_mobile.slint";
 import { CachePageMobile } from "cache_mobile.slint";
 import { LogsPageMobile } from "logs_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
@@ -250,6 +254,12 @@ export component SettingsMobile inherits Rectangle {
     if ExtensionDetailsState.show_modal: ExtensionDetailsModalMobile {
         close => {
             ExtensionDetailsState.show_modal = false;
+        }
+    }
+
+    if ColorPickerModalState.show_modal: ColorPickerModalMobile {
+        close => {
+            ColorPickerModalState.show_modal = false;
         }
     }
 }

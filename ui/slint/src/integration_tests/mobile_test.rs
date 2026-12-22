@@ -3,11 +3,12 @@ use std::{sync::Arc, time::Duration};
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
-    AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ExtensionDetailsState,
-    ExtensionPreferenceGroup, ExtensionsPreferenceProps, LyricLineModel, MainWindow, OAuthState,
-    Pages, PlayerProps, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps,
-    PreferenceItem, PreferenceType, QueuePageProps, SavePlaylistState, SaveThemeState,
-    SettingsPages, SettingsState, SongModel, SongSelectionState, StatusDotColor, StatusDotItem,
+    AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ColorPickerModalState,
+    ExtensionDetailsState, ExtensionPreferenceGroup, ExtensionsPreferenceProps, LogoutConfirmState,
+    LyricLineModel, MainWindow, OAuthState, Pages, PlayerProps, PlaylistContentPageProps,
+    PlaylistModel, PlaylistsPageProps, PreferenceItem, PreferenceType, QueuePageProps, RgbaColor,
+    SavePlaylistState, SaveThemeState, SettingsPages, SettingsState, SongModel, SongSelectionState,
+    StatusDotColor, StatusDotItem, Theme, ThemeConstant, ThemesPageProps, TopBarProps,
     test_utils::integration::{
         ExtensionFixture, click_element, create_test_song, integration_test, parameterized_test,
         wait_until, wait_until_async, wait_until_timeout,
@@ -3140,7 +3141,644 @@ async fn do_mobile_extension_settings_status_group_no_overflow(
     );
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_rapid_consecutive_vertical_scrolls(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..30)
+        .map(|i| {
+            create_test_song(
+                &format!("rs_{i}"),
+                &format!("Rapid Scroll {i}"),
+                "Alb",
+                "Art",
+            )
+        })
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Rapid Scroll 3").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row3 = ElementHandle::find_by_accessible_label(&main_window, "Rapid Scroll 3")
+        .next()
+        .unwrap();
+    let pos = row3.absolute_position();
+    let size = row3.size();
+    let init_row3_y = pos.y;
+    let start_x = pos.x + 200.0;
+    let start_y = pos.y + size.height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=5 {
+        let t = step as f32 / 5.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x, start_y - 160.0 * t),
+        });
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x, start_y - 160.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    let after_first_y = ElementHandle::find_by_accessible_label(&main_window, "Rapid Scroll 3")
+        .next()
+        .map(|h| h.absolute_position().y);
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=5 {
+        let t = step as f32 / 5.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x, start_y - 180.0 * t),
+        });
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x, start_y - 180.0),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let second_progressed =
+        wait_until_timeout(
+            Duration::from_secs(2),
+            || match ElementHandle::find_by_accessible_label(&main_window, "Rapid Scroll 3").next()
+            {
+                None => true,
+                Some(h) => {
+                    let first_y = after_first_y.unwrap_or(init_row3_y);
+                    h.absolute_position().y < first_y - 80.0
+                }
+            },
+        )
+        .await;
+
+    assert!(
+        after_first_y.is_none_or(|y| y < init_row3_y - 40.0),
+        "first fast flick should scroll upward (init={init_row3_y}, after_first={after_first_y:?})"
+    );
+    assert!(second_progressed);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_queue_drag_handle_reorders_without_scrolling(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let songs: Vec<_> = (0..15)
+        .map(|i| create_test_song(&format!("dr_{i}"), &format!("Drag Song {i}"), "Alb", "Art"))
+        .collect();
+    let song_models: Vec<SongModel> = songs.iter().cloned().map(SongModel::from).collect();
+    let ph = state_manager.get_player_handler();
+    ph.add_to_queue(songs).await;
+    main_window
+        .global::<QueuePageProps>()
+        .set_queue(ModelRc::new(VecModel::from(song_models)));
+    main_window.global::<QueuePageProps>().set_active_tab(1);
+    main_window.global::<QueuePageProps>().set_show_queue(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Drag Song 0").count() == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Drag Song 2").count() == 1
+    })
+    .await;
+    assert!(ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let row0 = ElementHandle::find_by_accessible_label(&main_window, "Drag Song 0")
+        .next()
+        .unwrap();
+    let row2 = ElementHandle::find_by_accessible_label(&main_window, "Drag Song 2")
+        .next()
+        .unwrap();
+    let start_x = row0.absolute_position().x + 16.0;
+    let start_y = row0.absolute_position().y + row0.size().height / 2.0;
+    let init_row0_y = row0.absolute_position().y;
+    let target_y = row2.absolute_position().y + row2.size().height / 2.0;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=6 {
+        let t = step as f32 / 6.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(start_x, start_y + (target_y - start_y) * t),
+        });
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(start_x, target_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let reordered = wait_until_timeout(Duration::from_secs(2), || {
+        main_window
+            .global::<QueuePageProps>()
+            .get_queue()
+            .row_data(2)
+            .is_some_and(|s| s.title == "Drag Song 0")
+    })
+    .await;
+
+    assert!(reordered);
+    let backend_queue = ph.player_data.get_queue();
+    assert_eq!(
+        backend_queue[2]
+            .song
+            .as_ref()
+            .and_then(|s| s.title.as_deref()),
+        Some("Drag Song 0")
+    );
+    let after_row0_y = ElementHandle::find_by_accessible_label(&main_window, "Drag Song 1")
+        .next()
+        .map(|h| h.absolute_position().y)
+        .unwrap_or(0.0);
+    assert!((after_row0_y - init_row0_y).abs() < 8.0);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_song_extension_icon_vertically_centered(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let mut song = create_test_song("mob_vc", "Centered Track", "Alb", "Art");
+    song.song.as_mut().unwrap().extension = Some("test.ext".to_string());
+    main_window
+        .global::<PlayerProps>()
+        .set_current_song(SongModel::from(song));
+    let found = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Extension Icon").count() == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Centered Track").count() == 1
+    })
+    .await;
+    assert!(found);
+
+    let title = ElementHandle::find_by_accessible_label(&main_window, "Centered Track")
+        .next()
+        .unwrap();
+    let icon = ElementHandle::find_by_accessible_label(&main_window, "Extension Icon")
+        .next()
+        .unwrap();
+    let title_mid_y = title.absolute_position().y + title.size().height / 2.0;
+    let icon_mid_y = icon.absolute_position().y + icon.size().height / 2.0;
+
+    assert!(
+        (icon_mid_y - title_mid_y).abs() <= 2.5,
+        "extension icon mid_y ({icon_mid_y}) should align with title mid_y ({title_mid_y})"
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_playlist_extension_icon_size(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let playlist = PlaylistModel {
+        id: "pl_ext_1".into(),
+        title: "Ext Playlist".into(),
+        extension: "app.moosync.sample".into(),
+        ..Default::default()
+    };
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::Playlists);
+    let page_ready =
+        wait_until(|| main_window.global::<AppProps>().get_active_page() == Pages::Playlists).await;
+    assert!(page_ready);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    main_window
+        .global::<PlaylistsPageProps>()
+        .set_playlists(ModelRc::new(VecModel::from(vec![playlist])));
+    let found = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Playlist Extension Icon").count()
+            == 1
+    })
+    .await;
+    assert!(found);
+
+    let icon = ElementHandle::find_by_accessible_label(&main_window, "Playlist Extension Icon")
+        .next()
+        .unwrap();
+    let size = icon.size();
+
+    assert!(
+        size.width >= 18.0 && size.height >= 18.0,
+        "playlist extension icon should be >= 18px (got {}x{})",
+        size.width,
+        size.height
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_account_extension_icon_fills_circle(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let _ext = ExtensionFixture::new(&state_manager).await;
+    let account = slint_app::AccountItem {
+        id: "acc_fill".into(),
+        name: "Sample".into(),
+        package_name: "app.moosync.sample".into(),
+        ..Default::default()
+    };
+    main_window
+        .global::<AccountsProps>()
+        .set_accounts(ModelRc::new(VecModel::from(vec![account])));
+    main_window
+        .global::<AccountsProps>()
+        .set_show_accounts(true);
+    let opened = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Account Extension Icon").count() == 1
+    })
+    .await;
+    assert!(opened);
+
+    let icon = ElementHandle::find_by_accessible_label(&main_window, "Account Extension Icon")
+        .next()
+        .unwrap();
+    let size = icon.size();
+
+    assert!(
+        size.width >= 20.0 && size.height >= 20.0,
+        "account extension icon should be >= 20px fallback or 40px custom (got {}x{})",
+        size.width,
+        size.height
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_search_bar_close_animates_reverse(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let search_btn = ElementHandle::find_by_accessible_label(&main_window, "Search")
+        .next()
+        .unwrap();
+    click_element(&search_btn).await;
+    let opened = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Close Search").count() == 1
+    })
+    .await;
+    assert!(opened);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let close_btn = ElementHandle::find_by_accessible_label(&main_window, "Close Search")
+        .next()
+        .unwrap();
+    let settled_x = close_btn.absolute_position().x;
+
+    click_element(&close_btn).await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let mid_close_x = ElementHandle::find_by_accessible_label(&main_window, "Close Search")
+        .next()
+        .map(|h| h.absolute_position().x);
+    let fully_closed = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Close Search").count() == 0
+    })
+    .await;
+
+    assert!(
+        mid_close_x.is_some_and(|x| x > settled_x),
+        "expected reverse slide animation (settled_x={settled_x}, mid_close_x={mid_close_x:?})"
+    );
+    assert!(fully_closed);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_back_closes_search_bar_before_page_navigation(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::AllSongs);
+    let _ =
+        wait_until(|| main_window.global::<AppProps>().get_active_page() == Pages::AllSongs).await;
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::Albums);
+    let _ =
+        wait_until(|| main_window.global::<AppProps>().get_active_page() == Pages::Albums).await;
+    let search_btn = ElementHandle::find_by_accessible_label(&main_window, "Search")
+        .next()
+        .unwrap();
+    click_element(&search_btn).await;
+    let opened = wait_until(|| main_window.global::<TopBarProps>().get_is_search_open()).await;
+    assert!(opened);
+
+    main_window.global::<AppCallbacks>().invoke_navigate_back();
+    let search_closed =
+        wait_until(|| !main_window.global::<TopBarProps>().get_is_search_open()).await;
+    let page_after_first = main_window.global::<AppProps>().get_active_page();
+    main_window.global::<AppCallbacks>().invoke_navigate_back();
+    let navigated_back =
+        wait_until(|| main_window.global::<AppProps>().get_active_page() == Pages::AllSongs).await;
+
+    assert!(search_closed);
+    assert_eq!(page_after_first, Pages::Albums);
+    assert!(navigated_back);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_accounts_logout_confirmation_cancel_and_confirm(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let _ext = ExtensionFixture::new(&state_manager).await;
+    let account = slint_app::AccountItem {
+        id: "sample_spotify".into(),
+        name: "Spotify".into(),
+        username: "SampleUser".into(),
+        package_name: "app.moosync.sample".into(),
+        logged_in: true,
+        ..Default::default()
+    };
+    main_window
+        .global::<AccountsProps>()
+        .set_accounts(ModelRc::new(VecModel::from(vec![account])));
+    main_window
+        .global::<AccountsProps>()
+        .set_show_accounts(true);
+    let row_ready = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Logout").count() == 1
+    })
+    .await;
+    assert!(row_ready);
+
+    let logout_row = ElementHandle::find_by_accessible_label(&main_window, "Logout")
+        .next()
+        .unwrap();
+    click_element(&logout_row).await;
+    let modal_shown = wait_until(|| {
+        main_window.global::<LogoutConfirmState>().get_show_modal()
+            && ElementHandle::find_by_accessible_label(&main_window, "Cancel Logout").count() == 1
+    })
+    .await;
+    assert!(modal_shown);
+    let cancel_btn = ElementHandle::find_by_accessible_label(&main_window, "Cancel Logout")
+        .next()
+        .unwrap();
+    click_element(&cancel_btn).await;
+    let dismissed =
+        wait_until(|| !main_window.global::<LogoutConfirmState>().get_show_modal()).await;
+    assert!(dismissed);
+
+    main_window
+        .global::<AccountsProps>()
+        .set_show_accounts(true);
+    let row_ready_again = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Logout").count() == 1
+    })
+    .await;
+    assert!(row_ready_again);
+    let logout_row_again = ElementHandle::find_by_accessible_label(&main_window, "Logout")
+        .next()
+        .unwrap();
+    click_element(&logout_row_again).await;
+    let modal_shown_again = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Confirm Logout").count() == 1
+    })
+    .await;
+    assert!(modal_shown_again);
+    let confirm_btn = ElementHandle::find_by_accessible_label(&main_window, "Confirm Logout")
+        .next()
+        .unwrap();
+    click_element(&confirm_btn).await;
+    let confirmed_closed = wait_until(|| {
+        !main_window.global::<LogoutConfirmState>().get_show_modal()
+            && ElementHandle::find_by_accessible_label(&main_window, "Confirm Logout").count() == 0
+    })
+    .await;
+
+    assert!(confirmed_closed);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_advanced_styling_no_horizontal_overflow_and_left_aligned(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window
+        .window()
+        .set_size(slint::LogicalSize::new(400.0, 760.0));
+    let long_color_name = "veryLongMobileThemeColorConstantName";
+    let long_size_name = "mobileBottomNavButtonPaddingBottomExtraLong";
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Themes);
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    let adv_ready = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Advanced Styling").count() == 1
+    })
+    .await;
+    assert!(adv_ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    main_window
+        .global::<ThemesPageProps>()
+        .set_theme_constants(ModelRc::new(VecModel::from(vec![
+            ThemeConstant {
+                name: long_color_name.into(),
+                value: "rgba(101,203,136,1)".into(),
+                is_color: true,
+                color_value: RgbaColor {
+                    r: 101.0,
+                    g: 203.0,
+                    b: 136.0,
+                    a: 1.0,
+                },
+            },
+            ThemeConstant {
+                name: long_size_name.into(),
+                value: "12px".into(),
+                is_color: false,
+                color_value: RgbaColor::default(),
+            },
+        ])));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let adv_header = ElementHandle::find_by_accessible_label(&main_window, "Advanced Styling")
+        .next()
+        .unwrap();
+    click_element(&adv_header).await;
+    let expanded = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, &format!("{long_color_name} label"))
+            .count()
+            == 1
+            && ElementHandle::find_by_accessible_label(&main_window, long_size_name).count() == 1
+    })
+    .await;
+    assert!(expanded);
+
+    let win_w = main_window.window().size().width as f32 / main_window.window().scale_factor();
+    let color_label =
+        ElementHandle::find_by_accessible_label(&main_window, &format!("{long_color_name} label"))
+            .next()
+            .unwrap();
+    let color_swatch =
+        ElementHandle::find_by_accessible_label(&main_window, &format!("{long_color_name} swatch"))
+            .next()
+            .unwrap();
+    let num_label = ElementHandle::find_by_accessible_label(&main_window, long_size_name)
+        .next()
+        .unwrap();
+    let num_input =
+        ElementHandle::find_by_accessible_label(&main_window, &format!("{long_size_name} input"))
+            .next()
+            .unwrap();
+
+    assert!(color_swatch.absolute_position().x + color_swatch.size().width <= win_w);
+    assert!(num_input.absolute_position().x + num_input.size().width <= win_w);
+    assert!(color_label.absolute_position().x < color_swatch.absolute_position().x);
+    assert!(num_label.absolute_position().x < num_input.absolute_position().x);
+    assert!(color_label.absolute_position().x < win_w * 0.2);
+    assert!(num_label.absolute_position().x < win_w * 0.2);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_color_picker_modal_drag_updates_color_without_scrolling(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window
+        .window()
+        .set_size(slint::LogicalSize::new(400.0, 760.0));
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Themes);
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    let adv_ready = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Advanced Styling").count() == 1
+    })
+    .await;
+    assert!(adv_ready);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    main_window
+        .global::<ThemesPageProps>()
+        .set_theme_constants(ModelRc::new(VecModel::from(vec![ThemeConstant {
+            name: "accent".into(),
+            value: "rgba(101,203,136,1)".into(),
+            is_color: true,
+            color_value: RgbaColor {
+                r: 101.0,
+                g: 203.0,
+                b: 136.0,
+                a: 1.0,
+            },
+        }])));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let adv_header = ElementHandle::find_by_accessible_label(&main_window, "Advanced Styling")
+        .next()
+        .unwrap();
+    click_element(&adv_header).await;
+    let row_ready = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "accent").count() == 1
+    })
+    .await;
+    assert!(row_ready);
+    let row = ElementHandle::find_by_accessible_label(&main_window, "accent")
+        .next()
+        .unwrap();
+    click_element(&row).await;
+    let modal_ready = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Color Saturation and Value").count()
+            == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Color Hue").count() == 1
+    })
+    .await;
+    assert!(modal_ready);
+    let initial_color = main_window
+        .global::<ColorPickerModalState>()
+        .get_color_value();
+    let sv = ElementHandle::find_by_accessible_label(&main_window, "Color Saturation and Value")
+        .next()
+        .unwrap();
+    let init_sv_y = sv.absolute_position().y;
+    let start_x = sv.absolute_position().x + sv.size().width * 0.25;
+    let start_y = sv.absolute_position().y + sv.size().height * 0.25;
+    let end_x = sv.absolute_position().x + sv.size().width * 0.85;
+    let end_y = sv.absolute_position().y + sv.size().height * 0.85;
+    let window = main_window.window();
+
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(start_x, start_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(
+                start_x + (end_x - start_x) * t,
+                start_y + (end_y - start_y) * t,
+            ),
+        });
+    }
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(end_x, end_y),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    let updated = wait_until_timeout(Duration::from_secs(2), || {
+        let c = main_window
+            .global::<ColorPickerModalState>()
+            .get_color_value();
+        (c.r - initial_color.r).abs() > 1.0
+            || (c.g - initial_color.g).abs() > 1.0
+            || (c.b - initial_color.b).abs() > 1.0
+    })
+    .await;
+    let after_sv_y =
+        ElementHandle::find_by_accessible_label(&main_window, "Color Saturation and Value")
+            .next()
+            .unwrap()
+            .absolute_position()
+            .y;
+    let done_btn = ElementHandle::find_by_accessible_label(&main_window, "Close Color Picker")
+        .next()
+        .unwrap();
+    click_element(&done_btn).await;
+    let closed = wait_until(|| {
+        !main_window
+            .global::<ColorPickerModalState>()
+            .get_show_modal()
+            && ElementHandle::find_by_accessible_label(&main_window, "Color Saturation and Value")
+                .count()
+                == 0
+    })
+    .await;
+
+    assert!(updated);
+    assert!((after_sv_y - init_sv_y).abs() < 1.0);
+    assert!(closed);
+    let _ = main_window.global::<Theme>().get_accent();
+}
+
 integration_test!(
+    test_mobile_queue_rapid_consecutive_vertical_scrolls => do_mobile_queue_rapid_consecutive_vertical_scrolls,
+    test_mobile_queue_drag_handle_reorders_without_scrolling => do_mobile_queue_drag_handle_reorders_without_scrolling,
+    test_mobile_song_extension_icon_vertically_centered => do_mobile_song_extension_icon_vertically_centered,
+    test_mobile_playlist_extension_icon_size => do_mobile_playlist_extension_icon_size,
+    test_mobile_account_extension_icon_fills_circle => do_mobile_account_extension_icon_fills_circle,
+    test_mobile_search_bar_close_animates_reverse => do_mobile_search_bar_close_animates_reverse,
+    test_mobile_back_closes_search_bar_before_page_navigation => do_mobile_back_closes_search_bar_before_page_navigation,
+    test_mobile_accounts_logout_confirmation_cancel_and_confirm => do_mobile_accounts_logout_confirmation_cancel_and_confirm,
+    test_mobile_advanced_styling_no_horizontal_overflow_and_left_aligned => do_mobile_advanced_styling_no_horizontal_overflow_and_left_aligned,
+    test_mobile_color_picker_modal_drag_updates_color_without_scrolling => do_mobile_color_picker_modal_drag_updates_color_without_scrolling,
     test_mobile_topbar_search_toggle => do_mobile_topbar_search_toggle,
     test_mobile_topbar_accounts_toggle => do_mobile_topbar_accounts_toggle,
     test_mobile_accounts_popup_settings_click => do_mobile_accounts_popup_settings_click,

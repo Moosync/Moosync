@@ -4,7 +4,7 @@ import { Utils } from "../utils.slint";
 import { Button } from "button.slint";
 import { AppCallbacks } from "../callbacks.slint";
 
-import { AccountsProps } from "accounts_props.slint";
+import { AccountsProps, LogoutConfirmState } from "accounts_props.slint";
 
 export component AccountItemButton inherits Button {
     in property <AccountItem> item;
@@ -31,8 +31,8 @@ export component AccountItemButton inherits Button {
 
             Image {
                 source: Utils.extension_icon_for(root.item.package_name);
-                width: Theme.iconSizeMd;
-                height: Theme.iconSizeMd;
+                width: Theme.iconSizeLg;
+                height: Theme.iconSizeLg;
                 image-fit: contain;
             }
         }
@@ -52,8 +52,8 @@ export component AccountItemButton inherits Button {
         }
 
         Rectangle {
-            width: Theme.iconSizeMd;
-            height: Theme.iconSizeMd;
+            width: Theme.iconSizeLg;
+            height: Theme.iconSizeLg;
         }
     }
 }
@@ -90,7 +90,8 @@ export component AccountsPopupContent inherits Rectangle {
             item: item;
             clicked => {
                 if (item.logged_in) {
-                    AppCallbacks.account_logout(item.package_name, item.id);
+                    LogoutConfirmState.account = item;
+                    LogoutConfirmState.show_modal = true;
                 } else {
                     AppCallbacks.account_login(item.package_name, item.id);
                 }

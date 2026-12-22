@@ -14,8 +14,8 @@ use types::{player::AudioCacheStatus, subscription::SubscriberList};
 use url::Url;
 
 use super::downloader::{
-    CacheDownloader, DEFAULT_USER_AGENT, META_PERSIST_INTERVAL_CHUNKS, SessionShared,
-    finalize_completed_stream, is_grace_expired, record_fatal_error, write_chunk_blocking,
+    CacheDownloader, CacheState, DEFAULT_USER_AGENT, META_PERSIST_INTERVAL_CHUNKS, SessionShared,
+    is_grace_expired, record_fatal_error, write_chunk_blocking,
 };
 
 /// Returns `true` when `url` points to an HLS `.m3u8` playlist path.
@@ -71,12 +71,128 @@ pub(crate) fn parse_vod_segments(playlist_url: &str, body: &str) -> Option<Vec<S
     Some(segments)
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+fn parse_map_uri(line: &str) -> Option<&str> {
+    let attrs = line.strip_prefix("#EXT-X-MAP:")?;
+    if attrs.to_ascii_uppercase().contains("BYTERANGE=") {
+        return None;
+    }
+    let after_uri = attrs.split_once("URI=\"")?.1;
+    let uri = after_uri.split_once('"')?.0;
+    if uri.is_empty() {
+        return None;
+    }
+    Some(uri)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn is_cenc_ctr_key_line(line: &str) -> bool {
+    let Some(attrs) = line.strip_prefix("#EXT-X-KEY:") else {
+        return false;
+    };
+    attrs
+        .split(',')
+        .any(|attr| attr.trim().eq_ignore_ascii_case("METHOD=SAMPLE-AES-CTR"))
+}
+
+/// Parses an unencrypted fMP4 VOD HLS media playlist (`#EXT-X-MAP`) into the
+/// init segment URL followed by resolved media segment URLs.
+///
+/// Returns `None` for master playlists, live playlists (without
+/// `#EXT-X-ENDLIST`), encrypted playlists (`#EXT-X-KEY`), byterange maps,
+/// playlists with multiple `#EXT-X-MAP` tags, or playlists without
+/// `#EXT-X-MAP`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn parse_fmp4_vod_segments(playlist_url: &str, body: &str) -> Option<Vec<String>> {
+    parse_fmp4_vod_segments_with_key(playlist_url, body, false)
+}
+
+/// Parses an fMP4 VOD HLS media playlist (`#EXT-X-MAP`) into the init segment
+/// URL followed by resolved media segment URLs, allowing
+/// `METHOD=SAMPLE-AES-CTR` (`#EXT-X-KEY`) only when `allow_cenc_ctr` is `true`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn parse_fmp4_vod_segments_with_key(
+    playlist_url: &str,
+    body: &str,
+    allow_cenc_ctr: bool,
+) -> Option<Vec<String>> {
+    let base_url = Url::parse(playlist_url).ok()?;
+    let mut has_header = false;
+    let mut has_endlist = false;
+    let mut init_uri: Option<String> = None;
+    let mut segments = Vec::new();
+
+    for raw_line in body.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            // Skip blank lines in playlist.
+        } else if line == "#EXTM3U" {
+            has_header = true;
+        } else if line == "#EXT-X-ENDLIST" {
+            has_endlist = true;
+        } else if line.starts_with("#EXT-X-STREAM-INF") {
+            return None;
+        } else if line.starts_with("#EXT-X-KEY") {
+            if !(allow_cenc_ctr && is_cenc_ctr_key_line(line)) {
+                return None;
+            }
+        } else if line.starts_with("#EXT-X-MAP:") {
+            if init_uri.is_some() {
+                return None;
+            }
+            let uri = parse_map_uri(line)?;
+            let resolved = base_url.join(uri).ok()?;
+            init_uri = Some(resolved.into());
+        } else if !line.starts_with('#') {
+            let resolved = base_url.join(line).ok()?;
+            segments.push(resolved.into());
+        }
+    }
+
+    let init = init_uri?;
+    if !has_header || !has_endlist || segments.is_empty() {
+        return None;
+    }
+
+    let mut all_segments = Vec::with_capacity(segments.len() + 1);
+    all_segments.push(init);
+    all_segments.extend(segments);
+    Some(all_segments)
+}
+
 struct HlsChunkWriter {
     shared: Arc<SessionShared>,
     chunk_size: usize,
     next_chunk_idx: usize,
     pending: Vec<u8>,
     chunks_since_persist: usize,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn finalize_hls_cache_state(
+    cache_state: &mut CacheState,
+    trailing: Option<(usize, Arc<Vec<u8>>)>,
+    download_started: Instant,
+) -> IoResult<()> {
+    if let Some((chunk_idx, data)) = trailing {
+        cache_state.store.write_chunk_arc(chunk_idx, data)?;
+    }
+    if let Ok(len) = cache_state.store.file_len() {
+        cache_state.store.meta.total_size = Some(len);
+    }
+    cache_state.store.meta.check_complete();
+    if cache_state.store.meta.complete {
+        info!(
+            total_bytes = cache_state.store.meta.total_size.unwrap_or(0),
+            total_elapsed_ms = download_started.elapsed().as_secs_f64() * 1000.0,
+            "Audio cache download complete"
+        );
+    }
+    if let Err(err) = cache_state.store.persist_meta() {
+        error!("Failed to persist HLS cache meta: {:?}", err);
+    }
+    cache_state.stream_eof = true;
+    Ok(())
 }
 
 impl HlsChunkWriter {
@@ -108,13 +224,31 @@ impl HlsChunkWriter {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn flush_remaining(&mut self) -> IoResult<()> {
-        if self.pending.is_empty() {
-            return Ok(());
+    async fn flush_and_finalize(&mut self, download_started: Instant) -> IoResult<()> {
+        let trailing = if self.pending.is_empty() {
+            None
+        } else {
+            let chunk_idx = self.next_chunk_idx;
+            self.next_chunk_idx += 1;
+            Some((chunk_idx, Arc::new(take(&mut self.pending))))
+        };
+
+        let is_in_memory = self.shared.state.lock().unwrap().store.is_in_memory();
+        if is_in_memory {
+            let mut cache_state = self.shared.state.lock().unwrap();
+            finalize_hls_cache_state(&mut cache_state, trailing, download_started)?;
+            self.shared.condvar.notify_all();
+        } else {
+            let shared_clone = Arc::clone(&self.shared);
+            tokio::task::spawn_blocking(move || {
+                let mut cache_state = shared_clone.state.lock().unwrap();
+                finalize_hls_cache_state(&mut cache_state, trailing, download_started)?;
+                shared_clone.condvar.notify_all();
+                Ok::<(), IoError>(())
+            })
+            .await
+            .map_err(IoError::other)??;
         }
-        let trailing = take(&mut self.pending);
-        write_chunk_blocking(&self.shared, self.next_chunk_idx, trailing, false).await?;
-        self.next_chunk_idx += 1;
         Ok(())
     }
 }
@@ -132,7 +266,11 @@ fn should_stop_hls_download(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_vod_segments(client: &Client, url: &str) -> Option<Vec<String>> {
+async fn fetch_vod_segments(
+    client: &Client,
+    url: &str,
+    allow_cenc_ctr: bool,
+) -> Option<Vec<String>> {
     let response = match client
         .get(url)
         .header(USER_AGENT, DEFAULT_USER_AGENT)
@@ -162,6 +300,7 @@ async fn fetch_vod_segments(client: &Client, url: &str) -> Option<Vec<String>> {
     };
 
     parse_vod_segments(url, &body)
+        .or_else(|| parse_fmp4_vod_segments_with_key(url, &body, allow_cenc_ctr))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -201,7 +340,6 @@ async fn download_hls_segments(
         }
     }
 
-    writer.flush_remaining().await?;
     Ok(true)
 }
 
@@ -212,6 +350,9 @@ pub(crate) struct HlsCacheDownloader;
 impl CacheDownloader for HlsCacheDownloader {
     #[tracing::instrument(level = "debug", skip_all)]
     fn can_download(&self, url: &str) -> bool { is_hls_url(url) }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn seekable_while_downloading(&self) -> bool { false }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn download(
@@ -239,7 +380,15 @@ async fn try_run_hls_downloader(
     on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
 ) -> bool {
     let client = Client::new();
-    let Some(segments) = fetch_vod_segments(&client, url).await else {
+    let allow_cenc_ctr = shared
+        .state
+        .lock()
+        .unwrap()
+        .store
+        .meta
+        .decryption_key_hash
+        .is_some();
+    let Some(segments) = fetch_vod_segments(&client, url, allow_cenc_ctr).await else {
         return false;
     };
 
@@ -258,12 +407,9 @@ async fn try_run_hls_downloader(
     let mut writer = HlsChunkWriter::new(Arc::clone(shared), chunk_size);
     match download_hls_segments(&client, &segments, shared, &mut writer).await {
         Ok(true) => {
-            let mut cache_state = shared.state.lock().unwrap();
-            if let Ok(len) = cache_state.store.file_len() {
-                cache_state.store.meta.total_size = Some(len);
+            if let Err(err) = writer.flush_and_finalize(download_started).await {
+                record_fatal_error(shared, url, &err);
             }
-            drop(cache_state);
-            finalize_completed_stream(shared, download_started);
         }
         Ok(false) => {
             debug!("VOD HLS audio cache download stopped before completion");

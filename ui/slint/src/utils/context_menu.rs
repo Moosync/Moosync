@@ -20,8 +20,9 @@ use super::{
     navigation::{goto_album, goto_artist},
 };
 use crate::{
-    AlbumModel, AppProps, ArtistModel, ContextMenuItem, ContextMenuItems, ContextSubMenuItem,
-    GenreModel, MainWindow, Pages, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps,
+    AlbumContentPageProps, AlbumModel, AppCallbacks, AppProps, ArtistContentPageProps, ArtistModel,
+    ContextMenuItem, ContextMenuItems, ContextSubMenuItem, ExtensionProviderItem, GenreModel,
+    MainWindow, Pages, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps,
     SavePlaylistState, SongModel,
 };
 
@@ -34,6 +35,8 @@ pub const PREFIX_GOTO_ARTIST: &str = "goto_artist:";
 pub const ACTION_GOTO_ARTIST: &str = "goto_artist";
 pub const PREFIX_GOTO: &str = "goto_";
 pub const PREFIX_EXTENSION: &str = "extension:";
+pub const ACTION_EXTENSIONS: &str = "extensions";
+pub const PREFIX_TOGGLE_EXTENSION: &str = "toggle_extension:";
 pub const ACTION_PLAY_NOW: &str = "play_now";
 pub const ACTION_PLAY_NEXT: &str = "play_next";
 pub const ACTION_CLEAR_QUEUE_AND_PLAY: &str = "clear_queue_and_play";
@@ -90,7 +93,107 @@ fn make_context_sub_item(
         action_id: action_id.into(),
         title: title.into(),
         icon,
+        extension_package: SharedString::default(),
+        checkable: false,
+        checked: false,
     }
+}
+
+/// Appends a checkable "Extensions" submenu when extension providers exist.
+#[tracing::instrument(level = "debug", skip_all)]
+fn attach_extensions_submenu(
+    items: &mut Vec<ContextMenuItem>,
+    main_window: &MainWindow,
+    providers: &ModelRc<ExtensionProviderItem>,
+) {
+    if providers.row_count() == 0 {
+        return;
+    }
+
+    let menu_items = main_window.global::<ContextMenuItems>();
+    let sub_items: Vec<ContextSubMenuItem> = (0..providers.row_count())
+        .filter_map(|i| providers.row_data(i))
+        .map(|provider| ContextSubMenuItem {
+            action_id: format!("{PREFIX_TOGGLE_EXTENSION}{}", provider.id).into(),
+            title: provider.name,
+            icon: Image::default(),
+            extension_package: provider.id,
+            checkable: true,
+            checked: provider.enabled,
+        })
+        .collect();
+
+    if sub_items.is_empty() {
+        return;
+    }
+
+    let title = menu_items.invoke_get_extensions_title();
+    let icon = menu_items.invoke_get_extensions_icon();
+    items.push(make_context_submenu_item(
+        ACTION_EXTENSIONS,
+        title,
+        icon,
+        sub_items,
+    ));
+}
+
+/// Looks up whether an extension provider is currently enabled in a model.
+#[tracing::instrument(level = "debug", skip_all)]
+fn find_provider_enabled(providers: &ModelRc<ExtensionProviderItem>, pkg: &str) -> Option<bool> {
+    (0..providers.row_count())
+        .filter_map(|i| providers.row_data(i))
+        .find(|p| p.id == pkg)
+        .map(|p| p.enabled)
+}
+
+/// Handles a `toggle_extension:<pkg>` action for the active content page.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn handle_toggle_extension_context_action(
+    main_window_weak: &Weak<MainWindow>,
+    action: &str,
+) -> bool {
+    let Some(pkg) = action.strip_prefix(PREFIX_TOGGLE_EXTENSION) else {
+        return false;
+    };
+    let Some(main_window) = main_window_weak.upgrade() else {
+        return true;
+    };
+
+    let callbacks = main_window.global::<AppCallbacks>();
+    match main_window.global::<AppProps>().get_active_page() {
+        Pages::ArtistContent => {
+            let providers = main_window
+                .global::<ArtistContentPageProps>()
+                .get_extension_providers();
+            if let Some(enabled) = find_provider_enabled(&providers, pkg) {
+                callbacks.invoke_toggle_artist_content_extension(pkg.into(), !enabled);
+            }
+        }
+        Pages::AlbumContent => {
+            let providers = main_window
+                .global::<AlbumContentPageProps>()
+                .get_extension_providers();
+            if let Some(enabled) = find_provider_enabled(&providers, pkg) {
+                callbacks.invoke_toggle_album_content_extension(pkg.into(), !enabled);
+            }
+        }
+        Pages::PlaylistContent => {
+            let providers = main_window
+                .global::<PlaylistContentPageProps>()
+                .get_extension_providers();
+            if let Some(enabled) = find_provider_enabled(&providers, pkg) {
+                callbacks.invoke_toggle_playlist_content_extension(pkg.into(), !enabled);
+            }
+        }
+        other => {
+            tracing::debug!(
+                "Ignoring toggle_extension action for '{}' on non-content page {:?}",
+                pkg,
+                other
+            );
+        }
+    }
+    true
 }
 
 /// Creates a top-level context menu item with a populated submenu.
@@ -341,7 +444,13 @@ pub fn build_playlist_context_menu_items(
     playlist_models: &ModelRc<PlaylistModel>,
 ) -> ModelRc<ContextMenuItem> {
     let menu_items = main_window.global::<ContextMenuItems>();
-    let all_items = menu_items.invoke_get_playlists_items().into_vec();
+    let mut all_items = menu_items.invoke_get_playlists_items().into_vec();
+    if main_window.global::<AppProps>().get_active_page() == Pages::PlaylistContent {
+        let providers = main_window
+            .global::<PlaylistContentPageProps>()
+            .get_extension_providers();
+        attach_extensions_submenu(&mut all_items, main_window, &providers);
+    }
 
     let vec_model = Rc::new(VecModel::from(all_items));
     let model_rc = ModelRc::new(vec_model.clone());
@@ -813,7 +922,13 @@ pub fn build_album_context_menu_items(
     _album_models: &ModelRc<AlbumModel>,
 ) -> ModelRc<ContextMenuItem> {
     let menu_items = main_window.global::<ContextMenuItems>();
-    let items = menu_items.invoke_get_all_songs_items().into_vec();
+    let mut items = menu_items.invoke_get_all_songs_items().into_vec();
+    if main_window.global::<AppProps>().get_active_page() == Pages::AlbumContent {
+        let providers = main_window
+            .global::<AlbumContentPageProps>()
+            .get_extension_providers();
+        attach_extensions_submenu(&mut items, main_window, &providers);
+    }
     let vec_model = Rc::new(VecModel::from(items));
     let model_rc = ModelRc::new(vec_model.clone());
     attach_playlist_submenu(vec_model, main_window.as_weak(), state_manager.clone());
@@ -828,6 +943,9 @@ pub fn dispatch_album_context_action(
     album_models: &ModelRc<AlbumModel>,
     action_id: &str,
 ) {
+    if handle_toggle_extension_context_action(main_window_weak, action_id) {
+        return;
+    }
     let albums: Vec<Album> = album_models
         .into_vec()
         .into_iter()
@@ -883,7 +1001,13 @@ pub fn build_artist_context_menu_items(
     _artist_models: &ModelRc<ArtistModel>,
 ) -> ModelRc<ContextMenuItem> {
     let menu_items = main_window.global::<ContextMenuItems>();
-    let items = menu_items.invoke_get_all_songs_items().into_vec();
+    let mut items = menu_items.invoke_get_all_songs_items().into_vec();
+    if main_window.global::<AppProps>().get_active_page() == Pages::ArtistContent {
+        let providers = main_window
+            .global::<ArtistContentPageProps>()
+            .get_extension_providers();
+        attach_extensions_submenu(&mut items, main_window, &providers);
+    }
     let vec_model = Rc::new(VecModel::from(items));
     let model_rc = ModelRc::new(vec_model.clone());
     attach_playlist_submenu(vec_model, main_window.as_weak(), state_manager.clone());
@@ -898,6 +1022,9 @@ pub fn dispatch_artist_context_action(
     artist_models: &ModelRc<ArtistModel>,
     action_id: &str,
 ) {
+    if handle_toggle_extension_context_action(main_window_weak, action_id) {
+        return;
+    }
     let artists: Vec<Artist> = artist_models
         .into_vec()
         .into_iter()

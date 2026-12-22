@@ -284,6 +284,12 @@ impl PlaylistsPageHandler {
             self.main_window.global::<ContextMenuCallbacks>(),
             on_playlist_action,
             move |playlist_models, action_id| {
+                if crate::utils::handle_toggle_extension_context_action(
+                    &main_window_weak,
+                    &action_id,
+                ) {
+                    return;
+                }
                 let playlist_ids: Vec<String> = playlist_models
                     .into_vec()
                     .into_iter()

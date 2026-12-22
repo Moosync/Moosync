@@ -5,14 +5,16 @@ use tracing_test::traced_test;
 use super::{
     ACTION_ADD_TO_PLAYLIST_NEW, ACTION_ADD_TO_QUEUE, ACTION_CLEAR_QUEUE_AND_PLAY, ACTION_PLAY_NEXT,
     ACTION_PLAY_NOW, ACTION_REMOVE_FROM_PLAYLIST, PREFIX_ADD_TO_PLAYLIST, PREFIX_EXTENSION,
-    PREFIX_GOTO_ALBUM, PREFIX_GOTO_ARTIST, build_album_context_menu_items,
+    PREFIX_GOTO_ALBUM, PREFIX_GOTO_ARTIST, PREFIX_TOGGLE_EXTENSION, build_album_context_menu_items,
     build_artist_context_menu_items, build_genre_context_menu_items,
     build_playlist_context_menu_items, build_queue_context_menu_items,
     build_song_context_menu_items, dispatch_album_context_action, dispatch_artist_context_action,
     dispatch_genre_context_action, handle_extension_context_action,
+    handle_toggle_extension_context_action,
 };
 use crate::{
-    AlbumModel, ArtistModel, GenreModel, MainWindow, PlaylistModel,
+    AlbumContentPageProps, AlbumModel, AppCallbacks, AppProps, ArtistContentPageProps, ArtistModel,
+    ExtensionProviderItem, GenreModel, MainWindow, Pages, PlaylistContentPageProps, PlaylistModel,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
 };
 
@@ -302,4 +304,239 @@ async fn test_dispatch_entity_context_actions(
     dispatch_genre_context_action(&weak, &state_manager, &genre_models, ACTION_ADD_TO_QUEUE);
 
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_build_artist_context_menu_items_on_artist_content_attaches_extensions_submenu(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::ArtistContent);
+    main_window
+        .global::<ArtistContentPageProps>()
+        .set_extension_providers(ModelRc::new(slint::VecModel::from(vec![
+            ExtensionProviderItem {
+                id: "app.moosync.ext_a".into(),
+                name: "Ext A".into(),
+                enabled: true,
+            },
+            ExtensionProviderItem {
+                id: "app.moosync.ext_b".into(),
+                name: "Ext B".into(),
+                enabled: false,
+            },
+        ])));
+    let artist_models = ModelRc::new(slint::VecModel::from(vec![ArtistModel::default()]));
+
+    let items = build_artist_context_menu_items(&main_window, &sm, &artist_models);
+
+    let ext_item = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id == "extensions")
+        .expect("Extensions submenu item should be present");
+    assert!(ext_item.has_sub_menu);
+    assert_eq!(ext_item.sub_items.row_count(), 2);
+    let first = ext_item.sub_items.row_data(0).unwrap();
+    let second = ext_item.sub_items.row_data(1).unwrap();
+    assert_eq!(
+        first.action_id,
+        format!("{PREFIX_TOGGLE_EXTENSION}app.moosync.ext_a")
+    );
+    assert_eq!(first.title, "Ext A");
+    assert_eq!(first.extension_package, "app.moosync.ext_a");
+    assert!(first.checkable);
+    assert!(first.checked);
+    assert_eq!(
+        second.action_id,
+        format!("{PREFIX_TOGGLE_EXTENSION}app.moosync.ext_b")
+    );
+    assert_eq!(second.title, "Ext B");
+    assert_eq!(second.extension_package, "app.moosync.ext_b");
+    assert!(second.checkable);
+    assert!(!second.checked);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_build_artist_context_menu_items_on_artists_page_omits_extensions_submenu(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::Artists);
+    main_window
+        .global::<ArtistContentPageProps>()
+        .set_extension_providers(ModelRc::new(slint::VecModel::from(vec![
+            ExtensionProviderItem {
+                id: "app.moosync.ext_a".into(),
+                name: "Ext A".into(),
+                enabled: false,
+            },
+        ])));
+    let artist_models = ModelRc::new(slint::VecModel::from(vec![ArtistModel::default()]));
+
+    let items = build_artist_context_menu_items(&main_window, &sm, &artist_models);
+
+    let has_ext = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .any(|item| item.action_id == "extensions");
+    assert!(!has_ext);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_build_album_context_menu_items_on_album_content_attaches_extensions_submenu(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::AlbumContent);
+    main_window
+        .global::<AlbumContentPageProps>()
+        .set_extension_providers(ModelRc::new(slint::VecModel::from(vec![
+            ExtensionProviderItem {
+                id: "app.moosync.ext_album".into(),
+                name: "Album Ext".into(),
+                enabled: false,
+            },
+        ])));
+    let album_models = ModelRc::new(slint::VecModel::from(vec![AlbumModel::default()]));
+
+    let items = build_album_context_menu_items(&main_window, &sm, &album_models);
+
+    let ext_item = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id == "extensions")
+        .expect("Extensions submenu item should be present");
+    assert!(ext_item.has_sub_menu);
+    assert_eq!(ext_item.sub_items.row_count(), 1);
+    let sub = ext_item.sub_items.row_data(0).unwrap();
+    assert_eq!(
+        sub.action_id,
+        format!("{PREFIX_TOGGLE_EXTENSION}app.moosync.ext_album")
+    );
+    assert!(sub.checkable);
+    assert!(!sub.checked);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_build_playlist_context_menu_items_on_playlist_content_attaches_extensions_submenu(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::PlaylistContent);
+    main_window
+        .global::<PlaylistContentPageProps>()
+        .set_extension_providers(ModelRc::new(slint::VecModel::from(vec![
+            ExtensionProviderItem {
+                id: "app.moosync.ext_pl".into(),
+                name: "Playlist Ext".into(),
+                enabled: true,
+            },
+        ])));
+    let playlist_models = ModelRc::new(slint::VecModel::from(vec![PlaylistModel::default()]));
+
+    let items = build_playlist_context_menu_items(&main_window, sm, &playlist_models);
+
+    let ext_item = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id == "extensions")
+        .expect("Extensions submenu item should be present");
+    assert!(ext_item.has_sub_menu);
+    assert_eq!(ext_item.sub_items.row_count(), 1);
+    let sub = ext_item.sub_items.row_data(0).unwrap();
+    assert_eq!(
+        sub.action_id,
+        format!("{PREFIX_TOGGLE_EXTENSION}app.moosync.ext_pl")
+    );
+    assert!(sub.checkable);
+    assert!(sub.checked);
+}
+
+#[rstest]
+#[case(Pages::ArtistContent)]
+#[case(Pages::AlbumContent)]
+#[case(Pages::PlaylistContent)]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_handle_toggle_extension_context_action_toggles_active_page_provider(
+    main_window: MainWindow,
+    #[case] page: Pages,
+) {
+    let captured = std::rc::Rc::new(std::cell::RefCell::new(None::<(String, bool)>));
+    let cap_clone = captured.clone();
+    let provider = ModelRc::new(slint::VecModel::from(vec![ExtensionProviderItem {
+        id: "app.moosync.ext_toggle".into(),
+        name: "Toggle Ext".into(),
+        enabled: false,
+    }]));
+    main_window.global::<AppProps>().set_active_page(page);
+    match page {
+        Pages::ArtistContent => {
+            main_window
+                .global::<ArtistContentPageProps>()
+                .set_extension_providers(provider);
+            main_window
+                .global::<AppCallbacks>()
+                .on_toggle_artist_content_extension(move |id, enabled| {
+                    *cap_clone.borrow_mut() = Some((id.to_string(), enabled));
+                });
+        }
+        Pages::AlbumContent => {
+            main_window
+                .global::<AlbumContentPageProps>()
+                .set_extension_providers(provider);
+            main_window
+                .global::<AppCallbacks>()
+                .on_toggle_album_content_extension(move |id, enabled| {
+                    *cap_clone.borrow_mut() = Some((id.to_string(), enabled));
+                });
+        }
+        Pages::PlaylistContent => {
+            main_window
+                .global::<PlaylistContentPageProps>()
+                .set_extension_providers(provider);
+            main_window
+                .global::<AppCallbacks>()
+                .on_toggle_playlist_content_extension(move |id, enabled| {
+                    *cap_clone.borrow_mut() = Some((id.to_string(), enabled));
+                });
+        }
+        _ => unreachable!(),
+    }
+    let weak = main_window.as_weak();
+
+    let ignored = handle_toggle_extension_context_action(&weak, ACTION_PLAY_NOW);
+    let handled = handle_toggle_extension_context_action(
+        &weak,
+        &format!("{PREFIX_TOGGLE_EXTENSION}app.moosync.ext_toggle"),
+    );
+
+    assert!(!ignored);
+    assert!(handled);
+    assert_eq!(
+        *captured.borrow(),
+        Some(("app.moosync.ext_toggle".to_string(), true))
+    );
 }

@@ -3768,6 +3768,178 @@ async fn do_mobile_color_picker_modal_drag_updates_color_without_scrolling(
     let _ = main_window.global::<Theme>().get_accent();
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_content_page_extensions_submenu(
+    main_window: MainWindow,
+    state_manager: StateManager,
+    page: Pages,
+) {
+    let _ext = ExtensionFixture::new(&state_manager).await;
+    let song = create_test_song(
+        "submenu_ext_song",
+        "Submenu Ext Song",
+        "Submenu Ext Album",
+        "Submenu Ext Artist",
+    );
+    let database = state_manager.get_database();
+    database.insert_songs(vec![song.clone()]).await.unwrap();
+    let stored = database
+        .get_songs_by_options(songs_proto::moosync::types::GetSongOptions {
+            song: Some(songs_proto::moosync::types::SearchableSong {
+                id: Some("submenu_ext_song".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    match page {
+        Pages::ArtistContent => {
+            let artist_id = stored[0].artists[0].artist_id.clone().unwrap();
+            main_window
+                .global::<slint_app::ArtistsPageProps>()
+                .set_selected_artist(slint_app::ArtistModel {
+                    id: artist_id.into(),
+                    title: "Submenu Ext Artist".into(),
+                    ..Default::default()
+                });
+        }
+        Pages::AlbumContent => {
+            let album_id = stored[0].album.as_ref().unwrap().album_id.clone().unwrap();
+            main_window
+                .global::<slint_app::AlbumsPageProps>()
+                .set_selected_album(slint_app::AlbumModel {
+                    id: album_id.into(),
+                    title: "Submenu Ext Album".into(),
+                    ..Default::default()
+                });
+        }
+        _ => unreachable!(),
+    }
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(page);
+    let providers_loaded = wait_until(|| match page {
+        Pages::ArtistContent => {
+            main_window
+                .global::<slint_app::ArtistContentPageProps>()
+                .get_extension_providers()
+                .row_count()
+                >= 1
+        }
+        Pages::AlbumContent => {
+            main_window
+                .global::<slint_app::AlbumContentPageProps>()
+                .get_extension_providers()
+                .row_count()
+                >= 1
+        }
+        _ => false,
+    })
+    .await;
+    assert!(providers_loaded);
+    let more_loaded = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "More options").count() == 1
+    })
+    .await;
+    assert!(more_loaded);
+
+    let more_btn = ElementHandle::find_by_accessible_label(&main_window, "More options")
+        .next()
+        .unwrap();
+    click_element(&more_btn).await;
+    let ext_item_loaded = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Extensions")
+            .any(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+    })
+    .await;
+    assert!(ext_item_loaded);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let ext_btn = ElementHandle::find_by_accessible_label(&main_window, "Extensions")
+        .find(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .unwrap();
+    click_element(&ext_btn).await;
+    let provider_loaded = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Sample Extension")
+            .any(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+    })
+    .await;
+    assert!(provider_loaded);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let back_count_before = ElementHandle::find_by_accessible_label(&main_window, "Back")
+        .filter(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .count();
+    let old_popup_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Filter by Extension").count();
+    let provider_before = ElementHandle::find_by_accessible_label(&main_window, "Sample Extension")
+        .find(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .unwrap();
+    let value_before = provider_before.accessible_value();
+    click_element(&provider_before).await;
+    let toggled = wait_until(|| match page {
+        Pages::ArtistContent => main_window
+            .global::<slint_app::ArtistContentPageProps>()
+            .get_extension_providers()
+            .row_data(0)
+            .is_some_and(|p| p.enabled),
+        Pages::AlbumContent => main_window
+            .global::<slint_app::AlbumContentPageProps>()
+            .get_extension_providers()
+            .row_data(0)
+            .is_some_and(|p| p.enabled),
+        _ => false,
+    })
+    .await;
+    let ext_songs_loaded = wait_until(|| match page {
+        Pages::ArtistContent => {
+            main_window
+                .global::<slint_app::ArtistContentPageProps>()
+                .get_songs()
+                .row_count()
+                > 1
+        }
+        Pages::AlbumContent => {
+            main_window
+                .global::<slint_app::AlbumContentPageProps>()
+                .get_songs()
+                .row_count()
+                > 1
+        }
+        _ => false,
+    })
+    .await;
+    let provider_after = ElementHandle::find_by_accessible_label(&main_window, "Sample Extension")
+        .find(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .unwrap();
+    let back_count_after = ElementHandle::find_by_accessible_label(&main_window, "Back")
+        .filter(|h| h.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .count();
+
+    assert_eq!(back_count_before, 1);
+    assert_eq!(old_popup_count, 0);
+    assert_eq!(value_before.as_deref(), Some("unchecked"));
+    assert!(toggled);
+    assert!(ext_songs_loaded);
+    assert_eq!(back_count_after, 1);
+    assert_eq!(
+        provider_after.accessible_value().as_deref(),
+        Some("checked")
+    );
+}
+
+parameterized_test!(
+    do_mobile_content_page_extensions_submenu,
+    (
+        test_mobile_artist_content_extensions_submenu,
+        Pages::ArtistContent
+    ),
+    (
+        test_mobile_album_content_extensions_submenu,
+        Pages::AlbumContent
+    ),
+);
+
 integration_test!(
     test_mobile_queue_rapid_consecutive_vertical_scrolls => do_mobile_queue_rapid_consecutive_vertical_scrolls,
     test_mobile_queue_drag_handle_reorders_without_scrolling => do_mobile_queue_drag_handle_reorders_without_scrolling,

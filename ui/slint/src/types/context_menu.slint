@@ -5,6 +5,9 @@ export struct ContextSubMenuItem {
     action_id: string,
     title: string,
     icon: image,
+    extension_package: string,
+    checkable: bool,
+    checked: bool,
 }
 
 export struct ContextMenuItem {
@@ -173,6 +176,14 @@ export global ContextMenuItems {
 
     pure public function get_plus_icon() -> image {
         return @image-url("../icons/plus.svg");
+    }
+
+    pure public function get_extensions_title() -> string {
+        return @tr("Extensions");
+    }
+
+    pure public function get_extensions_icon() -> image {
+        return @image-url("../icons/extensions.svg");
     }
 
     pure public function get_sort_sub_items(current_criterion: SongSortCriterion, ) -> [ContextSubMenuItem] {

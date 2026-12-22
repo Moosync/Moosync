@@ -526,17 +526,6 @@ impl QueuePageHandler {
                     });
                 handles.push(ch_autoplay);
 
-                let mw_weak_prefetch = main_window_weak.clone();
-                let ch_prefetch = player_handler.on_prefetching_changed().listen(move |ids| {
-                    let mw_weak = mw_weak_prefetch.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(main_window) = mw_weak.upgrade() {
-                            Self::update_ui_prefetching_ids(&main_window, &ids);
-                        }
-                    });
-                });
-                handles.push(ch_prefetch);
-
                 *cancel_handles.lock().unwrap() = handles;
             }
             .in_current_span(),
@@ -550,17 +539,7 @@ impl QueuePageHandler {
         queue: Vec<Song>,
     ) {
         let props = main_window.global::<QueuePageProps>();
-        let prefetching_ids = state_manager
-            .get_player_handler()
-            .get_prefetching_song_ids();
-        let song_models: Vec<SongModel> = queue
-            .into_iter()
-            .map(|song| {
-                let mut model: SongModel = song.into();
-                model.is_prefetching = prefetching_ids.contains(model.id.as_str());
-                model
-            })
-            .collect();
+        let song_models: Vec<SongModel> = queue.into_iter().map(Into::into).collect();
         if let Some(lazy_model) = props
             .get_queue()
             .as_any()
@@ -570,24 +549,6 @@ impl QueuePageHandler {
         } else {
             let model = make_lazy_song_model(main_window, state_manager, song_models);
             props.set_queue(model);
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn update_ui_prefetching_ids(
-        main_window: &MainWindow,
-        prefetching_ids: &HashSet<String>,
-    ) {
-        let queue = main_window.global::<QueuePageProps>().get_queue();
-        let count = queue.row_count();
-        for idx in 0..count {
-            if let Some(mut row) = queue.row_data(idx) {
-                let active = prefetching_ids.contains(row.id.as_str());
-                if row.is_prefetching != active {
-                    row.is_prefetching = active;
-                    queue.set_row_data(idx, row);
-                }
-            }
         }
     }
 

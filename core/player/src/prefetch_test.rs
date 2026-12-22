@@ -222,31 +222,6 @@ async fn test_prefetch_upcoming_resolves_queued_songs() {
     );
     assert_eq!(resolver.calls.load(Ordering::SeqCst), 1);
 }
-
-#[tokio::test]
-#[tracing::instrument(level = "debug", skip_all)]
-async fn test_prefetch_handler_tracks_active_prefetching_ids() {
-    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
-    let prefetch = PrefetchHandler::new(state);
-    let resolver = Arc::new(MockPrefetchResolver::new(&[]));
-    let wrapper = make_holder(resolver);
-    let yt_song = make_song("yt_active", "youtube");
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let seen_clone = Arc::clone(&seen);
-    let _handle = prefetch.on_prefetching_changed.listen(move |ids| {
-        seen_clone.lock().unwrap().push(ids);
-    });
-
-    let result = prefetch.prefetch_song(&wrapper, &yt_song).await;
-
-    assert!(result.is_some());
-    assert!(prefetch.get_prefetching_song_ids().is_empty());
-    let recorded = seen.lock().unwrap();
-    assert_eq!(recorded.len(), 2);
-    assert!(recorded[0].contains("yt_active"));
-    assert!(recorded[1].is_empty());
-}
-
 #[tokio::test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_prefetch_upcoming_pauses_while_active_resolution_in_progress() {

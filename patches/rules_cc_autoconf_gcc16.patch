@@ -1,0 +1,10 @@
+--- a/tools/cxxopts/cxxopts.bzl
++++ b/tools/cxxopts/cxxopts.bzl
+@@ -19,7 +19,5 @@
+     """
+ 
+     return select({
+-        "@rules_cc//cc/compiler:gcc": ["-lstdc++fs"],
+-        "@rules_cc//cc/compiler:mingw-gcc": ["-lstdc++fs"],
+         "//conditions:default": [],
+     })

@@ -72,6 +72,7 @@ configure_make(
         "--enable-libopus",
         "--enable-libvorbis",
         "--enable-openssl",
+        "--disable-bzlib",
         "--disable-vaapi",
         "--disable-vdpau",
         "--disable-libdrm",
@@ -105,8 +106,6 @@ configure_make(
         "//conditions:default": [
             # Required so static archives can be linked into PIE executables (modern gcc default).
             "--enable-pic",
-            "--cc=clang",
-            "--cxx=clang++",
             "--extra-libs=\"-lvorbis -lvorbisenc -lvorbisfile -logg -lm -lpthread\"",
         ],
     }),
@@ -125,6 +124,10 @@ configure_make(
     }),
     install_prefix = "build",
     lib_source = "@ffmpeg_8_0//:all_srcs",
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["-lz"],
+    }),
     out_static_libs = [
         "libavcodec.a",
         "libavdevice.a",

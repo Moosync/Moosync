@@ -136,19 +136,6 @@ component QueueListItem inherits Rectangle {
                             horizontal-stretch: 1;
                         }
 
-                        if (root.song.is_prefetched): VerticalLayout {
-                            alignment: center;
-
-                            Rectangle {
-                                accessible-role: text;
-                                accessible-label: @tr("Prefetched");
-                                width: Theme.spacingSm;
-                                height: Theme.spacingSm;
-                                border-radius: self.width / 2;
-                                background: #4caf50;
-                            }
-                        }
-
                         VerticalLayout {
                             alignment: center;
                             opacity: (item_touch.has-hover || root.is-active) ? 1.0 : 0.0;

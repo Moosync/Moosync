@@ -327,7 +327,7 @@ impl PlayerDataState {
             updated
         };
         if updated {
-            self.emit_queue_updated();
+            self.persist();
         }
     }
 }

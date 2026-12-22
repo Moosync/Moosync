@@ -3055,34 +3055,6 @@ async fn do_mobile_now_playing_cache_status_subtitle(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn do_mobile_queue_prefetched_indicator(
-    main_window: MainWindow,
-    state_manager: StateManager,
-) {
-    let mut unprefetched = create_test_song("m_pf_1", "Mobile Unprefetched", "Album", "Artist");
-    unprefetched.song.as_mut().unwrap().playback_url = None;
-    let prefetched = create_test_song("m_pf_2", "Mobile Prefetched", "Album", "Artist");
-    let player_handler = state_manager.get_player_handler();
-    player_handler
-        .play_now(vec![unprefetched, prefetched])
-        .await;
-    main_window.global::<QueuePageProps>().set_show_queue(true);
-    main_window.global::<QueuePageProps>().set_active_tab(1);
-
-    let dot_visible = wait_until(|| {
-        ElementHandle::find_by_accessible_label(&main_window, "Prefetched").count() == 1
-    })
-    .await;
-
-    assert!(dot_visible);
-    let queue_model = main_window.global::<QueuePageProps>().get_queue();
-    assert_eq!(queue_model.row_count(), 2);
-    assert!(!queue_model.row_data(0).unwrap().is_prefetched);
-    assert!(queue_model.row_data(1).unwrap().is_prefetched);
-    assert_eq!(player_handler.player_data.get_queue().len(), 2);
-}
-
-#[tracing::instrument(level = "debug", skip_all)]
 async fn do_mobile_extension_settings_status_group_no_overflow(
     main_window: MainWindow,
     _state_manager: StateManager,
@@ -3215,6 +3187,5 @@ integration_test!(
     test_mobile_extension_details_modal_scrolls_long_permissions => do_mobile_extension_details_modal_scrolls_long_permissions,
     test_mobile_now_playing_playback_source_subtitle => do_mobile_now_playing_playback_source_subtitle,
     test_mobile_now_playing_cache_status_subtitle => do_mobile_now_playing_cache_status_subtitle,
-    test_mobile_queue_prefetched_indicator => do_mobile_queue_prefetched_indicator,
     test_mobile_extension_settings_status_group_no_overflow => do_mobile_extension_settings_status_group_no_overflow,
 );

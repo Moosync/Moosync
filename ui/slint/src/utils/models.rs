@@ -135,7 +135,6 @@ impl From<Song> for SongModel {
             song.get_cover_high().as_deref().unwrap_or_default().into();
         let cover_url_low: SharedString =
             song.get_cover_low().as_deref().unwrap_or_default().into();
-        let is_prefetched = song.get_valid_playback_url().is_some();
 
         let artists_str: SharedString = song
             .artists
@@ -220,7 +219,6 @@ impl From<Song> for SongModel {
                 .and_then(|s| s.playback_url.as_ref().map(|p| p.url.as_str()))
                 .unwrap_or_default()
                 .into(),
-            is_prefetched,
             song_cover_path_low: inner
                 .as_ref()
                 .and_then(|s| s.song_cover_path_low.as_deref())

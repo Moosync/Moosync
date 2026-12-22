@@ -5,7 +5,7 @@ use std::sync::{
 
 use extensions_proto::moosync::types::player_event::Event;
 use player_proto::moosync::types::{PlayerData, RepeatMode};
-use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
+use songs_proto::moosync::types::{InnerSong, Song};
 
 use crate::{
     context::{DummyPersistContext, PersistContext},
@@ -151,44 +151,5 @@ fn test_player_data_state_autoplay_queue_get_and_set_persists() {
             .autoplay_queue
             .len(),
         2
-    );
-}
-
-#[test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_update_prefetched_playback_url_emits_queue_updated() {
-    let persisted_count = Arc::new(AtomicUsize::new(0));
-    let state = PlayerDataState::new(Box::new(RecordingPersistContext {
-        initial: PlayerData {
-            song_queue: vec![make_song("pf1")],
-            ..Default::default()
-        },
-        persisted_count: Arc::clone(&persisted_count),
-        last_persisted: Arc::new(Mutex::new(None)),
-    }));
-    let emitted = Arc::new(Mutex::new(Vec::new()));
-    let emitted_clone = Arc::clone(&emitted);
-    let _handle = state.on_queue_updated.listen(move |queue| {
-        emitted_clone.lock().unwrap().push(queue);
-    });
-
-    state.update_prefetched_playback_url(
-        "pf1",
-        PlaybackUrl {
-            url: "https://example.com/pf1.mp3".to_string(),
-            ..Default::default()
-        },
-    );
-
-    assert_eq!(persisted_count.load(Ordering::SeqCst), 1);
-    let queues = emitted.lock().unwrap();
-    assert_eq!(queues.len(), 1);
-    assert_eq!(
-        queues[0][0]
-            .song
-            .as_ref()
-            .and_then(|s| s.playback_url.as_ref())
-            .map(|p| p.url.as_str()),
-        Some("https://example.com/pf1.mp3")
     );
 }

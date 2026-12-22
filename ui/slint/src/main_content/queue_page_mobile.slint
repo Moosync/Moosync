@@ -227,19 +227,6 @@ component QueueItemMobile inherits Rectangle {
                     spacing: Theme.spacingLg;
                     alignment: end;
 
-                    if (root.song.is_prefetched): VerticalLayout {
-                        alignment: center;
-
-                        Rectangle {
-                            accessible-role: text;
-                            accessible-label: @tr("Prefetched");
-                            width: Theme.spacingSm;
-                            height: Theme.spacingSm;
-                            border-radius: self.width / 2;
-                            background: #4caf50;
-                        }
-                    }
-
                     Text {
                         accessible-role: none;
                         text: root.song.duration_str;

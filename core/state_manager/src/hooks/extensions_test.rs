@@ -150,7 +150,10 @@ async fn test_extensions_hook_get_extensions_with_scope_waits_for_discovery(
         tokio::time::timeout(std::time::Duration::from_millis(100), stream.next()).await;
     assert!(pending_timeout.is_err());
 
-    ext_handler.load_extension(&manifest_path, true).unwrap();
+    ext_handler
+        .load_extension(&manifest_path, true)
+        .await
+        .unwrap();
     let found = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
         .await
         .expect("stream timed out waiting for approved extension");

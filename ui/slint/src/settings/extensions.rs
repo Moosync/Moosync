@@ -256,7 +256,7 @@ impl ExtensionsPageHandler {
                             let handler = state_manager.get_extension_handler();
                             if is_unsigned_start {
                                 let manifest_path = PathBuf::from(local_path);
-                                if let Err(e) = handler.load_extension(&manifest_path, true) {
+                                if let Err(e) = handler.load_extension(&manifest_path, true).await {
                                     tracing::error!("load_extension: Failed: {:?}", e);
                                 }
                                 return;
@@ -383,7 +383,7 @@ impl ExtensionsPageHandler {
 
         match info {
             ExtensionInfo::Local(detail) => {
-                if let Err(e) = handler.remove_extension(detail.package_name) {
+                if let Err(e) = handler.remove_extension(detail.package_name).await {
                     tracing::error!(
                         "handle_toggle_extension: Failed to remove extension: {:?}",
                         e

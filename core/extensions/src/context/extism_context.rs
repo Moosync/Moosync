@@ -24,6 +24,7 @@ use extism::{
 };
 use extism_convert::Prost;
 use tokio::sync::oneshot;
+use tracing::Span;
 
 use crate::{
     cache::ExtensionMemoryCache,
@@ -32,6 +33,7 @@ use crate::{
     extension::Extension,
     extension_data_dir,
     models::SanitizeCommand,
+    panic_payload_message,
     process::ExtensionProcessManager,
     resolve_path_vars,
     sanitize::Sanitize,
@@ -119,7 +121,38 @@ host_fn!(send_main_command(user_data: MainCommandUserData; command_wrapper: Pros
 
 static COMPILE_LIMIT: Mutex<usize> = Mutex::new(0);
 static COMPILE_CONDVAR: Condvar = Condvar::new();
-const MAX_CONCURRENT_COMPILATIONS: usize = 5;
+pub(crate) const MAX_CONCURRENT_COMPILATIONS: usize = 5;
+
+pub(crate) struct CompileSlotGuard;
+
+impl CompileSlotGuard {
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn acquire() -> Self {
+        let mut count = match COMPILE_LIMIT.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        while *count >= MAX_CONCURRENT_COMPILATIONS {
+            count = match COMPILE_CONDVAR.wait(count) {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+        }
+        *count += 1;
+        Self
+    }
+}
+
+impl Drop for CompileSlotGuard {
+    fn drop(&mut self) {
+        let mut count = match COMPILE_LIMIT.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *count = count.saturating_sub(1);
+        COMPILE_CONDVAR.notify_one();
+    }
+}
 
 struct ManagedPlugin {
     plugin: Plugin,
@@ -638,36 +671,49 @@ files-total-size-soft-limit = "1Gi"
         user_data: UserData<MainCommandUserData>,
     ) -> Result<(Arc<CompiledPlugin>, Plugin), ExtensionError> {
         let config_path = Self::ensure_wasmtime_config(cache_path);
+        let span = Span::current();
+        let handle = thread::Builder::new()
+            .name("extism-init".to_string())
+            .spawn(
+                move || -> Result<(Arc<CompiledPlugin>, Plugin), ExtensionError> {
+                    let _entered = span.enter();
+                    let compile_slot = CompileSlotGuard::acquire();
+                    let plugin_builder = PluginBuilder::new(plugin_manifest)
+                        .with_wasi(true)
+                        .with_cache_config(config_path)
+                        .with_function(
+                            "send_main_command",
+                            [PTR],
+                            [PTR],
+                            user_data,
+                            send_main_command,
+                        );
 
-        let mut count = COMPILE_LIMIT.lock().unwrap();
-        while *count >= MAX_CONCURRENT_COMPILATIONS {
-            count = COMPILE_CONDVAR.wait(count).unwrap();
+                    let compile_result = CompiledPlugin::new(plugin_builder);
+                    drop(compile_slot);
+
+                    let compiled = Arc::new(compile_result?);
+                    let plugin = Plugin::new_from_compiled(&compiled)?;
+
+                    Ok((compiled, plugin))
+                },
+            )
+            .map_err(ExtensionError::Io)?;
+
+        match handle.join() {
+            Ok(result) => result,
+            Err(payload) => {
+                let message = panic_payload_message(payload);
+                tracing::error!(
+                    "Panic while compiling or instantiating extension plugin: {}",
+                    message
+                );
+                Err(ExtensionError::Extism(ExtismError::msg(format!(
+                    "Plugin initialization panicked: {}",
+                    message
+                ))))
+            }
         }
-        *count += 1;
-        drop(count);
-
-        let plugin_builder = PluginBuilder::new(plugin_manifest)
-            .with_wasi(true)
-            .with_cache_config(config_path)
-            .with_function(
-                "send_main_command",
-                [PTR],
-                [PTR],
-                user_data,
-                send_main_command,
-            );
-
-        let compile_result = CompiledPlugin::new(plugin_builder);
-
-        let mut count = COMPILE_LIMIT.lock().unwrap();
-        *count -= 1;
-        COMPILE_CONDVAR.notify_one();
-        drop(count);
-
-        let compiled = Arc::new(compile_result?);
-        let plugin = Plugin::new_from_compiled(&compiled)?;
-
-        Ok((compiled, plugin))
     }
 
     #[tracing::instrument(level = "trace", skip_all)]

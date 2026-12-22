@@ -1,4 +1,5 @@
 use std::{
+    any::Any,
     collections::HashMap,
     fs,
     process::Command,
@@ -6,6 +7,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
+    time::Duration,
 };
 
 use assertables::assert_is_empty;
@@ -15,13 +17,14 @@ use prost::Message;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
 use tempdir::TempDir;
+use tokio::{sync::Notify, time::timeout};
 use tracing_test::traced_test;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 use zip_extensions::zip_writer::zip_create_from_directory;
 
 use crate::{
     ExtensionHandler, ExtensionInfo, MANIFEST_FILE, MANIFEST_SIGNATURE_FILE, RegistryKeyStorage,
-    ReplyHandler, errors::ExtensionError, signing::compute_sha256_hex,
+    ReplyHandler, errors::ExtensionError, panic_payload_message, signing::compute_sha256_hex,
 };
 
 struct DummyReply;
@@ -178,9 +181,10 @@ async fn test_extension_handler_init_and_get_all(handler_context: TestHandlerCon
 }
 
 #[rstest]
+#[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_extension_handler_check_for_updates_v1(handler_context: TestHandlerContext) {
+async fn test_extension_handler_check_for_updates_v1(handler_context: TestHandlerContext) {
     let ext_dir = handler_context.handler.extensions_dir.join("app.test.ext");
     fs::create_dir_all(&ext_dir).unwrap();
     let manifest = extensions_proto::moosync::types::ExtensionManifest {
@@ -210,6 +214,7 @@ fn test_extension_handler_check_for_updates_v1(handler_context: TestHandlerConte
     handler_context
         .handler
         .load_extension(&ext_dir.join("manifest.pb"), true)
+        .await
         .unwrap();
 
     let remote_manifests = vec![extensions_proto::moosync::types::ExtensionManifest {
@@ -244,9 +249,12 @@ fn test_extension_handler_check_for_updates_v1(handler_context: TestHandlerConte
 }
 
 #[rstest]
+#[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_extension_handler_check_for_updates_older_remote(handler_context: TestHandlerContext) {
+async fn test_extension_handler_check_for_updates_older_remote(
+    handler_context: TestHandlerContext,
+) {
     let ext_dir = handler_context.handler.extensions_dir.join("app.test.ext");
     fs::create_dir_all(&ext_dir).unwrap();
     let manifest = extensions_proto::moosync::types::ExtensionManifest {
@@ -276,6 +284,7 @@ fn test_extension_handler_check_for_updates_older_remote(handler_context: TestHa
     handler_context
         .handler
         .load_extension(&ext_dir.join("manifest.pb"), true)
+        .await
         .unwrap();
 
     let remote_manifests = vec![extensions_proto::moosync::types::ExtensionManifest {
@@ -353,6 +362,7 @@ async fn test_extension_handler_update_all_extensions_failed(handler_context: Te
     handler_context
         .handler
         .load_extension(&ext_dir.join("manifest.pb"), true)
+        .await
         .unwrap();
 
     let remote_manifests = vec![extensions_proto::moosync::types::ExtensionManifest {
@@ -460,6 +470,7 @@ async fn test_extension_handler_get_active_and_toggle(handler_context: TestHandl
     let handler = &handler_context.handler;
     handler
         .load_extension(&ext_dir.join("manifest.pb"), true)
+        .await
         .unwrap();
 
     let ext = handler.get_extension("app.test.active");
@@ -482,11 +493,15 @@ async fn test_extension_handler_get_active_and_toggle(handler_context: TestHandl
     assert_eq!(handler.get_active_extensions().len(), 0);
 
     let detail = ext_arc.get_extension_detail();
-    let toggle_res = handler.toggle_extension(crate::ExtensionInfo::Local(detail));
+    let toggle_res = handler
+        .toggle_extension(crate::ExtensionInfo::Local(detail))
+        .await;
     assert!(toggle_res.is_ok());
     assert!(handler.get_extension("app.test.active").is_err());
 
-    let invalid_toggle = handler.toggle_extension(crate::ExtensionInfo::Remote(manifest));
+    let invalid_toggle = handler
+        .toggle_extension(crate::ExtensionInfo::Remote(manifest))
+        .await;
     assert!(invalid_toggle.is_err());
 }
 
@@ -562,9 +577,10 @@ fn test_check_for_updates_invalid_semver_edge_cases(handler_context: TestHandler
 }
 
 #[rstest]
+#[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_remove_extension_mismatched_dir_name(handler_context: TestHandlerContext) {
+async fn test_remove_extension_mismatched_dir_name(handler_context: TestHandlerContext) {
     let handler = &handler_context.handler;
     let ext_dir = handler.extensions_dir.join("mismatched_dir");
     fs::create_dir_all(&ext_dir).unwrap();
@@ -583,10 +599,12 @@ fn test_remove_extension_mismatched_dir_name(handler_context: TestHandlerContext
     fs::write(ext_dir.join("main.wasm"), b"wasm bytes").unwrap();
     handler
         .load_extension(&ext_dir.join("manifest.pb"), true)
+        .await
         .unwrap();
 
     handler
         .remove_extension("actual.package.name".to_string())
+        .await
         .unwrap();
 
     assert!(!ext_dir.exists());
@@ -813,7 +831,7 @@ async fn test_get_extensions_with_scope_waits_for_pending_unsigned_approval_and_
     fs::write(&manifest_path, prost::Message::encode_to_vec(&manifest)).unwrap();
     fs::write(ext_dir.join("main.wasm"), b"wasm bytes").unwrap();
 
-    handler.find_new_extensions().unwrap();
+    handler.find_new_extensions().await.unwrap();
     assert_eq!(handler.get_pending_unsigned_extensions().len(), 1);
 
     let group = handler
@@ -824,7 +842,7 @@ async fn test_get_extensions_with_scope_waits_for_pending_unsigned_approval_and_
     let timed_out = tokio::time::timeout(std::time::Duration::from_millis(50), stream.next()).await;
     assert!(timed_out.is_err());
 
-    handler.load_extension(&manifest_path, true).unwrap();
+    handler.load_extension(&manifest_path, true).await.unwrap();
     assert_eq!(stream.next().await.as_deref(), Some("app.test.pending"));
     assert_eq!(stream.next().await, None);
 
@@ -850,7 +868,7 @@ async fn test_get_extensions_with_scope_waits_for_pending_unsigned_approval_and_
     .unwrap();
     fs::write(rej_dir.join("main.wasm"), b"wasm bytes").unwrap();
 
-    handler.find_new_extensions().unwrap();
+    handler.find_new_extensions().await.unwrap();
     let group2 = handler
         .get_extensions_with_scope(extensions_proto::moosync::types::ExtensionProviderScope::Search)
         .await;
@@ -904,7 +922,7 @@ async fn test_start_discovery_causes_get_extensions_with_scope_to_wait(
         tokio::time::timeout(std::time::Duration::from_millis(50), stream.next()).await;
     assert!(pending_timeout.is_err());
 
-    handler.load_extension(&manifest_path, true).unwrap();
+    handler.load_extension(&manifest_path, true).await.unwrap();
     let resolved = tokio::time::timeout(std::time::Duration::from_secs(2), stream.next())
         .await
         .expect("stream timed out waiting for approved extension");
@@ -978,6 +996,7 @@ async fn test_extension_handler_resolve_extension_icon_all_sources(
     fs::write(&installed_manifest_path, installed_manifest.encode_to_vec()).unwrap();
     handler
         .load_extension(&installed_manifest_path, true)
+        .await
         .unwrap();
 
     let pending_dir = handler.extensions_dir.join("app.test.unsigned");
@@ -996,7 +1015,7 @@ async fn test_extension_handler_resolve_extension_icon_all_sources(
     };
     let pending_manifest_path = pending_dir.join("manifest.pb");
     fs::write(&pending_manifest_path, pending_manifest.encode_to_vec()).unwrap();
-    handler.find_new_extensions().unwrap();
+    handler.find_new_extensions().await.unwrap();
 
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -1258,7 +1277,7 @@ async fn test_install_remote_duplicate_skips_respawn_when_already_spawned(
     let package_name = "app.test.dup_respawn";
     let (_temp, _server, remote_manifest) =
         setup_signed_duplicate_remote_extension(handler, package_name).await;
-    handler.find_new_extensions().unwrap();
+    handler.find_new_extensions().await.unwrap();
     let updated_count = Arc::new(AtomicUsize::new(0));
     let updated_count_clone = Arc::clone(&updated_count);
     let _cancel = handler.on_extensions_updated.listen(move |_| {
@@ -1276,4 +1295,237 @@ async fn test_install_remote_duplicate_skips_respawn_when_already_spawned(
     assert!(handler.get_extension(package_name).is_ok());
     assert_eq!(updated_count.load(Ordering::SeqCst), 0);
     assert!(fs::read_dir(&handler.tmp_dir).unwrap().next().is_none());
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn wasi_start_sync_wasm_bytes() -> Vec<u8> {
+    let mut bytes = vec![
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x09, 0x02, 0x60, 0x01, 0x7f, 0x01,
+        0x7f, 0x60, 0x00, 0x00, 0x02, 0x22, 0x01, 0x16,
+    ];
+    bytes.extend_from_slice(b"wasi_snapshot_preview1");
+    bytes.push(0x07);
+    bytes.extend_from_slice(b"fd_sync");
+    bytes.extend_from_slice(&[
+        0x00, 0x00, 0x03, 0x02, 0x01, 0x01, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x0a, 0x01, 0x06,
+    ]);
+    bytes.extend_from_slice(b"memory");
+    bytes.extend_from_slice(&[
+        0x02, 0x00, 0x08, 0x01, 0x01, 0x0a, 0x09, 0x01, 0x07, 0x00, 0x41, 0x01, 0x10, 0x00, 0x1a,
+        0x0b,
+    ]);
+    bytes
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn setup_signed_extension_dir(
+    handler: &ExtensionHandler,
+    package_name: &str,
+    wasm_bytes: &[u8],
+) -> TempDir {
+    let temp = TempDir::new("signed_ext_setup").unwrap();
+    let gnupg = temp.path().join("gpg");
+    fs::create_dir_all(&gnupg).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&gnupg, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let key_cfg = temp.path().join("gpg.cfg");
+    fs::write(
+        &key_cfg,
+        "%no-protection\nKey-Type: eddsa\nKey-Curve: ed25519\nName-Real: Test\nName-Email: test@moosync.app\n%commit\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("gpg")
+            .env("GNUPGHOME", &gnupg)
+            .args(["--batch", "--gen-key", key_cfg.to_str().unwrap()])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let public_key = Command::new("gpg")
+        .env("GNUPGHOME", &gnupg)
+        .args(["--batch", "--armor", "--export"])
+        .output()
+        .unwrap()
+        .stdout;
+
+    let key_store = Arc::new(MemoryRegistryKeyStorage::default());
+    key_store
+        .set_registry_key("https://reg.example/manifest.pb", &public_key)
+        .unwrap();
+    handler.set_registry_key_storage(key_store);
+
+    let ext_dir = handler.extensions_dir.join(package_name);
+    fs::create_dir_all(&ext_dir).unwrap();
+    fs::write(ext_dir.join("main.wasm"), wasm_bytes).unwrap();
+    let mut file_hashes = HashMap::new();
+    file_hashes.insert("main.wasm".to_string(), compute_sha256_hex(wasm_bytes));
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: package_name.to_string(),
+        display_name: package_name.to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        builds: vec![ExtensionBuild {
+            file_hashes,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manifest_path = ext_dir.join(MANIFEST_FILE);
+    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
+    let sig_path = ext_dir.join(MANIFEST_SIGNATURE_FILE);
+    assert!(
+        Command::new("gpg")
+            .env("GNUPGHOME", &gnupg)
+            .args([
+                "--batch",
+                "--yes",
+                "--detach-sign",
+                "--armor",
+                "-o",
+                sig_path.to_str().unwrap(),
+                manifest_path.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    temp
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_start_discovery_spawns_wasi_extension_and_delivers_unsigned_prompts(
+    handler_context: TestHandlerContext,
+) {
+    let handler = &handler_context.handler;
+    let _temp = setup_signed_extension_dir(
+        handler,
+        "app.test.wasi_start",
+        &wasi_start_sync_wasm_bytes(),
+    );
+    let unsigned_dir = handler.extensions_dir.join("app.test.unsigned_sibling");
+    fs::create_dir_all(&unsigned_dir).unwrap();
+    let unsigned_manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.unsigned_sibling".to_string(),
+        display_name: "Unsigned Sibling".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        ..Default::default()
+    };
+    fs::write(
+        unsigned_dir.join(MANIFEST_FILE),
+        unsigned_manifest.encode_to_vec(),
+    )
+    .unwrap();
+    fs::write(unsigned_dir.join("main.wasm"), b"wasm bytes").unwrap();
+
+    let emitted_unsigned = Arc::new(Mutex::new(Vec::new()));
+    let emitted_unsigned_clone = Arc::clone(&emitted_unsigned);
+    let _cancel_unsigned = handler.on_unsigned_extension.listen(move |unsigned| {
+        emitted_unsigned_clone
+            .lock()
+            .unwrap()
+            .push(unsigned.manifest.package_name);
+    });
+
+    let updated_count = Arc::new(AtomicUsize::new(0));
+    let updated_count_clone = Arc::clone(&updated_count);
+    let updated_notify = Arc::new(Notify::new());
+    let updated_notify_clone = Arc::clone(&updated_notify);
+    let _cancel_updated = handler.on_extensions_updated.listen(move |_| {
+        updated_count_clone.fetch_add(1, Ordering::SeqCst);
+        updated_notify_clone.notify_waiters();
+    });
+
+    handler.start_discovery();
+    let notified_result = timeout(Duration::from_secs(10), updated_notify.notified()).await;
+    let wasi_ext = handler.get_extension("app.test.wasi_start");
+    let wasi_ctx = match &wasi_ext {
+        Ok(ext) => Some(ext.wait_context().await),
+        Err(_) => None,
+    };
+
+    assert!(notified_result.is_ok());
+    assert!(updated_count.load(Ordering::SeqCst) >= 1);
+    let wasi_ext = wasi_ext.unwrap();
+    assert!(wasi_ctx.unwrap().is_ok());
+    assert!(wasi_ext.get_extension_detail().error.is_none());
+    assert!(
+        handler
+            .get_pending_unsigned_extensions()
+            .iter()
+            .any(|ext| ext.manifest.package_name == "app.test.unsigned_sibling")
+    );
+    assert!(
+        emitted_unsigned
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|name| name == "app.test.unsigned_sibling")
+    );
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_load_extension_wasi_from_tokio_worker(handler_context: TestHandlerContext) {
+    let handler = Arc::new(handler_context.handler);
+    let ext_dir = handler.extensions_dir.join("app.test.wasi_approve");
+    fs::create_dir_all(&ext_dir).unwrap();
+    let manifest_path = ext_dir.join(MANIFEST_FILE);
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.wasi_approve".to_string(),
+        display_name: "WASI Approve".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        ..Default::default()
+    };
+    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
+    fs::write(ext_dir.join("main.wasm"), wasi_start_sync_wasm_bytes()).unwrap();
+    let handler_clone = Arc::clone(&handler);
+    let manifest_path_clone = manifest_path.clone();
+
+    let join_result = tokio::spawn(async move {
+        handler_clone
+            .load_extension(&manifest_path_clone, true)
+            .await
+    })
+    .await;
+    let wasi_ext = handler.get_extension("app.test.wasi_approve");
+    let wasi_ctx = match &wasi_ext {
+        Ok(ext) => Some(ext.wait_context().await),
+        Err(_) => None,
+    };
+
+    assert!(matches!(join_result, Ok(Ok(()))));
+    let wasi_ext = wasi_ext.unwrap();
+    assert!(wasi_ctx.unwrap().is_ok());
+    assert!(wasi_ext.get_extension_detail().error.is_none());
+}
+
+#[rstest]
+#[case(Box::new("str panic") as Box<dyn Any + Send>, "str panic")]
+#[case(
+    Box::new("string panic".to_string()) as Box<dyn Any + Send>,
+    "string panic"
+)]
+#[case(Box::new(42_i32) as Box<dyn Any + Send>, "unknown panic payload")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_panic_payload_message(#[case] payload: Box<dyn Any + Send>, #[case] expected: &str) {
+    let message = panic_payload_message(payload);
+
+    assert_eq!(message, expected);
 }

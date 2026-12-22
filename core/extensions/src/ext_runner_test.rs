@@ -1,12 +1,17 @@
-use std::{fs, sync::Arc};
+use std::{fs, path::PathBuf, sync::Arc};
 
 use assertables::{assert_is_empty, assert_len_eq_x};
+use extensions_proto::moosync::types::ExtensionManifest;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
-use crate::{ReplyHandler, errors::ExtensionError, ext_runner::ExtensionHandlerInner};
+use crate::{
+    ReplyHandler,
+    errors::ExtensionError,
+    ext_runner::{ExtensionHandlerInner, UnsignedExtension},
+};
 
 struct DummyReply;
 impl ReplyHandler for DummyReply {
@@ -277,4 +282,40 @@ fn test_ext_runner_missing_and_direct_manifests(runner_context: TestRunnerContex
     );
     let missing_installed = non_existent_runner.get_installed_extensions();
     assert_is_empty!(&missing_installed);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_spawn_manifests_with_isolates_panic_and_continues() {
+    let manifests = vec![
+        PathBuf::from("/ext/panicking/manifest.pb"),
+        PathBuf::from("/ext/unsigned/manifest.pb"),
+        PathBuf::from("/ext/healthy/manifest.pb"),
+    ];
+    let mut visited = Vec::new();
+
+    let prompts = ExtensionHandlerInner::spawn_manifests_with(manifests, |path| {
+        let path_str = path.to_string_lossy().to_string();
+        visited.push(path_str.clone());
+        if path_str.contains("panicking") {
+            panic!("boom");
+        }
+        if path_str.contains("unsigned") {
+            return Some(UnsignedExtension {
+                manifest: ExtensionManifest {
+                    package_name: "app.test.unsigned".to_string(),
+                    ..Default::default()
+                },
+                manifest_path: path.to_path_buf(),
+            });
+        }
+        None
+    });
+
+    assert_eq!(visited.len(), 3);
+    assert_eq!(visited[1], "/ext/unsigned/manifest.pb");
+    assert_eq!(visited[2], "/ext/healthy/manifest.pb");
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].manifest.package_name, "app.test.unsigned");
 }

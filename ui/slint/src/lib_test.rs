@@ -330,7 +330,7 @@ async fn test_resolve_extension_icon_loads_and_invalidates_on_update(
     };
     let manifest_path = ext_dir.join("manifest.pb");
     fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
-    handler.load_extension(&manifest_path, true).unwrap();
+    handler.load_extension(&manifest_path, true).await.unwrap();
 
     let util_callbacks = main_window.global::<UtilCallbacks>();
     let first = util_callbacks.invoke_resolve_extension_icon("app.test.cached_icon".into());
@@ -349,7 +349,7 @@ async fn test_resolve_extension_icon_loads_and_invalidates_on_update(
         ..Default::default()
     };
     fs::write(&manifest_path, manifest_v2.encode_to_vec()).unwrap();
-    handler.load_extension(&manifest_path, true).unwrap();
+    handler.load_extension(&manifest_path, true).await.unwrap();
     let refreshed = util_callbacks.invoke_resolve_extension_icon("app.test.cached_icon".into());
     assert_eq!(refreshed.size().width, 4);
 }

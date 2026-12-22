@@ -1,4 +1,10 @@
-use std::{env, fs};
+use std::{
+    env, fs,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 use assertables::assert_some;
 use extensions_proto::moosync::types::{ManifestPermissions, PathPermission};
@@ -6,7 +12,10 @@ use rstest::rstest;
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
-use crate::context::extism_context::{ExtismContext, PluginFailureKind, classify_extism_error};
+use crate::context::extism_context::{
+    CompileSlotGuard, ExtismContext, MAX_CONCURRENT_COMPILATIONS, PluginFailureKind,
+    classify_extism_error,
+};
 
 #[test]
 #[traced_test]
@@ -67,4 +76,24 @@ fn test_classify_extism_error(
     let actual = classify_extism_error(exit_code, was_cancelled);
 
     assert_eq!(actual, expected);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_compile_slot_guard_releases_slot_on_panic() {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for _ in 0..=MAX_CONCURRENT_COMPILATIONS {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                let _guard = CompileSlotGuard::acquire();
+                panic!("simulated compile panic");
+            }));
+        }
+        let _ = tx.send(());
+    });
+
+    let completed = rx.recv_timeout(Duration::from_secs(5));
+
+    assert!(completed.is_ok());
 }

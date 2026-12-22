@@ -178,17 +178,19 @@ pub mod integration {
     #[tracing::instrument(level = "debug", skip_all)]
     fn reset_test_extensions(state_manager: &StateManager) {
         let ext_handler = state_manager.get_extension_handler();
-        for detail in ext_handler.get_installed_extensions() {
-            let _ = ext_handler.remove_extension(detail.package_name);
-        }
-        if let Ok(entries) = fs::read_dir(&ext_handler.extensions_dir) {
-            for entry in entries.flatten() {
-                if entry.path().is_dir() {
-                    let _ = fs::remove_dir_all(entry.path());
+        runtime().block_on(async {
+            for detail in ext_handler.get_installed_extensions() {
+                let _ = ext_handler.remove_extension(detail.package_name).await;
+            }
+            if let Ok(entries) = fs::read_dir(&ext_handler.extensions_dir) {
+                for entry in entries.flatten() {
+                    if entry.path().is_dir() {
+                        let _ = fs::remove_dir_all(entry.path());
+                    }
                 }
             }
-        }
-        let _ = ext_handler.find_new_extensions();
+            let _ = ext_handler.find_new_extensions().await;
+        });
         ext_handler.trigger_extensions_updated();
         ext_handler.trigger_accounts_updated(None);
         ext_handler.trigger_preferences_updated(String::new());
@@ -708,6 +710,7 @@ pub mod integration {
 
             ext_handler
                 .load_extension(&ext_dir.join("manifest.pb"), true)
+                .await
                 .unwrap();
             let loaded = wait_until(|| {
                 ext_handler.get_active_extensions().iter().any(|e| {
@@ -735,7 +738,7 @@ pub mod integration {
             let package_name = self.package_name.clone();
             let handle = runtime().spawn(async move {
                 let ext_handler = state_manager.get_extension_handler();
-                let _ = ext_handler.remove_extension(package_name);
+                let _ = ext_handler.remove_extension(package_name).await;
             });
             CLEANUP_HANDLES.lock().unwrap().push(handle);
         }

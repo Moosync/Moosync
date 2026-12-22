@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock, atomic::AtomicBool},
 };
@@ -10,7 +11,10 @@ use extensions_proto::moosync::types::{
 };
 use types::{prelude::ScopeListExt, subscription::SubscriberList};
 
-use crate::{MANIFEST_FILE, context::ReplyHandler, errors::ExtensionError, extension::Extension};
+use crate::{
+    MANIFEST_FILE, context::ReplyHandler, errors::ExtensionError, extension::Extension,
+    panic_payload_message,
+};
 
 /// Unsigned extension awaiting user approval before being spawned.
 #[derive(Debug, Clone)]
@@ -147,6 +151,32 @@ impl ExtensionHandlerInner {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn spawn_manifests_with<F>(
+        manifests: Vec<PathBuf>,
+        mut spawn_one: F,
+    ) -> Vec<UnsignedExtension>
+    where
+        F: FnMut(&Path) -> Option<UnsignedExtension>,
+    {
+        let mut unsigned_prompts = Vec::new();
+        for manifest_path in manifests {
+            match catch_unwind(AssertUnwindSafe(|| spawn_one(&manifest_path))) {
+                Ok(Some(unsigned)) => unsigned_prompts.push(unsigned),
+                Ok(None) => {}
+                Err(payload) => {
+                    let message = panic_payload_message(payload);
+                    tracing::error!(
+                        "Panic while spawning extension {:?}: {}",
+                        manifest_path,
+                        message
+                    );
+                }
+            }
+        }
+        unsigned_prompts
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn spawn_extensions(
         &self,
         reply_handler: Arc<dyn ReplyHandler>,
@@ -157,15 +187,9 @@ impl ExtensionHandlerInner {
             let map = self.extensions_map.read().unwrap();
             map.keys().cloned().collect()
         };
-        let mut unsigned_prompts = Vec::new();
-        for manifest_path in manifests {
-            if let Some(unsigned) =
-                self.spawn_manifest_if_new(&manifest_path, &existing_names, &reply_handler, keys)
-            {
-                unsigned_prompts.push(unsigned);
-            }
-        }
-        unsigned_prompts
+        Self::spawn_manifests_with(manifests, |manifest_path| {
+            self.spawn_manifest_if_new(manifest_path, &existing_names, &reply_handler, keys)
+        })
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

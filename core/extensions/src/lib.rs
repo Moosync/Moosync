@@ -1,6 +1,8 @@
 use std::{
+    any::Any,
     collections::{HashMap, HashSet},
     env, fs,
+    io::Error as IoError,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, OnceLock},
     time::Duration,
@@ -15,7 +17,7 @@ use extensions_proto::moosync::types::{
 };
 use icon::ExtensionIconResolver;
 use regex::{Captures, Regex};
-use tracing::Instrument;
+use tracing::Span;
 use types::{prelude::ScopeListExt, subscription::SubscriberList};
 
 pub use crate::{
@@ -70,6 +72,17 @@ pub const EXTENSION_LOCK_FILE: &str = "extension.lock";
 
 static ENV_VAR_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{([A-Z_][A-Z0-9_]*)\}").unwrap());
+
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn panic_payload_message(payload: Box<dyn Any + Send>) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
+        return (*msg).to_string();
+    }
+    if let Some(msg) = payload.downcast_ref::<String>() {
+        return msg.clone();
+    }
+    "unknown panic payload".to_string()
+}
 
 /// Computes the persistent user-data directory for an extension next to
 /// `extensions/<package_name>`.
@@ -295,23 +308,19 @@ impl ExtensionHandler {
         let remote = Arc::clone(&self.remote);
         let on_unsigned_extension = self.on_unsigned_extension.clone();
         let on_extensions_updated = self.on_extensions_updated.clone();
-        tokio::spawn(
-            async move {
+        let span = Span::current();
+        tokio::task::spawn_blocking(move || {
+            let _entered = span.enter();
+            {
+                let _guard = guard;
+                if let Err(e) =
+                    Self::run_discovery_pass(&inner, reply_handler, &remote, &on_unsigned_extension)
                 {
-                    let _guard = guard;
-                    if let Err(e) = Self::run_discovery_pass(
-                        &inner,
-                        reply_handler,
-                        &remote,
-                        &on_unsigned_extension,
-                    ) {
-                        tracing::error!("Failed to find new extensions: {:?}", e);
-                    }
+                    tracing::error!("Failed to find new extensions: {:?}", e);
                 }
-                on_extensions_updated.emit(());
             }
-            .in_current_span(),
-        );
+            on_extensions_updated.emit(());
+        });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -568,7 +577,7 @@ impl ExtensionHandler {
             Ok(staged) => staged,
             Err(ExtensionError::DuplicateExtension(package_name)) => {
                 drop(install_guard);
-                self.spawn_if_unloaded(&package_name);
+                self.spawn_if_unloaded(&package_name).await;
                 return Err(ExtensionError::DuplicateExtension(package_name));
             }
             Err(err) => return Err(err),
@@ -599,9 +608,9 @@ impl ExtensionHandler {
                 .map_err(|e| ExtensionError::Io(std::io::Error::other(e)))??;
 
         if is_remote {
-            self.find_new_extensions()?;
+            self.find_new_extensions().await?;
         } else {
-            self.load_extension(&installed_manifest_path, true)?;
+            self.load_extension(&installed_manifest_path, true).await?;
         }
         drop(install_guard);
         self.trigger_extensions_updated();
@@ -610,7 +619,7 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn remove_extension(&self, package_name: String) -> Result<(), ExtensionError> {
+    pub async fn remove_extension(&self, package_name: String) -> Result<(), ExtensionError> {
         let ext_path = self
             .get_extension(&package_name)
             .map(|ext| ext.extension_path().to_path_buf())
@@ -634,15 +643,15 @@ impl ExtensionHandler {
             .inspected_icons
             .remove(&package_name);
         self.inner.remove_pending_by_package(&package_name);
-        self.find_new_extensions()?;
+        self.find_new_extensions().await?;
         self.trigger_extensions_updated();
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn toggle_extension(&self, info: ExtensionInfo) -> Result<(), ExtensionError> {
+    pub async fn toggle_extension(&self, info: ExtensionInfo) -> Result<(), ExtensionError> {
         if let ExtensionInfo::Local(detail) = info {
-            self.remove_extension(detail.package_name)
+            self.remove_extension(detail.package_name).await
         } else {
             Err(ExtensionError::NoExtensionFound)
         }
@@ -717,7 +726,7 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn spawn_if_unloaded(&self, package_name: &str) {
+    async fn spawn_if_unloaded(&self, package_name: &str) {
         if self.get_extension(package_name).is_ok() {
             return;
         }
@@ -725,7 +734,7 @@ impl ExtensionHandler {
             "Extension {} exists on disk but is not loaded; attempting to spawn",
             package_name
         );
-        match self.find_new_extensions() {
+        match self.find_new_extensions().await {
             Ok(()) => self.trigger_extensions_updated(),
             Err(err) => {
                 tracing::error!(
@@ -738,24 +747,29 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn find_new_extensions(&self) -> Result<(), ExtensionError> {
+    pub async fn find_new_extensions(&self) -> Result<(), ExtensionError> {
         self.icon_resolver.clear_failed_urls();
-        let _guard = self.discovery.begin();
+        let guard = self.discovery.begin();
         let reply_handler = self
             .reply_handler
             .get()
             .cloned()
             .expect("Reply handler not set");
-        Self::run_discovery_pass(
-            &self.inner,
-            reply_handler,
-            &self.remote,
-            &self.on_unsigned_extension,
-        )
+        let inner = Arc::clone(&self.inner);
+        let remote = Arc::clone(&self.remote);
+        let on_unsigned_extension = self.on_unsigned_extension.clone();
+        let span = Span::current();
+        tokio::task::spawn_blocking(move || {
+            let _entered = span.enter();
+            let _guard = guard;
+            Self::run_discovery_pass(&inner, reply_handler, &remote, &on_unsigned_extension)
+        })
+        .await
+        .map_err(|e| ExtensionError::Io(IoError::other(e)))?
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn load_extension(
+    pub async fn load_extension(
         &self,
         manifest_path: &Path,
         allow_unsigned: bool,
@@ -766,10 +780,19 @@ impl ExtensionHandler {
             .get()
             .cloned()
             .expect("Reply handler not set");
-        let keys = self.remote.list_registry_keys()?;
-        self.inner
-            .spawn_single_extension(manifest_path, reply_handler, &keys, allow_unsigned)?;
-        self.inner.remove_pending_by_manifest_path(manifest_path);
+        let inner = Arc::clone(&self.inner);
+        let remote = Arc::clone(&self.remote);
+        let manifest_path = manifest_path.to_path_buf();
+        let span = Span::current();
+        tokio::task::spawn_blocking(move || -> Result<(), ExtensionError> {
+            let _entered = span.enter();
+            let keys = remote.list_registry_keys()?;
+            inner.spawn_single_extension(&manifest_path, reply_handler, &keys, allow_unsigned)?;
+            inner.remove_pending_by_manifest_path(&manifest_path);
+            Ok(())
+        })
+        .await
+        .map_err(|e| ExtensionError::Io(IoError::other(e)))??;
         self.trigger_extensions_updated();
         Ok(())
     }

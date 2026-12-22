@@ -275,6 +275,7 @@ async fn test_user_journey_1_existing_extension_on_startup() {
     sm.setup().await;
     ext_handler
         .load_extension(&target_dir.join("manifest.pb"), true)
+        .await
         .unwrap();
 
     wait_for_covers_to_show_up(&sm).await;

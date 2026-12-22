@@ -420,7 +420,10 @@ async fn test_apply_prompt_populates_modal_icon_from_local_and_http(
     };
     let manifest_path = pkg_dir.join("manifest.pb");
     fs::write(&manifest_path, local_manifest.encode_to_vec()).unwrap();
-    ext_handler.load_extension(&manifest_path, true).unwrap();
+    ext_handler
+        .load_extension(&manifest_path, true)
+        .await
+        .unwrap();
 
     ExtensionsPageHandler::apply_prompt(
         &main_window,

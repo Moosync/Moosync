@@ -1,15 +1,28 @@
-use std::{fs, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs,
+    process::Command,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use assertables::assert_is_empty;
-use extensions_proto::moosync::types::ExtensionAccountDetail;
+use extensions_proto::moosync::types::{ExtensionAccountDetail, ExtensionBuild, ExtensionManifest};
 use preferences_proto::moosync::types::PreferenceItem;
+use prost::Message;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
 use tempdir::TempDir;
 use tracing_test::traced_test;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 use zip_extensions::zip_writer::zip_create_from_directory;
 
-use crate::{ExtensionHandler, RegistryKeyStorage, ReplyHandler, errors::ExtensionError};
+use crate::{
+    ExtensionHandler, ExtensionInfo, MANIFEST_FILE, MANIFEST_SIGNATURE_FILE, RegistryKeyStorage,
+    ReplyHandler, errors::ExtensionError, signing::compute_sha256_hex,
+};
 
 struct DummyReply;
 impl ReplyHandler for DummyReply {
@@ -1058,4 +1071,209 @@ async fn test_extension_handler_resolve_extension_icon_all_sources(
     assert!(remote_initial.is_none());
     assert_eq!(loaded.lock().unwrap().as_slice(), &["app.test.remote"]);
     assert!(remote_cached.is_some());
+}
+
+#[derive(Default)]
+struct MemoryRegistryKeyStorage(Mutex<HashMap<String, Vec<u8>>>);
+
+impl RegistryKeyStorage for MemoryRegistryKeyStorage {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_registry_key(&self, registry_url: &str) -> Result<Option<Vec<u8>>, ExtensionError> {
+        Ok(self.0.lock().unwrap().get(registry_url).cloned())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_registry_key(
+        &self,
+        registry_url: &str,
+        public_key: &[u8],
+    ) -> Result<(), ExtensionError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(registry_url.to_string(), public_key.to_vec());
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn remove_registry_key(&self, registry_url: &str) -> Result<(), ExtensionError> {
+        self.0.lock().unwrap().remove(registry_url);
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn list_registry_keys(&self) -> Result<Vec<Vec<u8>>, ExtensionError> {
+        Ok(self.0.lock().unwrap().values().cloned().collect())
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn setup_signed_duplicate_remote_extension(
+    handler: &ExtensionHandler,
+    package_name: &str,
+) -> (TempDir, MockServer, ExtensionManifest) {
+    let temp = TempDir::new("dup_respawn").unwrap();
+    let gnupg = temp.path().join("gpg");
+    fs::create_dir_all(&gnupg).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&gnupg, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let key_cfg = temp.path().join("gpg.cfg");
+    fs::write(
+        &key_cfg,
+        "%no-protection\nKey-Type: eddsa\nKey-Curve: ed25519\nName-Real: Test\nName-Email: test@moosync.app\n%commit\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new("gpg")
+            .env("GNUPGHOME", &gnupg)
+            .args(["--batch", "--gen-key", key_cfg.to_str().unwrap()])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let public_key = Command::new("gpg")
+        .env("GNUPGHOME", &gnupg)
+        .args(["--batch", "--armor", "--export"])
+        .output()
+        .unwrap()
+        .stdout;
+
+    let registry_url = "https://reg.example/manifest.pb";
+    let key_store = Arc::new(MemoryRegistryKeyStorage::default());
+    key_store
+        .set_registry_key(registry_url, &public_key)
+        .unwrap();
+    handler.set_registry_key_storage(key_store);
+
+    let ext_dir = handler.extensions_dir.join(package_name);
+    fs::create_dir_all(&ext_dir).unwrap();
+    let wasm_bytes = b"wasm bytes";
+    fs::write(ext_dir.join("main.wasm"), wasm_bytes).unwrap();
+    let mut file_hashes = HashMap::new();
+    file_hashes.insert("main.wasm".to_string(), compute_sha256_hex(wasm_bytes));
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: package_name.to_string(),
+        display_name: "Dup Respawn".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        builds: vec![ExtensionBuild {
+            file_hashes,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manifest_path = ext_dir.join(MANIFEST_FILE);
+    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
+    let sig_path = ext_dir.join(MANIFEST_SIGNATURE_FILE);
+    assert!(
+        Command::new("gpg")
+            .env("GNUPGHOME", &gnupg)
+            .args([
+                "--batch",
+                "--yes",
+                "--detach-sign",
+                "--armor",
+                "-o",
+                sig_path.to_str().unwrap(),
+                manifest_path.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    let msxt_path = temp.path().join("dup.msxt");
+    zip_create_from_directory(&msxt_path, &ext_dir).unwrap();
+    let msxt_bytes = fs::read(&msxt_path).unwrap();
+    let msxt_sha256 = compute_sha256_hex(&msxt_bytes);
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(msxt_bytes))
+        .mount(&server)
+        .await;
+
+    let remote_manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: package_name.to_string(),
+        display_name: "Dup Respawn".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        registry: Some(registry_url.to_string()),
+        builds: vec![ExtensionBuild {
+            url: Some(format!("{}/dup.msxt", server.uri())),
+            sha256: Some(msxt_sha256),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    (temp, server, remote_manifest)
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_install_remote_duplicate_spawns_unloaded_extension(
+    handler_context: TestHandlerContext,
+) {
+    let handler = &handler_context.handler;
+    let package_name = "app.test.dup_respawn";
+    let (_temp, _server, remote_manifest) =
+        setup_signed_duplicate_remote_extension(handler, package_name).await;
+    let updated_count = Arc::new(AtomicUsize::new(0));
+    let updated_count_clone = Arc::clone(&updated_count);
+    let _cancel = handler.on_extensions_updated.listen(move |_| {
+        updated_count_clone.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let result = handler
+        .install_extension(ExtensionInfo::Remote(remote_manifest))
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(ExtensionError::DuplicateExtension(ref name)) if name == package_name
+    ));
+    assert!(handler.get_extension(package_name).is_ok());
+    assert_eq!(updated_count.load(Ordering::SeqCst), 1);
+    assert!(fs::read_dir(&handler.tmp_dir).unwrap().next().is_none());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_install_remote_duplicate_skips_respawn_when_already_spawned(
+    handler_context: TestHandlerContext,
+) {
+    let handler = &handler_context.handler;
+    let package_name = "app.test.dup_respawn";
+    let (_temp, _server, remote_manifest) =
+        setup_signed_duplicate_remote_extension(handler, package_name).await;
+    handler.find_new_extensions().unwrap();
+    let updated_count = Arc::new(AtomicUsize::new(0));
+    let updated_count_clone = Arc::clone(&updated_count);
+    let _cancel = handler.on_extensions_updated.listen(move |_| {
+        updated_count_clone.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let result = handler
+        .install_extension(ExtensionInfo::Remote(remote_manifest))
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(ExtensionError::DuplicateExtension(ref name)) if name == package_name
+    ));
+    assert!(handler.get_extension(package_name).is_ok());
+    assert_eq!(updated_count.load(Ordering::SeqCst), 0);
+    assert!(fs::read_dir(&handler.tmp_dir).unwrap().next().is_none());
 }

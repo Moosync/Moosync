@@ -203,6 +203,21 @@ pub struct StagedExtension {
     pub should_remove_old: bool,
 }
 
+impl Drop for StagedExtension {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn drop(&mut self) {
+        if self.tmp_dir.exists()
+            && let Err(err) = fs::remove_dir_all(&self.tmp_dir)
+        {
+            tracing::error!(
+                "Failed to clean up staged extension directory {:?}: {:?}",
+                self.tmp_dir,
+                err
+            );
+        }
+    }
+}
+
 impl Extension {
     #[tracing::instrument(level = "debug", skip_all)]
     fn check_upgrade_compatibility(
@@ -242,6 +257,36 @@ impl Extension {
     /// Extracts, validates, and verifies an `.msxt` archive in `tmp_dir`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn stage_package(
+        ext_path: &Path,
+        tmp_dir: PathBuf,
+        extensions_dir: &Path,
+        is_remote: bool,
+        keys: &[Vec<u8>],
+        all_keys: &[Vec<u8>],
+    ) -> Result<StagedExtension, ExtensionError> {
+        let result = Self::stage_package_inner(
+            ext_path,
+            tmp_dir.clone(),
+            extensions_dir,
+            is_remote,
+            keys,
+            all_keys,
+        );
+        if result.is_err()
+            && tmp_dir.exists()
+            && let Err(err) = fs::remove_dir_all(&tmp_dir)
+        {
+            tracing::error!(
+                "Failed to clean up staging directory {:?}: {:?}",
+                tmp_dir,
+                err
+            );
+        }
+        result
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn stage_package_inner(
         ext_path: &Path,
         tmp_dir: PathBuf,
         extensions_dir: &Path,

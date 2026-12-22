@@ -564,13 +564,20 @@ impl ExtensionHandler {
             let _ = tokio::fs::remove_file(&ext_path).await;
         }
 
-        let staged = stage_res??;
+        let staged = match stage_res? {
+            Ok(staged) => staged,
+            Err(ExtensionError::DuplicateExtension(package_name)) => {
+                drop(install_guard);
+                self.spawn_if_unloaded(&package_name);
+                return Err(ExtensionError::DuplicateExtension(package_name));
+            }
+            Err(err) => return Err(err),
+        };
 
         if let Some((expected_pkg, expected_ver)) = expected_remote
             && (staged.package_manifest.package_name != expected_pkg
                 || staged.package_manifest.version != expected_ver)
         {
-            let _ = tokio::fs::remove_dir_all(&staged.tmp_dir).await;
             return Err(ExtensionError::InvalidSignature(format!(
                 "Package manifest mismatch: expected {}@{}, got {}@{}",
                 expected_pkg,
@@ -707,6 +714,27 @@ impl ExtensionHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reject_unsigned_extension(&self, package_name: &str) {
         self.inner.remove_pending_by_package(package_name);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn spawn_if_unloaded(&self, package_name: &str) {
+        if self.get_extension(package_name).is_ok() {
+            return;
+        }
+        tracing::info!(
+            "Extension {} exists on disk but is not loaded; attempting to spawn",
+            package_name
+        );
+        match self.find_new_extensions() {
+            Ok(()) => self.trigger_extensions_updated(),
+            Err(err) => {
+                tracing::error!(
+                    "Failed to spawn existing extension {}: {:?}",
+                    package_name,
+                    err
+                );
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

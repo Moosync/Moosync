@@ -1294,3 +1294,64 @@ fn test_new_verified_normalizes_icon_on_unsigned_error() {
         other => panic!("expected UnsignedExtension, got {:?}", other.err()),
     }
 }
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_stage_package_cleans_up_tmp_dir_on_error() {
+    let temp = TempDir::new("stage_err_cleanup").unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: false,
+        package_name: "app.test.invalid".to_string(),
+        display_name: "Invalid".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        ..Default::default()
+    };
+    let msxt_path = temp.path().join("invalid.msxt");
+    let staging_dir = temp.path().join("staging");
+    write_test_msxt(&msxt_path, &manifest, &[("main.wasm", b"wasm")]);
+
+    let result = Extension::stage_package(
+        &msxt_path,
+        staging_dir.clone(),
+        &temp.path().join("exts"),
+        false,
+        &[],
+        &[],
+    );
+
+    assert!(result.is_err());
+    assert!(!staging_dir.exists());
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_staged_extension_drop_cleans_up_tmp_dir() {
+    let temp = TempDir::new("staged_drop_cleanup").unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.drop_cleanup".to_string(),
+        display_name: "Drop Cleanup".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        ..Default::default()
+    };
+    let msxt_path = temp.path().join("valid.msxt");
+    let staging_dir = temp.path().join("staging");
+    write_test_msxt(&msxt_path, &manifest, &[("main.wasm", b"wasm")]);
+    let staged = Extension::stage_package(
+        &msxt_path,
+        staging_dir.clone(),
+        &temp.path().join("exts"),
+        false,
+        &[],
+        &[],
+    )
+    .unwrap();
+
+    drop(staged);
+
+    assert!(!staging_dir.exists());
+}

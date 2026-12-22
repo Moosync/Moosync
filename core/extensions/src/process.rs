@@ -76,7 +76,7 @@ pub struct ProcessHandle {
 }
 
 pub struct ExtensionProcessManager {
-    processes: Arc<Mutex<HashMap<usize, ProcessHandle>>>,
+    processes: Arc<Mutex<HashMap<usize, Arc<ProcessHandle>>>>,
     next_process_id: AtomicUsize,
     allowed_paths: Option<HashMap<String, PathBuf>>,
     allowed_binaries: Vec<BinaryPermission>,
@@ -373,10 +373,17 @@ impl ExtensionProcessManager {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn record_handle_exit(handle: &ProcessHandle, exit_code: Option<i32>) {
+        handle.is_running.store(false, Ordering::SeqCst);
+        *handle.exit_code.lock().unwrap() = exit_code;
+        *handle.stdin.lock().unwrap() = None;
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn run_output_debouncer(
         process_id: usize,
         sink: Arc<dyn ExtensionEventSink>,
-        processes: Arc<Mutex<HashMap<usize, ProcessHandle>>>,
+        processes: Arc<Mutex<HashMap<usize, Arc<ProcessHandle>>>>,
         mut rx: mpsc::UnboundedReceiver<StreamChunk>,
     ) {
         let mut stdout_buf = Vec::new();
@@ -411,25 +418,32 @@ impl ExtensionProcessManager {
             }
         }
 
-        let exit_code = {
-            let guard = processes.lock().unwrap();
-            let Some(handle) = guard.get(&process_id) else {
-                return;
-            };
-            let mut child_guard = handle.child.lock().unwrap();
-            if let Some(child) = child_guard.as_mut() {
-                match child.wait() {
-                    Ok(status) => {
-                        handle.is_running.store(false, Ordering::SeqCst);
-                        *handle.exit_code.lock().unwrap() = status.code();
-                        status.code()
-                    }
-                    Err(_) => *handle.exit_code.lock().unwrap(),
+        let Some(handle) = processes.lock().unwrap().get(&process_id).cloned() else {
+            return;
+        };
+
+        let child = handle.child.lock().unwrap().take();
+        let exit_code = match child {
+            Some(mut child) => match child.wait() {
+                Ok(status) => {
+                    let code = status.code();
+                    Self::record_handle_exit(&handle, code);
+                    code
                 }
-            } else {
+                Err(_) => {
+                    *handle.stdin.lock().unwrap() = None;
+                    *handle.exit_code.lock().unwrap()
+                }
+            },
+            None => {
+                *handle.stdin.lock().unwrap() = None;
                 *handle.exit_code.lock().unwrap()
             }
         };
+
+        let removed = processes.lock().unwrap().remove(&process_id);
+        drop(removed);
+        drop(handle);
 
         let exit_cmd = ExtensionCommand {
             package_name: String::new(),
@@ -638,7 +652,10 @@ impl ExtensionProcessManager {
             child: Mutex::new(Some(child)),
         };
 
-        self.processes.lock().unwrap().insert(process_id, handle);
+        self.processes
+            .lock()
+            .unwrap()
+            .insert(process_id, Arc::new(handle));
 
         let output_tx =
             if let (Some(sink), Some(rt)) = (self.sink.clone(), Handle::try_current().ok()) {
@@ -713,8 +730,9 @@ impl ExtensionProcessManager {
         req: KillProcessRequest,
     ) -> Result<KillProcessResponse, ExtensionError> {
         let proc_id = req.process_id as usize;
-        let mut processes = self.processes.lock().unwrap();
-        let Some(handle) = processes.remove(&proc_id) else {
+        let handle = self.processes.lock().unwrap().remove(&proc_id);
+
+        let Some(handle) = handle else {
             return Ok(KillProcessResponse { success: false });
         };
 
@@ -738,10 +756,9 @@ impl ExtensionProcessManager {
         if let Some(child) = child_guard.as_mut()
             && let Ok(Some(status)) = child.try_wait()
         {
-            handle.is_running.store(false, Ordering::SeqCst);
-            *handle.exit_code.lock().unwrap() = status.code();
+            *child_guard = None;
+            Self::record_handle_exit(handle, status.code());
         }
-
         let is_running = handle.is_running.load(Ordering::SeqCst);
         let exit_code = *handle.exit_code.lock().unwrap();
 
@@ -754,6 +771,7 @@ impl ExtensionProcessManager {
     #[tracing::instrument(level = "debug", skip_all)]
     fn kill_handle(handle: &ProcessHandle) {
         handle.is_running.store(false, Ordering::SeqCst);
+        *handle.stdin.lock().unwrap() = None;
         let mut child_guard = handle.child.lock().unwrap();
         if let Some(mut child) = child_guard.take() {
             if let Err(err) = child.kill() {
@@ -767,8 +785,14 @@ impl ExtensionProcessManager {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn kill_all(&self) {
-        let mut processes = self.processes.lock().unwrap();
-        for (_, handle) in processes.drain() {
+        let handles: Vec<Arc<ProcessHandle>> = self
+            .processes
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, handle)| handle)
+            .collect();
+        for handle in handles {
             Self::kill_handle(&handle);
         }
     }

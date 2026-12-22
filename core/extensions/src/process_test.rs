@@ -493,3 +493,123 @@ fn test_process_manager_undeclared_binary_reports_not_declared_in_manifest() {
     assert!(err_str.contains("is not declared in manifest permissions"));
     assert!(!err_str.contains("outside allowed extension paths"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_exited_process_removed_on_exit() {
+    use std::sync::Arc;
+
+    use extensions_proto::moosync::types::{
+        ExtensionCommand, extension_command, process_event_request,
+    };
+    use tokio::sync::mpsc;
+
+    use crate::{errors::ExtensionError, event_sink::ExtensionEventSink};
+
+    struct ChannelSink {
+        tx: mpsc::UnboundedSender<ExtensionCommand>,
+    }
+
+    #[async_trait::async_trait]
+    impl ExtensionEventSink for ChannelSink {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn dispatch(&self, command: ExtensionCommand) -> Result<(), ExtensionError> {
+            let _ = self.tx.send(command);
+            Ok(())
+        }
+    }
+
+    let tmp = tempdir::TempDir::new("proc_exit_cleanup").unwrap();
+    let (bin_path, perm) = create_test_binary(tmp.path(), "exit7.sh", "#!/bin/sh\nexit 7\n");
+    let mut allowed_paths = HashMap::new();
+    allowed_paths.insert(
+        tmp.path().to_string_lossy().to_string(),
+        PathBuf::from("/guest"),
+    );
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mgr = ExtensionProcessManager::with_sink(
+        Some(allowed_paths),
+        vec![perm],
+        Arc::new(ChannelSink { tx }),
+    );
+    let spawn_res = mgr
+        .spawn_process(SpawnProcessRequest {
+            path: bin_path.file_name().unwrap().to_str().unwrap().to_string(),
+            args: vec![],
+            env: Default::default(),
+        })
+        .unwrap();
+
+    let mut exit_code = None;
+    while let Ok(Some(cmd)) = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
+        if let Some(extension_command::Event::ProcessEvent(ev)) = cmd.event
+            && let Some(process_event_request::Event::Exited(code)) = ev.event
+        {
+            exit_code = Some(code);
+            break;
+        }
+    }
+    let status_res = mgr.get_process_status(GetProcessStatusRequest {
+        process_id: spawn_res.process_id,
+    });
+    let write_res = mgr.write_process_stdin(WriteProcessStdinRequest {
+        process_id: spawn_res.process_id,
+        data: b"x".to_vec(),
+    });
+    let kill_res = mgr.kill_process(KillProcessRequest {
+        process_id: spawn_res.process_id,
+    });
+
+    assert_eq!(exit_code, Some(7));
+    assert!(matches!(
+        status_res,
+        Err(ExtensionError::ProcessNotFound(_))
+    ));
+    assert!(matches!(write_res, Err(ExtensionError::ProcessNotFound(_))));
+    assert!(!kill_res.unwrap().success);
+}
+
+#[test]
+#[cfg(unix)]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_get_process_status_closes_stdin_on_exit() {
+    use crate::errors::ExtensionError;
+
+    let tmp = tempdir::TempDir::new("proc_stdin_close").unwrap();
+    let (bin_path, perm) = create_test_binary(tmp.path(), "exit0.sh", "#!/bin/sh\nexit 0\n");
+    let mut allowed_paths = HashMap::new();
+    allowed_paths.insert("test".to_string(), tmp.path().to_path_buf());
+    let mgr = ExtensionProcessManager::new(Some(allowed_paths), vec![perm]);
+    let spawn_res = mgr
+        .spawn_process(SpawnProcessRequest {
+            path: bin_path.file_name().unwrap().to_str().unwrap().to_string(),
+            args: vec![],
+            env: Default::default(),
+        })
+        .unwrap();
+
+    let mut exited = false;
+    for _ in 0..50 {
+        let status = mgr
+            .get_process_status(GetProcessStatusRequest {
+                process_id: spawn_res.process_id,
+            })
+            .unwrap();
+        if !status.is_running {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let write_res = mgr.write_process_stdin(WriteProcessStdinRequest {
+        process_id: spawn_res.process_id,
+        data: b"x".to_vec(),
+    });
+
+    assert!(exited);
+    assert!(matches!(
+        write_res,
+        Err(ExtensionError::ProcessStdinNotOpen(_))
+    ));
+}

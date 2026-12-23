@@ -3998,4 +3998,41 @@ integration_test!(
     test_mobile_now_playing_playback_source_subtitle => do_mobile_now_playing_playback_source_subtitle,
     test_mobile_now_playing_cache_status_subtitle => do_mobile_now_playing_cache_status_subtitle,
     test_mobile_extension_settings_status_group_no_overflow => do_mobile_extension_settings_status_group_no_overflow,
+    test_mobile_has_no_custom_titlebar => do_mobile_has_no_custom_titlebar,
 );
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_has_no_custom_titlebar(main_window: MainWindow, _state_manager: StateManager) {
+    let logo_count = ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count();
+    let minimize_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count();
+    let maximize_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let close_count = ElementHandle::find_by_accessible_label(&main_window, "Close Window").count();
+
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Themes);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_toggled(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_active_page_changed(SettingsPages::Themes);
+
+    let themes_visible =
+        wait_until(|| ElementHandle::find_by_accessible_label(&main_window, "Themes").count() > 0)
+            .await;
+    assert!(themes_visible);
+    let toggle_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Custom Titlebar").count();
+
+    assert_eq!(logo_count, 0);
+    assert_eq!(minimize_count, 0);
+    assert_eq!(maximize_count, 0);
+    assert_eq!(close_count, 0);
+    assert_eq!(toggle_count, 0);
+}

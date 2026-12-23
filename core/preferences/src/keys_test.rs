@@ -4,7 +4,7 @@ use preferences_proto::moosync::types::{
 use tracing_test::traced_test;
 
 use crate::keys::{
-    ACTIVE_THEME_ID, ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE,
+    ACTIVE_THEME_ID, ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE, CUSTOM_TITLEBAR,
     DEFAULT_MIN_SONG_DURATION_SECS, EXCLUDE_MUSIC_PATHS, EXTENSION_REGISTRIES, I18N_LANGUAGE,
     JUKEBOX_MODE, MIN_SONG_DURATION, MINIMIZE_TO_TRAY, MUSIC_PATHS, PreferenceItemExt,
     SCAN_INTERVAL, SCAN_THREADS, THEME_REGISTRIES, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
@@ -264,4 +264,26 @@ fn test_preference_platform_filtering() {
         !cfg!(target_os = "android")
     );
     assert!(CLEAR_QUEUE.is_supported_on_current_platform());
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_custom_titlebar_preference_definition() {
+    use crate::keys::PreferencePlatform;
+
+    assert_eq!(CUSTOM_TITLEBAR.id, "custom_titlebar");
+    assert_eq!(
+        CUSTOM_TITLEBAR.pref_type,
+        PreferenceType::ToggleGroup as i32
+    );
+    assert_eq!(
+        CUSTOM_TITLEBAR.value::<bool>(),
+        Some(!cfg!(target_os = "macos"))
+    );
+    assert_eq!(CUSTOM_TITLEBAR.platform(), PreferencePlatform::Desktop);
+    assert_eq!(
+        CUSTOM_TITLEBAR.is_supported_on_current_platform(),
+        !cfg!(target_os = "android")
+    );
 }

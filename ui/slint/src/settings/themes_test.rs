@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use preferences::keys::{ACTIVE_THEME_ID, THEME_REGISTRIES};
+use preferences::keys::{ACTIVE_THEME_ID, CUSTOM_TITLEBAR, PreferenceItemExt, THEME_REGISTRIES};
 use preferences_proto::moosync::types::{PreferenceValue, preference_value};
 use rstest::rstest;
 use slint::{ComponentHandle, Model};
@@ -9,11 +9,14 @@ use tracing_test::traced_test;
 use types::prelude::ThemeItemExt;
 
 use crate::{
-    MainWindow, ThemesPageProps,
+    MainWindow, ThemesPageProps, WindowInfo,
     pages::PageHandler,
-    settings::themes::{
-        MOBILE_BOTTOM_BAR_PADDING_BOTTOM, MOBILE_TOP_BAR_PADDING_TOP, SystemInsetsState,
-        ThemesPageHandler,
+    settings::{
+        handle_preference_change,
+        themes::{
+            MOBILE_BOTTOM_BAR_PADDING_BOTTOM, MOBILE_TOP_BAR_PADDING_TOP, SystemInsetsState,
+            ThemesPageHandler, apply_saved_custom_titlebar, set_custom_titlebar_ui,
+        },
     },
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
 };
@@ -128,8 +131,12 @@ async fn test_themes_page_handler_registry_and_remote(
     let handler = ThemesPageHandler::new(&main_window, &state_manager);
 
     let prefs = ThemesPageHandler::get_preferences();
-    assert_eq!(prefs.len(), 1);
-    assert_eq!(prefs[0].id, THEME_REGISTRIES.id);
+    let expected_count = if cfg!(target_os = "android") { 1 } else { 2 };
+    assert_eq!(prefs.len(), expected_count);
+    assert!(prefs.iter().any(|p| p.id == THEME_REGISTRIES.id));
+    if !cfg!(target_os = "android") {
+        assert!(prefs.iter().any(|p| p.id == CUSTOM_TITLEBAR.id));
+    }
 
     handler.initialize();
     ThemesPageHandler::refresh_preferences(main_window.as_weak(), &state_manager);
@@ -140,7 +147,7 @@ async fn test_themes_page_handler_registry_and_remote(
             .global::<ThemesPageProps>()
             .get_static_preferences()
             .row_count(),
-        1
+        expected_count
     );
 
     let manifest = ThemeManifest {
@@ -400,5 +407,142 @@ async fn test_themes_page_handler_on_show_refreshes_constants(
             .get_theme_constants()
             .row_count()
             > 0
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_apply_saved_custom_titlebar_uses_platform_default(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let expected = if cfg!(target_os = "android") {
+        false
+    } else {
+        !cfg!(target_os = "macos")
+    };
+
+    apply_saved_custom_titlebar(&main_window, &sm);
+
+    assert_eq!(
+        main_window.global::<WindowInfo>().get_custom_titlebar(),
+        expected
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_apply_saved_custom_titlebar_respects_saved_value(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let mut pref_item = (*CUSTOM_TITLEBAR).clone();
+    pref_item.value = Some(PreferenceValue {
+        value: Some(preference_value::Value::BoolValue(false)),
+    });
+    sm.get_preference_config().save(pref_item).unwrap();
+
+    apply_saved_custom_titlebar(&main_window, &sm);
+
+    assert!(!main_window.global::<WindowInfo>().get_custom_titlebar());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_handle_preference_change_custom_titlebar(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let expected_enabled = !cfg!(target_os = "android");
+
+    handle_preference_change(
+        CUSTOM_TITLEBAR.id.clone(),
+        String::new(),
+        false,
+        0.0,
+        vec![],
+        sm.clone(),
+        main_window.as_weak(),
+    )
+    .await;
+
+    assert_eq!(
+        sm.get_preference_config()
+            .load(&CUSTOM_TITLEBAR)
+            .value::<bool>(),
+        Some(false)
+    );
+    assert!(!main_window.global::<WindowInfo>().get_custom_titlebar());
+
+    handle_preference_change(
+        CUSTOM_TITLEBAR.id.clone(),
+        String::new(),
+        true,
+        0.0,
+        vec![],
+        sm.clone(),
+        main_window.as_weak(),
+    )
+    .await;
+
+    assert_eq!(
+        sm.get_preference_config()
+            .load(&CUSTOM_TITLEBAR)
+            .value::<bool>(),
+        Some(true)
+    );
+    assert_eq!(
+        main_window.global::<WindowInfo>().get_custom_titlebar(),
+        expected_enabled
+    );
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_set_custom_titlebar_ui_updates_window_info(main_window: MainWindow) {
+    let expected_enabled = !cfg!(target_os = "android");
+
+    set_custom_titlebar_ui(main_window.as_weak(), true);
+    let after_enable = main_window.global::<WindowInfo>().get_custom_titlebar();
+    set_custom_titlebar_ui(main_window.as_weak(), false);
+    let after_disable = main_window.global::<WindowInfo>().get_custom_titlebar();
+
+    assert_eq!(after_enable, expected_enabled);
+    assert!(!after_disable);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_apply_saved_custom_titlebar_respects_saved_true(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let mut pref_item = (*CUSTOM_TITLEBAR).clone();
+    pref_item.value = Some(PreferenceValue {
+        value: Some(preference_value::Value::BoolValue(true)),
+    });
+    sm.get_preference_config().save(pref_item).unwrap();
+    main_window
+        .global::<WindowInfo>()
+        .set_custom_titlebar(false);
+
+    apply_saved_custom_titlebar(&main_window, &sm);
+
+    assert_eq!(
+        main_window.global::<WindowInfo>().get_custom_titlebar(),
+        !cfg!(target_os = "android")
     );
 }

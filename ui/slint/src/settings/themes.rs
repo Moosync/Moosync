@@ -1,11 +1,11 @@
 use std::{
     collections::{HashMap, HashSet},
     mem,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 
-use preferences::keys::{ACTIVE_THEME_ID, PreferenceItemExt, THEME_REGISTRIES};
+use preferences::keys::{ACTIVE_THEME_ID, CUSTOM_TITLEBAR, PreferenceItemExt, THEME_REGISTRIES};
 use preferences_proto::moosync::types::{
     PreferenceItem as ProtoPreferenceItem, PreferenceValue, preference_value,
 };
@@ -15,11 +15,14 @@ use themes_proto::moosync::types::{ThemeDetails, ThemeItem, ThemeManifest};
 use tracing::Instrument;
 use types::prelude::{ThemeExt, ThemeItemExt, get_default_theme_item};
 
+use super::utils::{clone_lazy_preferences, to_preference_model};
 use crate::{
-    MainWindow, PreferenceItem, Theme, ThemesPageProps,
+    MainWindow, Theme, ThemesPageProps, WindowInfo,
     pages::PageHandler,
     utils::{parse_color, parse_length, parse_rgba_color},
 };
+
+pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[&CUSTOM_TITLEBAR, &THEME_REGISTRIES];
 
 pub(crate) const MOBILE_TOP_BAR_PADDING_TOP: &str = "mobileTopBarPaddingTop";
 pub(crate) const MOBILE_BOTTOM_BAR_PADDING_BOTTOM: &str = "mobileBottomBarPaddingBottom";
@@ -198,7 +201,7 @@ impl ThemesPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_preferences() -> Vec<ProtoPreferenceItem> { vec![THEME_REGISTRIES.clone()] }
+    pub fn get_preferences() -> Vec<ProtoPreferenceItem> { clone_lazy_preferences(PREFERENCES) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refresh_preferences(
@@ -206,22 +209,28 @@ impl ThemesPageHandler {
         state_manager: &StateManager,
     ) {
         let config = state_manager.get_preference_config();
-        let loaded = config.load(&THEME_REGISTRIES);
+        let items: Vec<ProtoPreferenceItem> = PREFERENCES
+            .iter()
+            .filter(|pref| pref.is_supported_on_current_platform())
+            .map(|pref| config.load(pref))
+            .collect();
         let update_ui = move |main_window: &MainWindow| {
-            let slint_pref = PreferenceItem::from(loaded);
             main_window
                 .global::<ThemesPageProps>()
-                .set_static_preferences(ModelRc::new(VecModel::from(vec![slint_pref])));
+                .set_static_preferences(to_preference_model(items));
         };
 
         if let Some(main_window) = main_window_weak.upgrade() {
             update_ui(&main_window);
-        } else {
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(main_window) = main_window_weak.upgrade() {
-                    update_ui(&main_window);
-                }
-            });
+        } else if let Err(err) = slint::invoke_from_event_loop(move || {
+            if let Some(main_window) = main_window_weak.upgrade() {
+                update_ui(&main_window);
+            }
+        }) {
+            tracing::error!(
+                "Failed to invoke from event loop in themes refresh_preferences: {:?}",
+                err
+            );
         }
     }
 
@@ -459,6 +468,42 @@ impl ThemesPageHandler {
             }
         });
     }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn set_custom_titlebar_ui(main_window_weak: slint::Weak<MainWindow>, enabled: bool) {
+    let effective = CUSTOM_TITLEBAR.is_supported_on_current_platform() && enabled;
+    let update_ui = move |main_window: &MainWindow| {
+        main_window
+            .global::<WindowInfo>()
+            .set_custom_titlebar(effective);
+    };
+
+    if let Some(main_window) = main_window_weak.upgrade() {
+        update_ui(&main_window);
+    } else if let Err(err) = slint::invoke_from_event_loop(move || {
+        if let Some(main_window) = main_window_weak.upgrade() {
+            update_ui(&main_window);
+        }
+    }) {
+        tracing::error!("Failed to update custom titlebar UI state: {:?}", err);
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn apply_saved_custom_titlebar(main_window: &MainWindow, state_manager: &StateManager) {
+    let enabled = if CUSTOM_TITLEBAR.is_supported_on_current_platform() {
+        state_manager
+            .get_preference_config()
+            .load(&CUSTOM_TITLEBAR)
+            .value::<bool>()
+            .unwrap_or(!cfg!(target_os = "macos"))
+    } else {
+        false
+    };
+    main_window
+        .global::<WindowInfo>()
+        .set_custom_titlebar(enabled);
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

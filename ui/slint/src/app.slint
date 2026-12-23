@@ -1,4 +1,5 @@
 import { Sidebar, SidebarItem } from "sidebar/sidebar.slint";
+import { TitleBar } from "topbar/title_bar.slint";
 import { TopBar } from "topbar/top_bar.slint";
 import { TopBarProps } from "topbar/top_bar_props.slint";
 import { BottomBar } from "bottombar/bottom_bar.slint";
@@ -212,6 +213,8 @@ export { AppTray } from "tray.slint";
 export component MainWindow inherits Window {
     title: "moosync";
     background: Theme.primary; // Sampled Topbar/Main background
+    no-frame: WindowInfo.custom_titlebar;
+    resize-border-width: WindowInfo.custom_titlebar ? Theme.titlebarResizeBorderWidth : 0px;
 
     changed width => {
         WindowInfo.window-width = self.width;
@@ -234,170 +237,195 @@ export component MainWindow inherits Window {
 
     VerticalLayout {
         padding: 0px;
+        spacing: 0px;
         height: 100%;
         width: 100%;
 
-        // Container for upper section and sliding queue overlay
+        if WindowInfo.custom_titlebar: TitleBar {
+            is_maximized: WindowInfo.is_maximized;
+            minimize_clicked => {
+                AppCallbacks.window_minimize();
+            }
+            maximize_clicked => {
+                AppCallbacks.window_toggle_maximize();
+            }
+            close_clicked => {
+                root.close();
+            }
+        }
+
         Rectangle {
             vertical-stretch: 1;
             clip: true;
 
-            // Upper section containing Sidebar and main content area with TopBar
-            HorizontalLayout {
-                width: 100%;
+            VerticalLayout {
+                padding: 0px;
                 height: 100%;
+                width: 100%;
 
-                Sidebar { }
+                // Container for upper section and sliding queue overlay
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
 
-                VerticalLayout {
-                    TopBar { }
+                    // Upper section containing Sidebar and main content area with TopBar
+                    HorizontalLayout {
+                        width: 100%;
+                        height: 100%;
 
-                    // Main Content Area
-                    Rectangle {
-                        background: Theme.primary; // Primary
-                        clip: true;
+                        Sidebar { }
 
-                        TouchArea {
-                            pointer-event(event) => {
-                                if (event.kind == PointerEventKind.down) {
-                                    if (event.button == PointerEventButton.back) {
-                                        AppCallbacks.navigate_back();
-                                    } else if (event.button == PointerEventButton.forward) {
-                                        AppCallbacks.navigate_forward();
+                        VerticalLayout {
+                            TopBar { }
+
+                            // Main Content Area
+                            Rectangle {
+                                background: Theme.primary; // Primary
+                                clip: true;
+
+                                TouchArea {
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down) {
+                                            if (event.button == PointerEventButton.back) {
+                                                AppCallbacks.navigate_back();
+                                            } else if (event.button == PointerEventButton.forward) {
+                                                AppCallbacks.navigate_forward();
+                                            }
+                                        }
                                     }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.Search;
+                                    active-page <=> AppProps.active_page;
+
+                                    SearchPage { }
+                                }
+
+                                PageWrapper {
+                                    active-page <=> AppProps.active_page;
+
+                                    AllSongs { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.Playlists;
+                                    active-page <=> AppProps.active_page;
+
+                                    PlaylistsPage { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.PlaylistContent;
+                                    active-page <=> AppProps.active_page;
+
+                                    PlaylistContent { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.Artists;
+                                    active-page <=> AppProps.active_page;
+
+                                    ArtistsPage { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.ArtistContent;
+                                    active-page <=> AppProps.active_page;
+
+                                    ArtistContent { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.Albums;
+                                    active-page <=> AppProps.active_page;
+
+                                    AlbumsPage { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.AlbumContent;
+                                    active-page <=> AppProps.active_page;
+
+                                    AlbumContent { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.Genres;
+                                    active-page <=> AppProps.active_page;
+
+                                    GenresPage { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.GenreContent;
+                                    active-page <=> AppProps.active_page;
+
+                                    GenreContent { }
+                                }
+
+                                PageWrapper {
+                                    page-type: Pages.Explore;
+                                    active-page <=> AppProps.active_page;
+
+                                    ExplorePage { }
                                 }
                             }
                         }
+                    }
 
-                        PageWrapper {
-                            page-type: Pages.Search;
-                            active-page <=> AppProps.active_page;
+                    // Slide-up queue page overlay
+                    QueuePage {
+                        y: QueuePageProps.show_queue ? 0px : parent.height;
+                        width: 100%;
+                        height: 100%;
 
-                            SearchPage { }
-                        }
-
-                        PageWrapper {
-                            active-page <=> AppProps.active_page;
-
-                            AllSongs { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.Playlists;
-                            active-page <=> AppProps.active_page;
-
-                            PlaylistsPage { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.PlaylistContent;
-                            active-page <=> AppProps.active_page;
-
-                            PlaylistContent { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.Artists;
-                            active-page <=> AppProps.active_page;
-
-                            ArtistsPage { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.ArtistContent;
-                            active-page <=> AppProps.active_page;
-
-                            ArtistContent { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.Albums;
-                            active-page <=> AppProps.active_page;
-
-                            AlbumsPage { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.AlbumContent;
-                            active-page <=> AppProps.active_page;
-
-                            AlbumContent { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.Genres;
-                            active-page <=> AppProps.active_page;
-
-                            GenresPage { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.GenreContent;
-                            active-page <=> AppProps.active_page;
-
-                            GenreContent { }
-                        }
-
-                        PageWrapper {
-                            page-type: Pages.Explore;
-                            active-page <=> AppProps.active_page;
-
-                            ExplorePage { }
+                        animate y {
+                            duration: Theme.durationMedium;
+                            easing: ease-in-out;
                         }
                     }
                 }
+
+                // Bottom player controller section
+                BottomBar { }
             }
 
-            // Slide-up queue page overlay
-            QueuePage {
-                y: QueuePageProps.show_queue ? 0px : parent.height;
-                width: 100%;
-                height: 100%;
-
-                animate y {
-                    duration: Theme.durationMedium;
-                    easing: ease-in-out;
+            if SettingsState.settings_mounted: Settings {
+                close => {
+                    SettingsState.show_settings = false;
                 }
             }
-        }
 
-        // Bottom player controller section
-        BottomBar { }
-    }
+            if SavePlaylistState.show_modal: SavePlaylistModal {
+                close => {
+                    SavePlaylistState.show_modal = false;
+                }
+            }
 
-    if SettingsState.settings_mounted: Settings {
-        close => {
-            SettingsState.show_settings = false;
-        }
-    }
+            if OAuthState.show_oauth_modal: OAuthModal {
+                oauth_url: OAuthState.oauth_url;
+                oauth_code <=> OAuthState.oauth_code;
+                submit_code(code) => {
+                    AppCallbacks.submit_oauth_code(code);
+                }
+                close => {
+                    OAuthState.show_oauth_modal = false;
+                }
+            }
 
-    if SavePlaylistState.show_modal: SavePlaylistModal {
-        close => {
-            SavePlaylistState.show_modal = false;
-        }
-    }
+            if WebviewLoginState.show_modal: WebviewLoginModal {
+                close => {
+                    WebviewLoginState.cancel_login();
+                }
+            }
 
-    if OAuthState.show_oauth_modal: OAuthModal {
-        oauth_url: OAuthState.oauth_url;
-        oauth_code <=> OAuthState.oauth_code;
-        submit_code(code) => {
-            AppCallbacks.submit_oauth_code(code);
-        }
-        close => {
-            OAuthState.show_oauth_modal = false;
-        }
-    }
-
-    if WebviewLoginState.show_modal: WebviewLoginModal {
-        close => {
-            WebviewLoginState.cancel_login();
-        }
-    }
-
-    if LogoutConfirmState.show_modal: LogoutConfirmModal {
-        account: LogoutConfirmState.account;
-        close => {
-            LogoutConfirmState.show_modal = false;
+            if LogoutConfirmState.show_modal: LogoutConfirmModal {
+                account: LogoutConfirmState.account;
+                close => {
+                    LogoutConfirmState.show_modal = false;
+                }
+            }
         }
     }
 }

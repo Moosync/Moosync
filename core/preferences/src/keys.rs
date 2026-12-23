@@ -225,7 +225,7 @@ macro_rules! define_preferences {
             $(, placeholder: $placeholder:literal)?
             $(, validation: $validation:expr)?
             $(, default_string: $default_string:literal)?
-            $(, default_bool: $default_bool:literal)?
+            $(, default_bool: $default_bool:expr)?
             $(, default_number: $default_number:literal)?
             $(, default_list: [$($default_item:literal),* $(,)?])?
             $(, options: [$(($opt_id:literal, $opt_label:literal)),* $(,)?])?
@@ -472,6 +472,13 @@ define_preferences! {
         subtitle: "Add or remove theme registry URLs (manifest.pb)",
         placeholder: "https://example.com/manifest.pb",
         validation: "^https?://.+",
+    };
+    CUSTOM_TITLEBAR = "custom_titlebar" => {
+        type: ToggleGroup,
+        title: "Custom Titlebar",
+        subtitle: "Use a custom window titlebar instead of the native system titlebar",
+        default_bool: !cfg!(target_os = "macos"),
+        platform: Desktop,
     };
     LOG_LEVEL = "log_level" => {
         type: DropdownGroup,

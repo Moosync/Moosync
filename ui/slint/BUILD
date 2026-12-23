@@ -349,6 +349,7 @@ ICONS = [
     "src/icons/heart_filled.svg",
     "src/icons/info.svg",
     "src/icons/logs.svg",
+    "src/icons/moosync_logo.svg",
     "src/icons/nav_button.svg",
     "src/icons/next.svg",
     "src/icons/paths.svg",
@@ -378,6 +379,10 @@ ICONS = [
     "src/icons/volume.svg",
     "src/icons/volume_mute.svg",
     "src/icons/warning.svg",
+    "src/icons/window_close.svg",
+    "src/icons/window_maximize.svg",
+    "src/icons/window_minimize.svg",
+    "src/icons/window_restore.svg",
 ]
 
 SLINT_SOURCES = [
@@ -558,6 +563,7 @@ SLINT_SOURCES = [
     "src/topbar/nav_buttons.slint",
     "src/topbar/search_bar.slint",
     "src/topbar/search_bar_mobile.slint",
+    "src/topbar/title_bar.slint",
     "src/topbar/top_bar.slint",
     "src/topbar/top_bar_context_menu_mobile.slint",
     "src/topbar/top_bar_mobile.slint",

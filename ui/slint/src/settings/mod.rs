@@ -1,7 +1,7 @@
 use extensions_proto::moosync::types::{PreferenceArgs, PreferenceChangedRequest};
 use preferences::keys::{
-    AUTO_STARTUP, I18N_LANGUAGE, LOG_CUSTOM_FILTER, LOG_LEVEL, LOG_RECORDING_ENABLED,
-    PreferenceItemExt, THEME_REGISTRIES, TRACY_PROFILING,
+    AUTO_STARTUP, CUSTOM_TITLEBAR, I18N_LANGUAGE, LOG_CUSTOM_FILTER, LOG_LEVEL,
+    LOG_RECORDING_ENABLED, PreferenceItemExt, TRACY_PROFILING,
 };
 use preferences_proto::moosync::types::{
     PreferenceItem as ProtoPreferenceItem, PreferenceType, PreferenceValue,
@@ -245,7 +245,7 @@ async fn refresh_relevant_page(
         SystemPageHandler::refresh_preferences(main_window_weak, state_manager).await;
     } else if extensions::PREFERENCES.iter().any(|p| p.id == key) || key.starts_with("ext:") {
         ExtensionsPageHandler::refresh_preferences(main_window_weak, state_manager).await;
-    } else if key == THEME_REGISTRIES.id {
+    } else if themes::PREFERENCES.iter().any(|p| p.id == key) {
         ThemesPageHandler::refresh_preferences(main_window_weak, &state_manager);
     } else if logs::PREFERENCES.iter().any(|p| p.id == key) {
         LogsPageHandler::refresh_preferences(main_window_weak, state_manager).await;
@@ -314,6 +314,9 @@ pub async fn handle_preference_change(
     if key == AUTO_STARTUP.id {
         update_auto_startup(value_bool);
     }
+    if key == CUSTOM_TITLEBAR.id {
+        themes::set_custom_titlebar_ui(main_window_weak.clone(), value_bool);
+    }
 
     let pref_type =
         PreferenceType::try_from(item.pref_type).unwrap_or(PreferenceType::TextInputGroup);
@@ -371,6 +374,7 @@ pub fn apply_saved_language(state_manager: &StateManager) {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn setup_settings(main_window: &MainWindow, state_manager: &StateManager) {
     apply_saved_language(state_manager);
+    themes::apply_saved_custom_titlebar(main_window, state_manager);
     logs::apply_saved_logging(state_manager);
 
     let auto_startup_enabled = state_manager

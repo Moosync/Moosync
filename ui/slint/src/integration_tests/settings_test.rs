@@ -1,16 +1,16 @@
 use std::sync::LazyLock;
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use preferences::keys::{
-    ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE, EXCLUDE_MUSIC_PATHS,
+    ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE, CUSTOM_TITLEBAR, EXCLUDE_MUSIC_PATHS,
     EXTENSION_REGISTRIES, I18N_LANGUAGE, MIN_SONG_DURATION, MINIMIZE_TO_TRAY, MUSIC_PATHS,
     PreferenceItemExt, SCAN_INTERVAL, SCAN_THREADS, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
 };
 use preferences_proto::moosync::types::PreferenceItem;
-use slint::{ComponentHandle, Model, ModelRc};
+use slint::{ComponentHandle, Model, ModelRc, platform::PointerEventButton};
 use slint_app::{
     AppCallbacks, AppPreferences, ExtensionsPreferenceProps, MainWindow, PreferenceChange,
-    SettingsPages, SettingsState,
+    SettingsPages, SettingsState, WindowInfo,
     test_utils::integration::{integration_test, parameterized_test, wait_until},
 };
 use state_manager::StateManager;
@@ -463,7 +463,182 @@ integration_test!(
     test_preference_language_translation_switch => do_preference_language_translation_switch,
     test_language_dropdown_ui_selection => do_language_dropdown_ui_selection,
     test_preference_components_wrap_within_width => do_preference_components_wrap_within_width,
+    test_custom_titlebar_toggle => do_custom_titlebar_toggle,
+    test_custom_titlebar_window_controls_end_to_end => do_custom_titlebar_window_controls_end_to_end,
+    test_custom_titlebar_stays_visible_with_settings_modal_open => do_custom_titlebar_stays_visible_with_settings_modal_open,
 );
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_custom_titlebar_window_controls_end_to_end(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window.global::<WindowInfo>().set_custom_titlebar(true);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count() == 1
+    })
+    .await;
+    assert!(ready);
+
+    let maximize_button = ElementHandle::find_by_accessible_label(&main_window, "Maximize Window")
+        .next()
+        .expect("Maximize Window button not found");
+    maximize_button.single_click(PointerEventButton::Left).await;
+    let maximized_ok = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Restore Window").count() == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count() == 0
+            && main_window.global::<WindowInfo>().get_is_maximized()
+            && main_window.window().is_maximized()
+    })
+    .await;
+    let restore_button = ElementHandle::find_by_accessible_label(&main_window, "Restore Window")
+        .next()
+        .expect("Restore Window button not found");
+    restore_button.single_click(PointerEventButton::Left).await;
+    let restored_ok = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count() == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Restore Window").count() == 0
+            && !main_window.global::<WindowInfo>().get_is_maximized()
+            && !main_window.window().is_maximized()
+    })
+    .await;
+    let minimize_button = ElementHandle::find_by_accessible_label(&main_window, "Minimize Window")
+        .next()
+        .expect("Minimize Window button not found");
+    minimize_button.single_click(PointerEventButton::Left).await;
+    let minimized_ok = wait_until(|| main_window.window().is_minimized()).await;
+
+    assert!(maximized_ok);
+    assert!(restored_ok);
+    assert!(minimized_ok);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_custom_titlebar_stays_visible_with_settings_modal_open(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    main_window.global::<WindowInfo>().set_custom_titlebar(true);
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Themes);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_toggled(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_active_page_changed(SettingsPages::Themes);
+    let ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Custom Titlebar")
+            .any(|h| h.accessible_role() == Some(AccessibleRole::Checkbox))
+    })
+    .await;
+    assert!(ready);
+
+    let logo_count = ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count();
+    let minimize_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count();
+    let maximize_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let close_buttons: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Close Window").collect();
+
+    assert_eq!(logo_count, 1);
+    assert_eq!(minimize_count, 1);
+    assert_eq!(maximize_count, 1);
+    assert_eq!(close_buttons.len(), 1);
+    assert!(close_buttons[0].absolute_position().y < 1.0);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_custom_titlebar_toggle(main_window: MainWindow, state_manager: StateManager) {
+    let initial_enabled = !cfg!(target_os = "macos");
+    let expected_initial_count = usize::from(initial_enabled);
+    let toggled_enabled = !initial_enabled;
+    let expected_toggled_count = usize::from(toggled_enabled);
+    let config = state_manager.get_preference_config();
+
+    let initial_logo_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count();
+    let initial_minimize_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count();
+    let initial_maximize_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let initial_close_count =
+        ElementHandle::find_by_accessible_label(&main_window, "Close Window").count();
+    let initial_prop = main_window.global::<WindowInfo>().get_custom_titlebar();
+    let initial_pref = config.load(&CUSTOM_TITLEBAR).value::<bool>();
+
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Themes);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_toggled(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_active_page_changed(SettingsPages::Themes);
+
+    let toggle_ready = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Custom Titlebar")
+            .any(|h| h.accessible_role() == Some(AccessibleRole::Checkbox))
+    })
+    .await;
+    assert!(toggle_ready);
+
+    let toggle = ElementHandle::find_by_accessible_label(&main_window, "Custom Titlebar")
+        .find(|h| h.accessible_role() == Some(AccessibleRole::Checkbox))
+        .expect("Custom Titlebar checkbox not found");
+    toggle.invoke_accessible_default_action();
+
+    let toggled_ok = wait_until(|| {
+        main_window.global::<WindowInfo>().get_custom_titlebar() == toggled_enabled
+            && config.load(&CUSTOM_TITLEBAR).value::<bool>() == Some(toggled_enabled)
+            && ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count()
+                == expected_toggled_count
+            && ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count()
+                == expected_toggled_count
+            && ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count()
+                == expected_toggled_count
+            && ElementHandle::find_by_accessible_label(&main_window, "Close Window").count()
+                == expected_toggled_count
+    })
+    .await;
+
+    let toggle_again = ElementHandle::find_by_accessible_label(&main_window, "Custom Titlebar")
+        .find(|h| h.accessible_role() == Some(AccessibleRole::Checkbox))
+        .expect("Custom Titlebar checkbox not found");
+    toggle_again.invoke_accessible_default_action();
+
+    let restored_ok = wait_until(|| {
+        main_window.global::<WindowInfo>().get_custom_titlebar() == initial_enabled
+            && config.load(&CUSTOM_TITLEBAR).value::<bool>() == Some(initial_enabled)
+            && ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count()
+                == expected_initial_count
+            && ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count()
+                == expected_initial_count
+            && ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count()
+                == expected_initial_count
+            && ElementHandle::find_by_accessible_label(&main_window, "Close Window").count()
+                == expected_initial_count
+    })
+    .await;
+
+    assert_eq!(initial_logo_count, expected_initial_count);
+    assert_eq!(initial_minimize_count, expected_initial_count);
+    assert_eq!(initial_maximize_count, expected_initial_count);
+    assert_eq!(initial_close_count, expected_initial_count);
+    assert_eq!(initial_prop, initial_enabled);
+    assert_eq!(initial_pref, Some(initial_enabled));
+    assert!(toggled_ok);
+    assert!(restored_ok);
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_preference_components_wrap_within_width(

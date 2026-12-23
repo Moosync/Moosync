@@ -1,0 +1,131 @@
+import { Theme } from "../constants.slint";
+
+component TitleBarButton inherits Rectangle {
+    in property <image> icon_source;
+    in property <string> label;
+    in property <bool> is_close: false;
+    callback clicked();
+
+    width: Theme.titlebarButtonWidth;
+    height: 100%;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    background: root.is_close
+        ? (touch.pressed ? Theme.danger.darker(0.15) : (touch.has-hover ? Theme.danger : transparent))
+        : (touch.pressed ? Theme.textPrimary.with-alpha(0.14) : (touch.has-hover ? Theme.textPrimary.with-alpha(0.08) : transparent));
+
+    animate background { duration: Theme.durationFast; }
+
+    VerticalLayout {
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.titlebarIconSize;
+                height: Theme.titlebarIconSize;
+                image-fit: contain;
+                source: root.icon_source;
+                colorize: touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component TitleBar inherits Rectangle {
+    in property <bool> is_maximized: false;
+    callback minimize_clicked();
+    callback maximize_clicked();
+    callback close_clicked();
+
+    height: Theme.titlebarHeight;
+    background: Theme.tertiary;
+
+    Rectangle {
+        y: parent.height - Theme.borderWidth;
+        width: 100%;
+        height: Theme.borderWidth;
+        background: Theme.divider;
+    }
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: 0px;
+
+        WindowMoveArea {
+            horizontal-stretch: 1;
+            height: 100%;
+
+            TouchArea {
+                double-clicked => {
+                    root.maximize_clicked();
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: Theme.paddingMd;
+                padding-right: Theme.paddingMd;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Image {
+                        accessible-role: AccessibleRole.image;
+                        accessible-label: @tr("Moosync Logo");
+                        width: Theme.titlebarLogoSize;
+                        height: Theme.titlebarLogoSize;
+                        image-fit: contain;
+                        source: @image-url("../icons/moosync_logo.svg");
+                        colorize: Theme.accent;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 0px;
+
+            TitleBarButton {
+                label: @tr("Minimize Window");
+                icon_source: @image-url("../icons/window_minimize.svg");
+                clicked => {
+                    root.minimize_clicked();
+                }
+            }
+
+            TitleBarButton {
+                label: root.is_maximized ? @tr("Restore Window") : @tr("Maximize Window");
+                icon_source: root.is_maximized
+                    ? @image-url("../icons/window_restore.svg")
+                    : @image-url("../icons/window_maximize.svg");
+                clicked => {
+                    root.maximize_clicked();
+                }
+            }
+
+            TitleBarButton {
+                label: @tr("Close Window");
+                icon_source: @image-url("../icons/window_close.svg");
+                is_close: true;
+                clicked => {
+                    root.close_clicked();
+                }
+            }
+        }
+    }
+}

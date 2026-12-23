@@ -42,6 +42,9 @@ export component ToggleGroupBase inherits Rectangle {
     accessible-label: root.title;
     accessible-checked: root.checked;
     accessible-value: root.checked ? "true" : "false";
+    accessible-action-default => {
+        root.toggle_state();
+    }
 
     if root.full_row_clickable: TouchArea {
         width: 100%;

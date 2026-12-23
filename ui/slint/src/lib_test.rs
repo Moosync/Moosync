@@ -1,10 +1,11 @@
-use std::fs;
+use std::{cell::Cell, fs, rc::Rc};
 
 use extensions_proto::moosync::types::{ExtensionManifest, player_event::Event as PlayerEvent};
+use i_slint_backend_testing::ElementHandle;
 use image::{Rgba, RgbaImage};
 use prost::Message;
 use rstest::rstest;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, VecModel};
 use songs_proto::{
     duration_proto::google::protobuf::Duration as ProtoDuration,
     moosync::types::{InnerSong, Song},
@@ -14,7 +15,7 @@ use tracing_test::traced_test;
 use crate::{
     AllSongsPageProps, AppCallbacks, AppProps, BottomBarCallbacks, CoverHelper,
     ExtensionProviderItem, MainWindow, Pages, PlayerProps, QueuePageProps, SettingsPages,
-    SongDetailAction, SongModel, SongSortCriterion, Theme, TopBarProps, UtilCallbacks,
+    SongDetailAction, SongModel, SongSortCriterion, Theme, TopBarProps, UtilCallbacks, WindowInfo,
     apply_updated_song_to_ui,
     pages::PageLifecycleManager,
     setup_song_list_helper, setup_ui,
@@ -529,4 +530,176 @@ fn test_now_playing_track_info_truncates_within_width(main_window: MainWindow) {
         album_handles[0].size().width,
         track_info_width
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_window_controls_minimize_and_toggle_maximize(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    setup_ui(&main_window, &sm);
+    let callbacks = main_window.global::<AppCallbacks>();
+
+    callbacks.invoke_window_toggle_maximize();
+    let maximized_prop = main_window.global::<WindowInfo>().get_is_maximized();
+    let maximized_window = main_window.window().is_maximized();
+
+    callbacks.invoke_window_toggle_maximize();
+    let restored_prop = main_window.global::<WindowInfo>().get_is_maximized();
+    let restored_window = main_window.window().is_maximized();
+
+    callbacks.invoke_window_minimize();
+    let minimized_window = main_window.window().is_minimized();
+
+    assert!(maximized_prop);
+    assert!(maximized_window);
+    assert!(!restored_prop);
+    assert!(!restored_window);
+    assert!(minimized_window);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_custom_titlebar_close_button_requests_close(main_window: MainWindow) {
+    main_window.global::<WindowInfo>().set_custom_titlebar(true);
+    let close_requested = Rc::new(Cell::new(false));
+    let close_requested_cb = close_requested.clone();
+    main_window.window().on_close_requested(move || {
+        close_requested_cb.set(true);
+        CloseRequestResponse::KeepWindowShown
+    });
+
+    let close_button = ElementHandle::find_by_accessible_label(&main_window, "Close Window")
+        .next()
+        .expect("Close Window button not found");
+    close_button.invoke_accessible_default_action();
+
+    assert!(close_requested.get());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resize_syncs_is_maximized_state(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    setup_ui(&main_window, &sm);
+    let callbacks = main_window.global::<AppCallbacks>();
+
+    main_window.window().set_maximized(true);
+    callbacks.invoke_resize();
+    let maximized_after_resize = main_window.global::<WindowInfo>().get_is_maximized();
+    main_window.window().set_maximized(false);
+    callbacks.invoke_resize();
+    let restored_after_resize = main_window.global::<WindowInfo>().get_is_maximized();
+
+    assert!(maximized_after_resize);
+    assert!(!restored_after_resize);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_custom_titlebar_hidden_unmounts_all_controls(main_window: MainWindow) {
+    main_window
+        .global::<WindowInfo>()
+        .set_custom_titlebar(false);
+
+    let hidden_logo = ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count();
+    let hidden_minimize =
+        ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count();
+    let hidden_maximize =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let hidden_restore =
+        ElementHandle::find_by_accessible_label(&main_window, "Restore Window").count();
+    let hidden_close =
+        ElementHandle::find_by_accessible_label(&main_window, "Close Window").count();
+
+    main_window.global::<WindowInfo>().set_custom_titlebar(true);
+    let shown_logo = ElementHandle::find_by_accessible_label(&main_window, "Moosync Logo").count();
+    let shown_minimize =
+        ElementHandle::find_by_accessible_label(&main_window, "Minimize Window").count();
+    let shown_maximize =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let shown_restore =
+        ElementHandle::find_by_accessible_label(&main_window, "Restore Window").count();
+    let shown_close = ElementHandle::find_by_accessible_label(&main_window, "Close Window").count();
+
+    assert_eq!(hidden_logo, 0);
+    assert_eq!(hidden_minimize, 0);
+    assert_eq!(hidden_maximize, 0);
+    assert_eq!(hidden_restore, 0);
+    assert_eq!(hidden_close, 0);
+    assert_eq!(shown_logo, 1);
+    assert_eq!(shown_minimize, 1);
+    assert_eq!(shown_maximize, 1);
+    assert_eq!(shown_restore, 0);
+    assert_eq!(shown_close, 1);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_custom_titlebar_maximize_button_switches_label_to_restore(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    setup_ui(&main_window, &sm);
+    main_window.global::<WindowInfo>().set_custom_titlebar(true);
+
+    let maximize_button = ElementHandle::find_by_accessible_label(&main_window, "Maximize Window")
+        .next()
+        .expect("Maximize Window button not found");
+    maximize_button.invoke_accessible_default_action();
+    let max_count_when_max =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let restore_count_when_max =
+        ElementHandle::find_by_accessible_label(&main_window, "Restore Window").count();
+    let prop_when_max = main_window.global::<WindowInfo>().get_is_maximized();
+    let restore_button = ElementHandle::find_by_accessible_label(&main_window, "Restore Window")
+        .next()
+        .expect("Restore Window button not found");
+    restore_button.invoke_accessible_default_action();
+    let max_count_when_restored =
+        ElementHandle::find_by_accessible_label(&main_window, "Maximize Window").count();
+    let restore_count_when_restored =
+        ElementHandle::find_by_accessible_label(&main_window, "Restore Window").count();
+    let prop_when_restored = main_window.global::<WindowInfo>().get_is_maximized();
+
+    assert_eq!(max_count_when_max, 0);
+    assert_eq!(restore_count_when_max, 1);
+    assert!(prop_when_max);
+    assert_eq!(max_count_when_restored, 1);
+    assert_eq!(restore_count_when_restored, 0);
+    assert!(!prop_when_restored);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_custom_titlebar_minimize_button_minimizes_window(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    setup_ui(&main_window, &sm);
+    main_window.global::<WindowInfo>().set_custom_titlebar(true);
+
+    let minimize_button = ElementHandle::find_by_accessible_label(&main_window, "Minimize Window")
+        .next()
+        .expect("Minimize Window button not found");
+    minimize_button.invoke_accessible_default_action();
+
+    assert!(main_window.window().is_minimized());
 }

@@ -247,7 +247,44 @@ fn setup_resize(main_window: &MainWindow) {
         on_resize,
         move || {
             if let Some(main_window) = main_window_weak.upgrade() {
+                main_window
+                    .global::<WindowInfo>()
+                    .set_is_maximized(main_window.window().is_maximized());
                 WINDOW_EVENTS.with(|we| we.trigger_resize(main_window.window()));
+            }
+        }
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn setup_window_controls(main_window: &MainWindow) {
+    main_window
+        .global::<WindowInfo>()
+        .set_is_maximized(main_window.window().is_maximized());
+
+    let main_window_weak = main_window.as_weak();
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_window_minimize,
+        move || {
+            if let Some(main_window) = main_window_weak.upgrade() {
+                main_window.window().set_minimized(true);
+            }
+        }
+    );
+
+    let main_window_weak = main_window.as_weak();
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_window_toggle_maximize,
+        move || {
+            if let Some(main_window) = main_window_weak.upgrade() {
+                let window = main_window.window();
+                let next_maximized = !window.is_maximized();
+                window.set_maximized(next_maximized);
+                main_window
+                    .global::<WindowInfo>()
+                    .set_is_maximized(next_maximized);
             }
         }
     );
@@ -1173,6 +1210,7 @@ fn setup_player_events(main_window: &MainWindow, state_manager: &StateManager) {
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_ui(main_window: &MainWindow, state_manager: &StateManager) {
     setup_resize(main_window);
+    setup_window_controls(main_window);
     setup_cover_helper(main_window, state_manager);
     setup_song_list_helper(main_window, state_manager);
 

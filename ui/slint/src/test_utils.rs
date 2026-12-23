@@ -77,6 +77,7 @@ pub mod integration {
     };
     use futures::FutureExt;
     use player_proto::moosync::types::RepeatMode;
+    use preferences::keys::CUSTOM_TITLEBAR;
     use prost::Message;
     use slint::{ComponentHandle, ModelRc, VecModel};
     use songs_proto::moosync::types::{
@@ -378,6 +379,16 @@ pub mod integration {
         reset_test_extensions(state_manager);
         reset_test_database(state_manager);
         reset_test_player(state_manager).await;
+        if let Err(err) = state_manager
+            .get_preference_config()
+            .remove(&CUSTOM_TITLEBAR)
+        {
+            tracing::error!("Failed to reset custom titlebar preference: {:?}", err);
+        }
+        crate::settings::themes::apply_saved_custom_titlebar(main_window, state_manager);
+        main_window.global::<WindowInfo>().set_is_maximized(false);
+        main_window.window().set_maximized(false);
+        main_window.window().set_minimized(false);
         reset_test_ui(main_window);
         tokio::time::sleep(Duration::from_millis(260)).await;
     }

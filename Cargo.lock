@@ -6371,6 +6371,7 @@ dependencies = [
  "futures",
  "futures-util",
  "glob",
+ "gtk",
  "hex",
  "humansize",
  "i-slint-backend-testing",

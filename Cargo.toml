@@ -105,3 +105,6 @@ tracing-tracy = { git = "https://github.com/nagisa/rust_tracy_client", rev = "99
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tao = "0.34"
 wry = "0.54"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"

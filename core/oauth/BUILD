@@ -70,7 +70,12 @@ rust_shared_library(
         "@crates//:tracing",
         "@crates//:url",
         "@crates//:wry",
-    ],
+    ] + select({
+        "@platforms//os:linux": [
+            "@crates//:gtk",
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 rust_test(
@@ -79,6 +84,7 @@ rust_test(
     deps = [
         "@crates//:assertables",
         "@crates//:rstest",
+        "@crates//:tempdir",
         "@crates//:tracing-test",
     ],
 )

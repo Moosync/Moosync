@@ -5,6 +5,11 @@ use std::{
     time::Duration,
 };
 
+#[cfg(target_os = "linux")]
+use gtk::{
+    PackType,
+    prelude::{BoxExt, WidgetExt},
+};
 use oauth::webview::{
     models::{CapturedKeyRecord, WebviewLoginResult, WebviewLoginSpec, WebviewStorageType},
     script::build_storage_capture_script,
@@ -18,13 +23,13 @@ use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
     platform::run_return::EventLoopExtRunReturn,
-    window::WindowBuilder,
+    window::{Window, WindowBuilder},
 };
 use tempdir::TempDir;
 use url::Url;
-#[cfg(target_os = "linux")]
-use wry::WebViewBuilderExtUnix;
 use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
+#[cfg(target_os = "linux")]
+use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
 
 const TOOLBAR_HEIGHT: f64 = 56.0;
 const DEFAULT_WIDTH: f64 = 960.0;
@@ -299,17 +304,31 @@ fn is_allowed_navigation(url: &str) -> bool {
 #[tracing::instrument(level = "debug", skip_all)]
 fn build_child_webview(
     builder: WebViewBuilder<'_>,
-    window: &tao::window::Window,
+    window: &Window,
 ) -> Result<WebView, wry::Error> {
     let vbox = window.default_vbox().ok_or(wry::Error::MessageSender)?;
     builder.build_gtk(vbox)
+}
+
+#[cfg(target_os = "linux")]
+#[tracing::instrument(level = "debug", skip_all)]
+fn configure_toolbar_layout(toolbar_webview: &WebView, window: &Window) {
+    let Some(vbox) = window.default_vbox() else {
+        tracing::error!("WebView window missing default GTK vbox for toolbar layout");
+        return;
+    };
+    let widget = toolbar_webview.webview();
+    widget.set_size_request(-1, TOOLBAR_HEIGHT as i32);
+    widget.set_vexpand(false);
+    vbox.set_homogeneous(false);
+    vbox.set_child_packing(&widget, false, true, 0, PackType::Start);
 }
 
 #[cfg(not(target_os = "linux"))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn build_child_webview(
     builder: WebViewBuilder<'_>,
-    window: &tao::window::Window,
+    window: &Window,
 ) -> Result<WebView, wry::Error> {
     builder.build_as_child(window)
 }
@@ -361,6 +380,8 @@ fn run_login_window(spec: WebviewLoginSpec) -> WebviewLoginResult {
             };
         }
     };
+    #[cfg(target_os = "linux")]
+    configure_toolbar_layout(&toolbar_webview, &window);
 
     let mut web_context = WebContext::new(Some(temp_dir.path().to_path_buf()));
     let nav_proxy = event_loop.create_proxy();

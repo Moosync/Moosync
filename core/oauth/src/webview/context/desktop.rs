@@ -1,5 +1,5 @@
 use std::{
-    env,
+    env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::Stdio,
@@ -69,6 +69,44 @@ fn write_helper_error(message: String) -> i32 {
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn load_webview_library(candidates: &[PathBuf]) -> Result<(PathBuf, Library), String> {
+    let mut existing_errors = Vec::new();
+    let mut missing_errors = Vec::new();
+
+    for candidate in candidates {
+        match unsafe { Library::new(candidate) } {
+            Ok(library) => return Ok((candidate.clone(), library)),
+            Err(err) => {
+                tracing::debug!(
+                    "Failed to load WebView library candidate '{}': {}",
+                    candidate.display(),
+                    err
+                );
+                let entry = format!("{}: {err}", candidate.display());
+                if fs::symlink_metadata(candidate).is_ok() {
+                    existing_errors.push(entry);
+                } else {
+                    missing_errors.push(entry);
+                }
+            }
+        }
+    }
+
+    let details = if !existing_errors.is_empty() {
+        existing_errors.join("; ")
+    } else if !missing_errors.is_empty() {
+        missing_errors.join("; ")
+    } else {
+        "no candidate paths configured".to_string()
+    };
+
+    let message =
+        format!("WebView runtime library ({WEBVIEW_LIBRARY_NAME}) could not be loaded ({details})");
+    tracing::error!("{message}");
+    Err(message)
+}
+
 /// Dynamically loads `libmoosync_webview` and runs the isolated WebView login
 /// helper over stdio.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -80,32 +118,25 @@ pub fn run_desktop_helper_from_stdio() -> i32 {
         }
     };
     let candidates = resolve_webview_library_candidates(&exe_path);
-    let mut last_error = String::new();
 
-    for candidate in candidates {
-        match unsafe { Library::new(&candidate) } {
-            Ok(library) => {
-                let symbol_result: Result<Symbol<unsafe extern "C" fn() -> i32>, _> =
-                    unsafe { library.get(b"moosync_run_webview_login_stdio") };
-                match symbol_result {
-                    Ok(entrypoint) => return unsafe { entrypoint() },
-                    Err(err) => {
-                        return write_helper_error(format!(
-                            "WebView library '{}' is missing entrypoint: {err}",
-                            candidate.display()
-                        ));
-                    }
-                }
-            }
-            Err(err) => {
-                last_error = format!("{}: {err}", candidate.display());
-            }
+    let (candidate, library) = match load_webview_library(&candidates) {
+        Ok(loaded) => loaded,
+        Err(message) => return write_helper_error(message),
+    };
+
+    let symbol_result: Result<Symbol<unsafe extern "C" fn() -> i32>, _> =
+        unsafe { library.get(b"moosync_run_webview_login_stdio") };
+    match symbol_result {
+        Ok(entrypoint) => unsafe { entrypoint() },
+        Err(err) => {
+            let message = format!(
+                "WebView library '{}' is missing entrypoint: {err}",
+                candidate.display()
+            );
+            tracing::error!("{message}");
+            write_helper_error(message)
         }
     }
-
-    write_helper_error(format!(
-        "WebView runtime library ({WEBVIEW_LIBRARY_NAME}) could not be loaded ({last_error})"
-    ))
 }
 
 /// Spawns `current_exe() --internal-webview-login` and exchanges

@@ -118,7 +118,7 @@ export component WebviewLoginModalMobile inherits Rectangle {
             Rectangle {
                 vertical-stretch: 1;
                 min-height: 0px;
-                preferred-height: body_layout.preferred-height;
+                preferred-height: WebviewLoginState.is_running ? 200px : body_layout.preferred-height;
                 background: Theme.primary;
                 border-radius: Theme.borderRadiusXl;
                 clip: true;
@@ -147,7 +147,8 @@ export component WebviewLoginModalMobile inherits Rectangle {
                     }
                 }
 
-                if !WebviewLoginState.is_running: ScrollView {
+                ScrollView {
+                    visible: !WebviewLoginState.is_running;
                     width: 100%;
                     height: 100%;
                     horizontal-scrollbar-policy: always-off;

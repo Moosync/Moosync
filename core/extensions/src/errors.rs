@@ -169,4 +169,7 @@ pub enum ExtensionError {
         package_name: String,
         scope: extensions_proto::moosync::types::ExtensionProviderScope,
     },
+
+    #[error("Invalid WebView origin URL '{0}': expected an exact https:// or localhost URL")]
+    InvalidWebviewOrigin(String),
 }

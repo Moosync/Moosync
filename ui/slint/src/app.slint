@@ -84,6 +84,8 @@ import {
     ExtensionProviderItem,
     AccountItem,
     ExtensionPathPermission,
+    ExtensionWebviewKeyPermission,
+    WebviewStorageType,
     ProviderScope,
 } from "./types/extension_view.slint";
 import {
@@ -112,6 +114,8 @@ import {
 import { Utils, DefaultIconType } from "utils.slint";
 import { OAuthModal } from "common/oauth_modal.slint";
 import { OAuthState, MarkdownPart } from "common/oauth_modal_props.slint";
+import { WebviewLoginModal } from "common/webview_login_modal.slint";
+import { WebviewLoginState } from "common/webview_login_modal_props.slint";
 import { ExtensionDetailsModal } from "common/extension_details_modal.slint";
 import {
     ExtensionDetailsState,
@@ -141,11 +145,14 @@ export {
     ExtensionsPreferenceProps,
     ExtensionPreferenceGroup,
     OAuthState,
+    WebviewLoginState,
     MarkdownPart,
     SavePlaylistState,
     SaveThemeState,
     ExtensionDetailsState,
     ExtensionPathPermission,
+    ExtensionWebviewKeyPermission,
+    WebviewStorageType,
     ProviderScope,
     WindowInfo,
     Utils,
@@ -378,6 +385,12 @@ export component MainWindow inherits Window {
         }
         close => {
             OAuthState.show_oauth_modal = false;
+        }
+    }
+
+    if WebviewLoginState.show_modal: WebviewLoginModal {
+        close => {
+            WebviewLoginState.cancel_login();
         }
     }
 

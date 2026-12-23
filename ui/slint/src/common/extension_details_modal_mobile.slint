@@ -6,6 +6,7 @@ import { ScrollView } from "std-widgets.slint";
 import {
     ExtensionItem,
     ProviderScope,
+    WebviewStorageType,
 } from "../types/extension_view.slint";
 import { ExtensionDetailsState } from "extension_details_modal_props.slint";
 
@@ -247,6 +248,59 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
 
                                     Text {
                                         text: root.display_justification(bin.justification);
+                                        font-size: Theme.caption;
+                                        color: Theme.textSecondary;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.item.webview_key_permissions.length > 0: Rectangle {
+                            background: Theme.danger.transparentize(0.88);
+                            border-radius: Theme.borderRadiusMd;
+                            border-width: Theme.borderWidthXl;
+                            border-color: Theme.danger;
+
+                            VerticalLayout {
+                                padding: Theme.paddingMd;
+                                spacing: Theme.spacingSm;
+
+                                Text {
+                                    text: @tr("SECURITY WARNING: WEBVIEW SESSION CAPTURE");
+                                    font-size: Theme.body;
+                                    font-weight: 800;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: @tr("This extension may open a WebView login window and capture these exact browser keys. Research whether you trust this extension and understand what each key stands for.");
+                                    font-size: Theme.caption;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+
+                                for key_item in root.item.webview_key_permissions: VerticalLayout {
+                                    spacing: Theme.spacingTiny;
+
+                                    Text {
+                                        text: "• [" + (key_item.storage == WebviewStorageType.local_storage ? @tr("Local Storage") : (key_item.storage == WebviewStorageType.indexed_db ? @tr("IndexedDB") : @tr("Cookie"))) + "] " + (key_item.storage == WebviewStorageType.indexed_db && key_item.database != "" && key_item.store != "" ? (key_item.database + " / " + key_item.store + " / " + key_item.key) : key_item.key);
+                                        font-size: Theme.caption;
+                                        font-weight: 700;
+                                        color: Theme.textPrimary;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: @tr("Origin: ") + key_item.origin;
+                                        font-size: Theme.caption;
+                                        color: Theme.textSecondary;
+                                        wrap: word-wrap;
+                                    }
+
+                                    Text {
+                                        text: root.display_justification(key_item.justification);
                                         font-size: Theme.caption;
                                         color: Theme.textSecondary;
                                         wrap: word-wrap;

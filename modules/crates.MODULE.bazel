@@ -155,6 +155,7 @@ use_repo(
     "crates",
     "crates__sha2-0.10.9",
     "crates__tokio-tungstenite-0.29.0",
+    "crates__webview2-com-sys-0.38.2",
     "crates__winapi-x86_64-pc-windows-gnu-0.4.0",
     "crates__windows_x86_64_gnu-0.42.2",
     "crates__windows_x86_64_gnu-0.48.5",

@@ -49,6 +49,7 @@ use types::{
     player::{AudioPlayerContext, PlaybackAudioConfig, PlayerError, ValidSrc},
     prelude::{ScopeListExt, core_to_proto_duration},
 };
+use url::Url;
 use zip_extensions::zip_extract::zip_extract;
 
 use crate::{
@@ -203,6 +204,33 @@ pub struct StagedExtension {
     pub should_remove_old: bool,
 }
 
+/// Rejects malformed or wildcard `origin` URLs in manifest `webview_keys`.
+#[tracing::instrument(level = "debug", skip_all)]
+fn validate_manifest_webview_origins(manifest: &ExtensionManifest) -> Result<(), ExtensionError> {
+    let Some(permissions) = &manifest.permissions else {
+        return Ok(());
+    };
+    for permission in &permissions.webview_keys {
+        let raw_origin = permission.origin.trim();
+        let parsed = Url::parse(raw_origin)
+            .map_err(|_| ExtensionError::InvalidWebviewOrigin(permission.origin.clone()))?;
+        let Some(host) = parsed.host_str() else {
+            return Err(ExtensionError::InvalidWebviewOrigin(
+                permission.origin.clone(),
+            ));
+        };
+        let is_localhost = host == "localhost" || host == "127.0.0.1";
+        let valid_scheme =
+            parsed.scheme() == "https" || (parsed.scheme() == "http" && is_localhost);
+        if !valid_scheme || host.contains('*') || raw_origin.contains('*') {
+            return Err(ExtensionError::InvalidWebviewOrigin(
+                permission.origin.clone(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Drop for StagedExtension {
     #[tracing::instrument(level = "debug", skip_all)]
     fn drop(&mut self) {
@@ -304,6 +332,7 @@ impl Extension {
             return Err(ExtensionError::NotAnExtension);
         }
         validate_package_name(&package_manifest.package_name)?;
+        validate_manifest_webview_origins(&package_manifest)?;
 
         let verification = verify_package_contents(&tmp_dir, &package_manifest, keys)?;
         if is_remote && verification.status != SignatureStatus::Verified {
@@ -479,6 +508,7 @@ impl Extension {
         if !allow_unsigned {
             validate_package_name(&manifest.package_name)?;
         }
+        validate_manifest_webview_origins(&manifest)?;
         let verification = verify_package_contents(&extension_dir, &manifest, keys)?;
         if verification.status == SignatureStatus::Unsigned && !allow_unsigned {
             normalize_manifest_icon(&mut manifest, &extension_dir);

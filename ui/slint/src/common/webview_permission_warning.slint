@@ -1,0 +1,138 @@
+import { Theme } from "../constants.slint";
+import {
+    ExtensionWebviewKeyPermission,
+    WebviewStorageType,
+} from "../types/extension_view.slint";
+
+export component WebviewPermissionWarning inherits Rectangle {
+    in property <[ExtensionWebviewKeyPermission]> webview_keys: [];
+
+    pure function storage_label(storage: WebviewStorageType) -> string {
+        if storage == WebviewStorageType.local_storage {
+            return @tr("Local Storage");
+        }
+        if storage == WebviewStorageType.indexed_db {
+            return @tr("IndexedDB");
+        }
+        return @tr("Cookie");
+    }
+
+    pure function key_display(item: ExtensionWebviewKeyPermission) -> string {
+        if item.storage == WebviewStorageType.indexed_db && item.database != "" && item.store != "" {
+            return item.database + " / " + item.store + " / " + item.key;
+        }
+        return item.key;
+    }
+
+    visible: root.webview_keys.length > 0;
+    background: Theme.danger.transparentize(0.88);
+    border-radius: Theme.borderRadiusLg;
+    border-width: Theme.borderWidthXl;
+    border-color: Theme.danger;
+
+    VerticalLayout {
+        padding: Theme.paddingMd;
+        spacing: Theme.spacingSm;
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+            alignment: start;
+
+            Image {
+                width: Theme.iconSizeMd;
+                height: Theme.iconSizeMd;
+                source: @image-url("../icons/warning.svg");
+                image-fit: contain;
+                colorize: Theme.danger;
+            }
+
+            Text {
+                text: @tr("SECURITY WARNING: WEBVIEW SESSION CAPTURE");
+                font-size: Theme.modelTitle;
+                font-weight: 800;
+                color: Theme.danger;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        Text {
+            text: @tr("This extension may open a WebView login window and capture the exact browser keys listed below. Session keys can grant access to your account. Do your own research to verify whether you trust this extension and understand what each key stands for.");
+            font-size: Theme.caption;
+            color: Theme.danger;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            height: Theme.borderWidth;
+            background: Theme.danger.transparentize(0.6);
+        }
+
+        for key_item in root.webview_keys: VerticalLayout {
+            spacing: Theme.spacingTiny;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: start;
+
+                Rectangle {
+                    border-radius: Theme.borderRadiusSm;
+                    background: Theme.accent.transparentize(0.85);
+                    horizontal-stretch: 0;
+
+                    HorizontalLayout {
+                        padding-left: Theme.paddingSm;
+                        padding-right: Theme.paddingSm;
+                        padding-top: 2px;
+                        padding-bottom: 2px;
+
+                        Text {
+                            text: root.storage_label(key_item.storage);
+                            font-size: Theme.caption;
+                            font-weight: 600;
+                            color: Theme.accent;
+                        }
+                    }
+                }
+
+                Text {
+                    accessible-role: text;
+                    accessible-label: @tr("WebView Key: ") + root.key_display(key_item);
+                    text: root.key_display(key_item);
+                    font-size: Theme.body;
+                    font-weight: 700;
+                    color: Theme.textPrimary;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: Theme.paddingMd;
+
+                VerticalLayout {
+                    spacing: Theme.spacingTiny;
+
+                    Text {
+                        accessible-role: text;
+                        accessible-label: @tr("WebView Origin: ") + key_item.origin;
+                        text: @tr("Origin: ") + key_item.origin;
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        accessible-role: text;
+                        accessible-label: @tr("WebView Key Justification: ") + (key_item.justification != "" ? key_item.justification : @tr("No justification provided"));
+                        text: @tr("Justification: ") + (key_item.justification != "" ? key_item.justification : @tr("No justification provided"));
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

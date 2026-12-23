@@ -142,6 +142,7 @@ impl StateManager {
             Arc::new(hooks::scanner::ScannerHook::new()),
             Arc::new(hooks::mpris::MprisHook::new()),
             Arc::new(hooks::cover_art::CoverArtHook::new()),
+            Arc::new(hooks::oauth::OauthHook::new()),
             Arc::new(hooks::extensions::ExtensionsHook::new()),
         ];
         let hooks = Arc::new(tokio::sync::Mutex::new(hooks_vec));

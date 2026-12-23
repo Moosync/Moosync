@@ -8,6 +8,7 @@ use extensions::resolve_env_vars;
 use extensions_proto::moosync::types::{
     BinaryPermission, ExtensionAccountDetail, ExtensionDetail, ExtensionManifest,
     ExtensionProviderScope, HostPermission, ManifestPermissions, PathPermission, ScopePermission,
+    WebviewKeyPermission, WebviewStorageKind,
 };
 use humansize::{BINARY, format_size};
 use slint::{Color, Image, Model, ModelRc, SharedString, VecModel};
@@ -20,8 +21,9 @@ use super::{lazy_model::LazySongVecModel, parse_color};
 use crate::{
     AccountItem, AlbumModel, ArtistModel, CacheCategory, CacheItem, ExtensionBinaryPermission,
     ExtensionCacheItem, ExtensionHostPermission, ExtensionItem, ExtensionPathPermission,
-    ExtensionScopePermission, GenreModel, OrphanCacheItem, OrphanCacheKind, PlaylistModel,
-    ProviderScope, SearchResult, SongModel, Theme,
+    ExtensionScopePermission, ExtensionWebviewKeyPermission, GenreModel, OrphanCacheItem,
+    OrphanCacheKind, PlaylistModel, ProviderScope, SearchResult, SongModel, Theme,
+    WebviewStorageType,
 };
 
 pub trait IntoVec<T> {
@@ -450,6 +452,34 @@ impl From<ScopePermission> for ExtensionScopePermission {
     }
 }
 
+impl From<WebviewStorageKind> for WebviewStorageType {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn from(kind: WebviewStorageKind) -> Self {
+        match kind {
+            WebviewStorageKind::WebviewStorageLocalStorage => Self::LocalStorage,
+            WebviewStorageKind::WebviewStorageIndexedDb => Self::IndexedDb,
+            WebviewStorageKind::WebviewStorageCookie => Self::Cookie,
+        }
+    }
+}
+
+impl From<WebviewKeyPermission> for ExtensionWebviewKeyPermission {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn from(permission: WebviewKeyPermission) -> Self {
+        let storage = WebviewStorageKind::try_from(permission.storage)
+            .map(WebviewStorageType::from)
+            .unwrap_or(WebviewStorageType::Cookie);
+        Self {
+            storage,
+            origin: permission.origin.into(),
+            key: permission.key.into(),
+            database: permission.database.unwrap_or_default().into(),
+            store: permission.store.unwrap_or_default().into(),
+            justification: permission.justification.into(),
+        }
+    }
+}
+
 trait IntoModelRc<U: 'static> {
     fn into_model_rc(self) -> ModelRc<U>;
 }
@@ -550,6 +580,7 @@ impl From<ExtensionDetail> for ExtensionItem {
             network_permissions: permissions.hosts.into_model_rc(),
             filesystem_permissions: permissions.paths.into_model_rc(),
             binaries_permissions: permissions.binaries.into_model_rc(),
+            webview_key_permissions: permissions.webview_keys.into_model_rc(),
             scopes: ext.scopes.into_model_rc(),
             error: error.into(),
             is_unsigned: false,
@@ -576,6 +607,7 @@ impl From<ExtensionManifest> for ExtensionItem {
             network_permissions: permissions.hosts.into_model_rc(),
             filesystem_permissions: permissions.paths.into_model_rc(),
             binaries_permissions: permissions.binaries.into_model_rc(),
+            webview_key_permissions: permissions.webview_keys.into_model_rc(),
             scopes: ext.scopes.into_model_rc(),
             error: SharedString::default(),
             is_unsigned: false,

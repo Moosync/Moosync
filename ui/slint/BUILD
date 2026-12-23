@@ -455,6 +455,10 @@ SLINT_SOURCES = [
     "src/common/spinner_mobile.slint",
     "src/common/status_tooltip.slint",
     "src/common/text_button.slint",
+    "src/common/webview_login_modal.slint",
+    "src/common/webview_login_modal_mobile.slint",
+    "src/common/webview_login_modal_props.slint",
+    "src/common/webview_permission_warning.slint",
     "src/constants.slint",
     "src/constants_mobile.slint",
     "src/main_content/album_content.slint",
@@ -596,6 +600,7 @@ COMMON_DEPS = [
     "//core/logging",
     "//core/database",
     "//core/extensions",
+    "//core/oauth",
     "//core/preferences",
     "//core/state_manager",
     "//core/themes",
@@ -667,6 +672,9 @@ rust_library(
 rust_binary(
     name = "slint_app_desktop",
     srcs = ["src/main.rs"],
+    data = [
+        "//core/oauth:moosync_webview",
+    ],
     edition = "2021",
     rustc_flags = select({
         "@platforms//os:windows": [
@@ -676,6 +684,7 @@ rust_binary(
     }),
     deps = [
         ":slint_app_lib",
+        "//core/oauth",
         "@crates//:tokio",
     ] + select({
         "@platforms//os:linux": [

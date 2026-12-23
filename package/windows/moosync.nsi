@@ -20,6 +20,8 @@ Section "Install"
     
     ; The variable ${BINARY_PATH} is passed in from Bazel
     File "/oname=Moosync.exe" "${BINARY_PATH}"
+    File "/oname=moosync_webview.dll" "${WEBVIEW_DLL_PATH}"
+    File "/oname=WebView2Loader.dll" "${WEBVIEW2_LOADER_DLL_PATH}"
     
     ; Create Shortcuts
     CreateDirectory "$SMPROGRAMS\Moosync"
@@ -31,6 +33,8 @@ SectionEnd
 
 Section "Uninstall"
     Delete "$INSTDIR\Moosync.exe"
+    Delete "$INSTDIR\moosync_webview.dll"
+    Delete "$INSTDIR\WebView2Loader.dll"
     Delete "$INSTDIR\Uninstall.exe"
     Delete "$SMPROGRAMS\Moosync\Moosync.lnk"
     RMDir "$SMPROGRAMS\Moosync"

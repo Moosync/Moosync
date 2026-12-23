@@ -42,6 +42,21 @@ export struct ExtensionScopePermission {
     justification: string,
 }
 
+export enum WebviewStorageType {
+    cookie,
+    local_storage,
+    indexed_db,
+}
+
+export struct ExtensionWebviewKeyPermission {
+    storage: WebviewStorageType,
+    origin: string,
+    key: string,
+    database: string,
+    store: string,
+    justification: string,
+}
+
 export struct ExtensionItem {
     name: string,
     package_name: string,
@@ -56,6 +71,7 @@ export struct ExtensionItem {
     network_permissions: [ExtensionHostPermission],
     filesystem_permissions: [ExtensionPathPermission],
     binaries_permissions: [ExtensionBinaryPermission],
+    webview_key_permissions: [ExtensionWebviewKeyPermission],
     scopes: [ExtensionScopePermission],
     error: string,
     is_unsigned: bool,

@@ -10,6 +10,7 @@ pub fn register_all_natives(
     let class = env.find_class(jni_str!("app/moosync/android/NativeBridge"))?;
     mpris::mpris_android::register_mpris_natives(env, &class)?;
     file_scanner::context::android::register_scanner_natives(env, &class)?;
+    oauth::webview::context::android::register_oauth_natives(env, &class)?;
     for registrar in extra_registrars {
         registrar(env, &class)?;
     }

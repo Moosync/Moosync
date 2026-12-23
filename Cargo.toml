@@ -41,6 +41,7 @@ is_wine = "0.1.2"
 jni = { version = "0.22.4", default-features = false, features = ["invocation"] }
 keyring = { version = "4.2.0", default-features = false, features = ["apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "v1"] }
 lazy_static = "1.5.1"
+libloading = "0.8.9"
 libpulse-binding = "2.30.1"
 lofty = { version = "0.24.0", default-features = false }
 lru = "0.19.0"
@@ -100,3 +101,7 @@ zip-extensions = "0.14.1"
 rodio = { git = "https://github.com/RustAudio/rodio", rev = "685e05765c2aff8fbb51e32cda5b18428d09ffbe", default-features = false, features = ["playback"] }
 rsmpeg = { git = "https://github.com/aegroto/rsmpeg", rev = "a1f06d4c2c87e938bb6f84d66bb9c5afe4a006ed", default-features = false, features = ["ffmpeg8"] }
 tracing-tracy = { git = "https://github.com/nagisa/rust_tracy_client", rev = "991ac0cc8f9f63f3c3196d930dac088f47309f75", default-features = false, features = ["enable"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tao = "0.34"
+wry = "0.54"

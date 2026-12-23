@@ -1,21 +1,26 @@
 use std::path::{Path, PathBuf};
 
-use extensions::{ExtensionError, ExtensionGroupExt};
-use extensions_proto::moosync::types::{ExtensionProviderScope, PerformAccountLoginRequest};
+use extensions::ExtensionGroupExt;
+use extensions_proto::moosync::types::ExtensionProviderScope;
 use futures::StreamExt;
+use oauth::{
+    LoginFlow, ProcessedOauthResponse,
+    webview::models::{WebviewKeyRule, WebviewStorageType, WebviewThemeColors},
+};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use slint::{
-    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, StyledText,
-    VecModel, Weak,
+    Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
+    StyledText, VecModel, Weak,
 };
-use state_manager::{StateManager, oauth_handler::ProcessedOauthResponse};
+use state_manager::StateManager;
 use tracing::Instrument;
 
 #[cfg(target_os = "android")]
 use crate::utils::android::get_android_context;
 use crate::{
-    AccountItem, AccountsProps, AppCallbacks, MainWindow, MarkdownPart, OAuthState,
-    utils::image::download_image_as_pixel_buffer,
+    AccountItem, AccountsProps, AppCallbacks, ExtensionWebviewKeyPermission, MainWindow,
+    MarkdownPart, OAuthState, Theme, WebviewLoginState,
+    WebviewStorageType as SlintWebviewStorageType, utils::image::download_image_as_pixel_buffer,
 };
 
 #[derive(Debug, Clone)]
@@ -118,84 +123,162 @@ impl AccountsHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn handle_account_login(
-        package_name: String,
-        account_id: String,
-        state_manager: StateManager,
-        main_window_weak: slint::Weak<MainWindow>,
-    ) {
-        let extension_handler = state_manager.get_extension_handler();
-        let ext = match extension_handler.get_extension(&package_name) {
-            Ok(ext) => ext,
-            Err(e) => {
-                tracing::error!("Failed to get extension {}: {:?}", package_name, e);
-                return;
-            }
-        };
+    fn color_to_hex(color: Color) -> String {
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            color.red(),
+            color.green(),
+            color.blue()
+        )
+    }
 
-        let resp = match ext
-            .perform_account_login(PerformAccountLoginRequest {
-                account_id,
-                login_status: true,
-            })
-            .await
-        {
-            Ok(resp) => resp,
-            Err(e) => {
-                tracing::error!("Account login error for {}: {:?}", package_name, e);
-                return;
-            }
-        };
-
-        if let Some(raw_md) = resp.extra_content.filter(|s| !s.trim().is_empty()) {
-            let parts = Self::parse_oauth_markdown(&raw_md, ext.extension_path()).await;
-            let pkg_shared: SharedString = package_name.into();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(main_window) = main_window_weak.upgrade() {
-                    let oauth_state = main_window.global::<OAuthState>();
-                    oauth_state.set_active_package_name(pkg_shared);
-                    oauth_state.set_modal_title("Account Login".into());
-                    oauth_state.set_oauth_url(SharedString::default());
-                    oauth_state.set_oauth_code(SharedString::default());
-                    oauth_state.set_device_code(SharedString::default());
-                    oauth_state.set_is_submitting(false);
-                    Self::apply_oauth_extra_content(&oauth_state, parts);
-                }
-            });
-            return;
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn theme_colors_from_window(main_window: &MainWindow) -> WebviewThemeColors {
+        let theme = main_window.global::<Theme>();
+        WebviewThemeColors {
+            primary: Self::color_to_hex(theme.get_primary()),
+            secondary: Self::color_to_hex(theme.get_secondary()),
+            tertiary: Self::color_to_hex(theme.get_tertiary()),
+            accent: Self::color_to_hex(theme.get_accent()),
+            text_primary: Self::color_to_hex(theme.get_textPrimary()),
+            text_secondary: Self::color_to_hex(theme.get_textSecondary()),
+            danger: Self::color_to_hex(theme.get_danger()),
+            divider: Self::color_to_hex(theme.get_divider()),
         }
+    }
 
-        tracing::debug!("perform_account_login response url: {}", resp.url);
-        let url = resp.url;
-        let device_code = resp.device_code.unwrap_or_default();
-        #[cfg(not(test))]
-        if !url.is_empty() {
-            Self::open_browser(&url);
-        }
-
-        let pkg_shared: SharedString = package_name.into();
-        let url_shared: SharedString = url.into();
-        let device_code_shared: SharedString = device_code.clone().into();
-        let modal_title: SharedString = if device_code.is_empty() {
-            "Account Login".into()
-        } else {
-            "Device Login".into()
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn map_webview_rule(rule: WebviewKeyRule) -> ExtensionWebviewKeyPermission {
+        let storage = match rule.storage {
+            WebviewStorageType::Cookie => SlintWebviewStorageType::Cookie,
+            WebviewStorageType::LocalStorage => SlintWebviewStorageType::LocalStorage,
+            WebviewStorageType::IndexedDb => SlintWebviewStorageType::IndexedDb,
         };
+        ExtensionWebviewKeyPermission {
+            storage,
+            origin: rule.origin.into(),
+            key: rule.key.into(),
+            database: rule.database.unwrap_or_default().into(),
+            store: rule.store.unwrap_or_default().into(),
+            justification: rule.justification.into(),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn show_oauth_error(main_window_weak: Weak<MainWindow>, message: String) {
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(main_window) = main_window_weak.upgrade() {
                 let oauth_state = main_window.global::<OAuthState>();
-                oauth_state.set_active_package_name(pkg_shared);
-                oauth_state.set_modal_title(modal_title);
-                oauth_state.set_oauth_url(url_shared);
-                oauth_state.set_oauth_code(SharedString::default());
-                oauth_state.set_device_code(device_code_shared);
-                oauth_state.set_has_extra_content(false);
-                oauth_state.set_markdown_parts(ModelRc::new(VecModel::default()));
-                oauth_state.set_error_message(SharedString::default());
                 oauth_state.set_is_submitting(false);
+                oauth_state.set_error_message(message.into());
                 oauth_state.set_show_oauth_modal(true);
             }
         });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn handle_account_login(
+        package_name: String,
+        account_id: String,
+        theme_colors: WebviewThemeColors,
+        state_manager: StateManager,
+        main_window_weak: Weak<MainWindow>,
+    ) {
+        let flow = match state_manager
+            .get_oauth_manager()
+            .start_account_login(&package_name, &account_id, theme_colors)
+            .await
+        {
+            Ok(flow) => flow,
+            Err(err) => {
+                tracing::error!("Account login error for {}: {:?}", package_name, err);
+                Self::show_oauth_error(main_window_weak, err.to_string());
+                return;
+            }
+        };
+
+        match flow {
+            LoginFlow::WebviewConsentRequired { session_id, spec } => {
+                let extension_name = spec.extension_name;
+                let package_name = spec.package_name;
+                let login_url = spec.login_url;
+                let keys: Vec<ExtensionWebviewKeyPermission> = spec
+                    .allowed_keys
+                    .into_iter()
+                    .map(Self::map_webview_rule)
+                    .collect();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(main_window) = main_window_weak.upgrade() {
+                        let state = main_window.global::<WebviewLoginState>();
+                        state.set_session_id(session_id.into());
+                        state.set_extension_name(extension_name.into());
+                        state.set_package_name(package_name.into());
+                        state.set_login_url(login_url.into());
+                        state.set_keys_to_capture(ModelRc::new(VecModel::from(keys)));
+                        state.set_consent_checked(false);
+                        state.set_is_running(false);
+                        state.set_error_message(SharedString::default());
+                        state.set_show_modal(true);
+                    }
+                });
+            }
+            LoginFlow::ExtraContent {
+                package_name,
+                markdown,
+                extension_path,
+            } => {
+                let parts = Self::parse_oauth_markdown(&markdown, &extension_path).await;
+                let pkg_shared: SharedString = package_name.into();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(main_window) = main_window_weak.upgrade() {
+                        let oauth_state = main_window.global::<OAuthState>();
+                        oauth_state.set_active_package_name(pkg_shared);
+                        oauth_state.set_modal_title("Account Login".into());
+                        oauth_state.set_oauth_url(SharedString::default());
+                        oauth_state.set_oauth_code(SharedString::default());
+                        oauth_state.set_device_code(SharedString::default());
+                        oauth_state.set_is_submitting(false);
+                        Self::apply_oauth_extra_content(&oauth_state, parts);
+                    }
+                });
+            }
+            LoginFlow::ExternalBrowser {
+                package_name,
+                url,
+                device_code,
+            } => {
+                tracing::debug!("perform_account_login response url: {}", url);
+                let device_code_str = device_code.unwrap_or_default();
+                #[cfg(not(test))]
+                if !url.is_empty() {
+                    Self::open_browser(&url);
+                }
+
+                let pkg_shared: SharedString = package_name.into();
+                let url_shared: SharedString = url.into();
+                let device_code_shared: SharedString = device_code_str.clone().into();
+                let modal_title: SharedString = if device_code_str.is_empty() {
+                    "Account Login".into()
+                } else {
+                    "Device Login".into()
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(main_window) = main_window_weak.upgrade() {
+                        let oauth_state = main_window.global::<OAuthState>();
+                        oauth_state.set_active_package_name(pkg_shared);
+                        oauth_state.set_modal_title(modal_title);
+                        oauth_state.set_oauth_url(url_shared);
+                        oauth_state.set_oauth_code(SharedString::default());
+                        oauth_state.set_device_code(device_code_shared);
+                        oauth_state.set_has_extra_content(false);
+                        oauth_state.set_markdown_parts(ModelRc::new(VecModel::default()));
+                        oauth_state.set_error_message(SharedString::default());
+                        oauth_state.set_is_submitting(false);
+                        oauth_state.set_show_oauth_modal(true);
+                    }
+                });
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -211,6 +294,10 @@ impl AccountsHandler {
                     package_name,
                     account_id
                 );
+                let theme_colors = main_window_weak
+                    .upgrade()
+                    .map(|mw| Self::theme_colors_from_window(&mw))
+                    .unwrap_or_default();
                 let main_window_weak = main_window_weak.clone();
                 let package_name = package_name.to_string();
                 let account_id = account_id.to_string();
@@ -219,11 +306,89 @@ impl AccountsHandler {
                     Self::handle_account_login(
                         package_name,
                         account_id,
+                        theme_colors,
                         state_manager,
                         main_window_weak,
                     )
                     .in_current_span(),
                 );
+            }
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn setup_webview_login_callbacks(main_window: &MainWindow, state_manager: &StateManager) {
+        let main_window_weak = main_window.as_weak();
+        let state_manager_confirm = state_manager.clone();
+        crate::slint_cb!(
+            main_window.global::<WebviewLoginState>(),
+            on_confirm_open,
+            move || {
+                let Some(window) = main_window_weak.upgrade() else {
+                    return;
+                };
+                let webview_state = window.global::<WebviewLoginState>();
+                if !webview_state.get_consent_checked() || webview_state.get_is_running() {
+                    return;
+                }
+                let session_id = webview_state.get_session_id().to_string();
+                webview_state.set_is_running(true);
+                let weak_for_task = main_window_weak.clone();
+                let state_manager = state_manager_confirm.clone();
+                tokio::spawn(
+                    async move {
+                        let outcome = state_manager
+                            .get_oauth_manager()
+                            .confirm_webview_login(&session_id)
+                            .await;
+                        let weak_for_clear = weak_for_task.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak_for_clear.upgrade() {
+                                let webview_state = window.global::<WebviewLoginState>();
+                                webview_state.set_is_running(false);
+                                webview_state.set_consent_checked(false);
+                                webview_state.set_show_modal(false);
+                            }
+                        });
+                        match outcome {
+                            Ok(Some(resp)) => {
+                                Self::process_oauth_callback_result(Ok(resp), weak_for_task).await;
+                            }
+                            Ok(None) => {}
+                            Err(err) => {
+                                Self::process_oauth_callback_result(
+                                    Err(err.to_string()),
+                                    weak_for_task,
+                                )
+                                .await;
+                            }
+                        }
+                    }
+                    .in_current_span(),
+                );
+            }
+        );
+
+        let main_window_weak = main_window.as_weak();
+        let state_manager_cancel = state_manager.clone();
+        crate::slint_cb!(
+            main_window.global::<WebviewLoginState>(),
+            on_cancel_login,
+            move || {
+                let Some(window) = main_window_weak.upgrade() else {
+                    return;
+                };
+                let webview_state = window.global::<WebviewLoginState>();
+                let session_id = webview_state.get_session_id().to_string();
+                webview_state.set_show_modal(false);
+                webview_state.set_is_running(false);
+                webview_state.set_consent_checked(false);
+                webview_state.set_session_id(SharedString::default());
+                if !session_id.is_empty() {
+                    state_manager_cancel
+                        .get_oauth_manager()
+                        .cancel_webview_login(&session_id);
+                }
             }
         );
     }
@@ -438,7 +603,7 @@ impl AccountsHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn process_oauth_callback_result(
-        res: Result<ProcessedOauthResponse, ExtensionError>,
+        res: Result<ProcessedOauthResponse, String>,
         main_window_weak: Weak<MainWindow>,
     ) {
         enum UiOutcome {
@@ -457,8 +622,8 @@ impl AccountsHandler {
                 }
             }
             Err(err) => {
-                tracing::error!("Failed to handle oauth callback: {:?}", err);
-                UiOutcome::ShowError(err.to_string())
+                tracing::error!("Failed to handle oauth callback: {}", err);
+                UiOutcome::ShowError(err)
             }
         };
 
@@ -503,7 +668,11 @@ impl AccountsHandler {
                 let state_manager = state_manager.clone();
                 tokio::spawn(
                     async move {
-                        let res = state_manager.handle_oauth_callback(&code_str).await;
+                        let res = state_manager
+                            .get_oauth_manager()
+                            .handle_oauth_callback(&code_str)
+                            .await
+                            .map_err(|err| err.to_string());
                         Self::process_oauth_callback_result(res, main_window_weak).await;
                     }
                     .in_current_span(),
@@ -517,6 +686,7 @@ impl AccountsHandler {
         Self::setup_login_callback(main_window, state_manager);
         Self::setup_logout_callback(main_window, state_manager);
         Self::setup_oauth_code_callback(main_window, state_manager);
+        Self::setup_webview_login_callbacks(main_window, state_manager);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -597,7 +767,11 @@ impl AccountsHandler {
         let url_str = url.to_string();
         tokio::spawn(
             async move {
-                let res = state_manager.handle_oauth_callback(&url_str).await;
+                let res = state_manager
+                    .get_oauth_manager()
+                    .handle_oauth_callback(&url_str)
+                    .await
+                    .map_err(|err| err.to_string());
                 Self::process_oauth_callback_result(res, main_window_weak).await;
             }
             .in_current_span(),

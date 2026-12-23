@@ -82,6 +82,7 @@ impl Accounts for SampleExtension {
                     url: "https://example.com/device".to_string(),
                     device_code: Some("PAIR-1234".to_string()),
                     extra_content: None,
+                    webview: None,
                 })
             } else if req.account_id == "sample_missing_credentials" {
                 Ok(PerformAccountLoginResponse {
@@ -90,12 +91,14 @@ impl Accounts for SampleExtension {
                     extra_content: Some(
                         "**Missing Client Credentials**\n\nPlease set **Client ID** and **Client Secret** in extension settings.".to_string(),
                     ),
+                    webview: None,
                 })
             } else {
                 Ok(PerformAccountLoginResponse {
                     url: "https://example.com/oauth/authorize".to_string(),
                     device_code: None,
                     extra_content: None,
+                    webview: None,
                 })
             }
         } else {
@@ -105,6 +108,7 @@ impl Accounts for SampleExtension {
                 url: "logged_out".to_string(),
                 device_code: None,
                 extra_content: None,
+                webview: None,
             })
         }
     }

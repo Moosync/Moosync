@@ -13,6 +13,10 @@ static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[cfg(not(target_os = "android"))]
 fn main() {
+    if std::env::args_os().any(|arg| arg == "--internal-webview-login") {
+        std::process::exit(oauth::webview::run_desktop_helper_from_stdio());
+    }
+
     #[cfg(target_os = "linux")]
     let _ = set_thp_disable(true);
 

@@ -21,11 +21,19 @@ pkg_files(
     prefix = "/usr/share/applications",
 )
 
+pkg_files(
+    name = "moosync_webview_lib",
+    srcs = ["//core/oauth:moosync_webview"],
+    attributes = pkg_attributes(mode = "0644"),
+    prefix = "/usr/lib/moosync",
+)
+
 pkg_tar(
     name = "moosync_filesystem_tar",
     srcs = [
         ":moosync_binary",
         ":moosync_desktop",
+        ":moosync_webview_lib",
     ],
     deps = ["//package:moosync_icons_tar"],
 )

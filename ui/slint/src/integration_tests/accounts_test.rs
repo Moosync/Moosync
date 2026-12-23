@@ -1,7 +1,8 @@
 use i_slint_backend_testing::ElementHandle;
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
-    AccountsProps, AppCallbacks, LogoutConfirmState, MainWindow, OAuthState,
+    AccountsProps, AppCallbacks, ExtensionWebviewKeyPermission, LogoutConfirmState, MainWindow,
+    OAuthState, WebviewLoginState, WebviewStorageType,
     accounts::AccountsHandler,
     test_utils::integration::{ExtensionFixture, click_element, integration_test, wait_until},
 };
@@ -748,6 +749,72 @@ async fn do_accounts_logout_confirmation_confirm(
     );
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_webview_login_modal_requires_consent_and_cancels(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let key = ExtensionWebviewKeyPermission {
+        storage: WebviewStorageType::Cookie,
+        origin: "https://music.example.com".into(),
+        key: "session".into(),
+        database: "".into(),
+        store: "".into(),
+        justification: "Session auth".into(),
+    };
+    let webview_state = main_window.global::<WebviewLoginState>();
+    webview_state.set_session_id("sess-1".into());
+    webview_state.set_extension_name("Sample".into());
+    webview_state.set_package_name("app.moosync.sample".into());
+    webview_state.set_login_url("https://music.example.com/login".into());
+    webview_state.set_keys_to_capture(ModelRc::new(VecModel::from(vec![key])));
+    webview_state.set_consent_checked(false);
+    webview_state.set_is_running(false);
+    webview_state.set_show_modal(true);
+
+    let opened = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Open WebView Login Window").count()
+            == 1
+    })
+    .await;
+    assert!(opened);
+
+    let open_button =
+        ElementHandle::find_by_accessible_label(&main_window, "Open WebView Login Window")
+            .next()
+            .unwrap();
+    click_element(&open_button).await;
+    assert!(!main_window.global::<WebviewLoginState>().get_is_running());
+
+    let consent_box = ElementHandle::find_by_accessible_label(
+        &main_window,
+        "I trust this extension and understand these keys",
+    )
+    .next()
+    .unwrap();
+    click_element(&consent_box).await;
+    let checked = wait_until(|| {
+        main_window
+            .global::<WebviewLoginState>()
+            .get_consent_checked()
+    })
+    .await;
+    assert!(checked);
+
+    let cancel_button =
+        ElementHandle::find_by_accessible_label(&main_window, "Cancel WebView Login")
+            .next()
+            .unwrap();
+    click_element(&cancel_button).await;
+
+    let closed = wait_until(|| !main_window.global::<WebviewLoginState>().get_show_modal()).await;
+    assert!(closed);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Open WebView Login Window").count(),
+        0
+    );
+}
+
 integration_test!(
     test_accounts_open_popup => do_accounts_open_popup,
     test_accounts_login_opens_oauth_modal => do_accounts_login_opens_oauth_modal,
@@ -763,4 +830,5 @@ integration_test!(
     test_oauth_modal_click_inside_and_cancel => do_oauth_modal_click_inside_and_cancel,
     test_oauth_modal_submitting_shows_spinner => do_oauth_modal_submitting_shows_spinner,
     test_oauth_modal_login_extra_content_markdown => do_oauth_modal_login_extra_content_markdown,
+    test_webview_login_modal_requires_consent_and_cancels => do_webview_login_modal_requires_consent_and_cancels,
 );

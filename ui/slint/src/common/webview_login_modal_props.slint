@@ -1,0 +1,15 @@
+import { ExtensionWebviewKeyPermission } from "../types/extension_view.slint";
+
+export global WebviewLoginState {
+    in-out property <bool> show_modal: false;
+    in-out property <bool> is_running: false;
+    in-out property <bool> consent_checked: false;
+    in-out property <string> session_id: "";
+    in-out property <string> extension_name: "";
+    in-out property <string> package_name: "";
+    in-out property <string> login_url: "";
+    in-out property <[ExtensionWebviewKeyPermission]> keys_to_capture: [];
+    in-out property <string> error_message: "";
+    callback confirm_open();
+    callback cancel_login();
+}

@@ -41,6 +41,7 @@ impl Accounts for TrapTestExtension {
             url: String::new(),
             device_code: None,
             extra_content: None,
+            webview: None,
         })
     }
 

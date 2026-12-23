@@ -7,7 +7,8 @@ use std::{
 
 use assertables::{assert_is_empty, assert_len_eq_x};
 use extensions_proto::moosync::types::{
-    ExtensionBuild, ExtensionCommandResponse, ExtensionManifest, RequestedSearchResultResponse,
+    ExtensionBuild, ExtensionCommandResponse, ExtensionManifest, ManifestPermissions,
+    RequestedSearchResultResponse, WebviewKeyPermission, WebviewStorageKind,
     extension_command_response,
 };
 use preferences_proto::moosync::types::PreferenceItem;
@@ -1354,4 +1355,93 @@ fn test_staged_extension_drop_cleans_up_tmp_dir() {
     drop(staged);
 
     assert!(!staging_dir.exists());
+}
+
+#[rstest]
+#[case("not a url")]
+#[case("http://example.com")]
+#[case("https://*.example.com")]
+#[case("javascript:alert(1)")]
+#[case("")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_stage_package_rejects_malformed_webview_origin(#[case] origin: &str) {
+    let temp = TempDir::new("bad_webview_origin").unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.webview_origin".to_string(),
+        display_name: "Bad Origin".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        permissions: Some(ManifestPermissions {
+            webview_keys: vec![WebviewKeyPermission {
+                storage: WebviewStorageKind::WebviewStorageCookie as i32,
+                origin: origin.to_string(),
+                key: "session".to_string(),
+                justification: "Auth".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let msxt_path = temp.path().join("bad_origin.msxt");
+    let staging_dir = temp.path().join("staging");
+    write_test_msxt(&msxt_path, &manifest, &[("main.wasm", b"wasm")]);
+
+    let result = Extension::stage_package(
+        &msxt_path,
+        staging_dir,
+        &temp.path().join("exts"),
+        false,
+        &[],
+        &[],
+    );
+
+    assert!(matches!(
+        result,
+        Err(ExtensionError::InvalidWebviewOrigin(_))
+    ));
+}
+
+#[rstest]
+#[case("https://music.example.com")]
+#[case("http://localhost:8080")]
+#[case("http://127.0.0.1:3000")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_stage_package_accepts_valid_webview_origin(#[case] origin: &str) {
+    let temp = TempDir::new("valid_webview_origin").unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.webview_origin".to_string(),
+        display_name: "Valid Origin".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        permissions: Some(ManifestPermissions {
+            webview_keys: vec![WebviewKeyPermission {
+                storage: WebviewStorageKind::WebviewStorageCookie as i32,
+                origin: origin.to_string(),
+                key: "session".to_string(),
+                justification: String::new(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let msxt_path = temp.path().join("valid_origin.msxt");
+    let staging_dir = temp.path().join("staging");
+    write_test_msxt(&msxt_path, &manifest, &[("main.wasm", b"wasm")]);
+
+    let result = Extension::stage_package(
+        &msxt_path,
+        staging_dir,
+        &temp.path().join("exts"),
+        false,
+        &[],
+        &[],
+    );
+
+    assert!(result.is_ok());
 }

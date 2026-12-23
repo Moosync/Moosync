@@ -51,6 +51,7 @@ fn test_get_allowed_paths() {
         paths,
         hosts: vec![],
         binaries: vec![],
+        webview_keys: vec![],
     };
 
     let allowed = ExtismContext::get_allowed_paths(&permissions, &cache_dir, None, None);

@@ -7,6 +7,7 @@ import { PreferenceGroup } from "../settings/preference_group.slint";
 import { Button } from "button.slint";
 import { TextButton } from "text_button.slint";
 import { BinaryPermissionWarning } from "binary_permission_warning.slint";
+import { WebviewPermissionWarning } from "webview_permission_warning.slint";
 import {
     ExtensionItem,
     ProviderScope,
@@ -58,6 +59,7 @@ export component ExtensionDetailsModal inherits Modal {
                 justification: "Extract streaming audio URLs for remote playback."
             }
         ],
+        webview_key_permissions: [],
         scopes: [
             {
                 scope: ProviderScope.search,
@@ -309,6 +311,11 @@ export component ExtensionDetailsModal inherits Modal {
                     // BIG RED WARNING: Native Binaries Execution
                     if root.item.binaries_permissions.length > 0: BinaryPermissionWarning {
                         binaries: root.item.binaries_permissions;
+                    }
+
+                    // BIG RED WARNING: WebView Session Capture
+                    if root.item.webview_key_permissions.length > 0: WebviewPermissionWarning {
+                        webview_keys: root.item.webview_key_permissions;
                     }
 
                     // Network Permissions with Justifications

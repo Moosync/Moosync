@@ -88,6 +88,19 @@ kt_android_local_test(
     ],
 )
 
+kt_android_local_test(
+    name = "webview_login_activity_test",
+    srcs = ["test/app/moosync/android/WebViewLoginActivityTest.kt"],
+    custom_package = "app.moosync.android",
+    manifest = "AndroidManifest.xml",
+    resource_files = glob(["res/**"]),
+    test_class = "app.moosync.android.WebViewLoginActivityTest",
+    deps = [
+        ":moosync_kt",
+        "@maven//:junit_junit",
+    ],
+)
+
 test_suite(
     name = "android_tests",
     tests = [
@@ -95,6 +108,7 @@ test_suite(
         ":media_service_test",
         ":native_bridge_test",
         ":scanner_kt_test",
+        ":webview_login_activity_test",
     ],
 )
 
@@ -154,7 +168,10 @@ cc_import(
 android_binary(
     name = "moosync_apk",
     custom_package = "app.moosync.android",
-    debug_signing_keys = glob(["moosync_debug.keystore"], allow_empty = True),
+    debug_signing_keys = glob(
+        ["moosync_debug.keystore"],
+        allow_empty = True,
+    ),
     manifest = "AndroidManifest.xml",
     resource_files = glob(["res/**"]),
     deps = [

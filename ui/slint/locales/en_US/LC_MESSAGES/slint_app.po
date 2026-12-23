@@ -42,23 +42,23 @@ msgstr "Filter songs..."
 msgid "Card Title"
 msgstr "Card Title"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/callbacks.slint:113
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "Title"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/callbacks.slint:121
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "Date"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/callbacks.slint:129
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "Album"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/callbacks.slint:137
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "Track Number"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/callbacks.slint:145
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "Artist"
 
@@ -82,7 +82,7 @@ msgstr "Show Lyrics"
 msgid "Save as playlist"
 msgstr "Save as playlist"
 
-#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:135
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:165
 msgid "Clear"
 msgstr "Clear"
 
@@ -1255,4 +1255,159 @@ msgstr ""
 
 #: ui/slint/src/settings/log_viewer.slint:294
 msgid "No log entries match the current filters."
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:270
+msgid "SECURITY WARNING: WEBVIEW SESSION CAPTURE"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:278
+msgid ""
+"This extension may open a WebView login window and capture these exact "
+"browser keys. Research whether you trust this extension and understand what "
+"each key stands for."
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Local Storage"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "IndexedDB"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Cookie"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:296
+msgid "Origin: "
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:88
+msgid "WebView Login Warning"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:104
+msgid "Close WebView Login Warning"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:133
+msgid "Waiting for WebView login"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:139
+msgid ""
+"Complete sign-in in the WebView window. Only approved keys will be captured."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:170
+msgid "READ CAREFULLY BEFORE CONTINUING"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:178
+msgid ""
+"Moosync will open an embedded WebView for {}. Only the exact keys listed "
+"below will be returned to this extension; all other session data is cleared "
+"on close."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:185
+msgid ""
+"Do your own research to verify whether you trust this extension and know "
+"what each key stands for."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:198
+msgid "Login URL"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:216
+msgid "Keys Allowed to Be Captured"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:254
+msgid "I trust this extension and understand these keys"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:288
+msgid ""
+"I have done my own research, trust this extension, and understand what these "
+"keys stand for."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:305
+msgid "Cancel Login"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:306
+msgid "Cancel WebView Login"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:314
+msgid "Open Login Window"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:315
+msgid "Open WebView Login Window"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:69
+msgid "WebView Login Security Warning"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:110
+msgid ""
+"Complete sign-in in the opened WebView window. Only the approved keys will "
+"be captured."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:161
+msgid ""
+"Moosync is about to open an embedded WebView window for {} so you can sign "
+"in. Only the exact keys declared below will be returned to this extension — "
+"all other cookies and browser data are discarded when the window closes."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:168
+msgid ""
+"Please do your own research on whether you trust this extension and whether "
+"you understand what each key below stands for. Captured session keys can "
+"grant full access to your account."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:200
+msgid "WebView Login URL"
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:221
+msgid ""
+"No storage keys will be captured — only the sign-in redirect URL will be "
+"returned."
+msgstr ""
+
+#: ui/slint/src/common/webview_login_modal.slint:322
+msgid ""
+"I have done my own research, trust this extension, and understand what the "
+"listed keys stand for."
+msgstr ""
+
+#: ui/slint/src/common/webview_permission_warning.slint:57
+msgid ""
+"This extension may open a WebView login window and capture the exact browser "
+"keys listed below. Session keys can grant access to your account. Do your "
+"own research to verify whether you trust this extension and understand what "
+"each key stands for."
+msgstr ""
+
+#: ui/slint/src/common/webview_permission_warning.slint:97
+msgid "WebView Key: "
+msgstr ""
+
+#: ui/slint/src/common/webview_permission_warning.slint:116
+msgid "WebView Origin: "
+msgstr ""
+
+#: ui/slint/src/common/webview_permission_warning.slint:125
+msgid "WebView Key Justification: "
 msgstr ""

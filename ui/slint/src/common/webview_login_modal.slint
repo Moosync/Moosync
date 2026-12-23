@@ -1,0 +1,363 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../constants.slint";
+import { Utils } from "../utils.slint";
+import { Modal, ModalSize } from "modal.slint";
+import { IconButton } from "icon_button.slint";
+import { PillButton } from "pill_button.slint";
+import { Spinner } from "spinner.slint";
+import { PreferenceGroup } from "../settings/preference_group.slint";
+import {
+    ExtensionWebviewKeyPermission,
+    WebviewStorageType,
+} from "../types/extension_view.slint";
+import { WebviewLoginState } from "webview_login_modal_props.slint";
+
+export component WebviewLoginModal inherits Modal {
+    pure function storage_label(storage: WebviewStorageType) -> string {
+        if storage == WebviewStorageType.local_storage {
+            return @tr("Local Storage");
+        }
+        if storage == WebviewStorageType.indexed_db {
+            return @tr("IndexedDB");
+        }
+        return @tr("Cookie");
+    }
+
+    pure function key_display(item: ExtensionWebviewKeyPermission) -> string {
+        if item.storage == WebviewStorageType.indexed_db && item.database != "" && item.store != "" {
+            return item.database + " / " + item.store + " / " + item.key;
+        }
+        return item.key;
+    }
+
+    modalSize: ModalSize.Lg;
+
+    Rectangle {
+        background: Theme.primary;
+        border-radius: Theme.borderRadiusXl;
+        border-width: Theme.borderWidth;
+        border-color: Theme.divider;
+        clip: true;
+
+        TouchArea { }
+
+        VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
+
+            HorizontalLayout {
+                spacing: Theme.spacingMd;
+                alignment: start;
+
+                Rectangle {
+                    width: Theme.extensionIconSize;
+                    height: Theme.extensionIconSize;
+                    border-radius: Theme.borderRadiusMd;
+                    clip: true;
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: Utils.extension_icon_for(WebviewLoginState.package_name);
+                        image-fit: contain;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: Theme.spacingTiny;
+
+                    Text {
+                        text: @tr("WebView Login Security Warning");
+                        font-size: Theme.modelTitle;
+                        font-weight: 700;
+                        color: Theme.textPrimary;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: WebviewLoginState.extension_name + " • " + WebviewLoginState.package_name;
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                        overflow: elide;
+                    }
+                }
+
+                IconButton {
+                    accessible-label: @tr("Close WebView Login Warning");
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeSm;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+
+            if WebviewLoginState.is_running: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: Theme.spacingMd;
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    Spinner {
+                        accessible-role: progress-indicator;
+                        accessible-label: @tr("Waiting for WebView login");
+                        active: true;
+                    }
+                }
+
+                Text {
+                    text: @tr("Complete sign-in in the opened WebView window. Only the approved keys will be captured.");
+                    font-size: Theme.body;
+                    color: Theme.textSecondary;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if !WebviewLoginState.is_running: warning_scroll := ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+
+                VerticalLayout {
+                    width: warning_scroll.width - Theme.paddingMd;
+                    spacing: Theme.spacingMd;
+                    padding-right: Theme.paddingSm;
+                    alignment: start;
+
+                    Rectangle {
+                        background: Theme.danger.transparentize(0.88);
+                        border-radius: Theme.borderRadiusLg;
+                        border-width: Theme.borderWidthXl;
+                        border-color: Theme.danger;
+
+                        VerticalLayout {
+                            padding: Theme.paddingMd;
+                            spacing: Theme.spacingSm;
+
+                            HorizontalLayout {
+                                spacing: Theme.spacingSm;
+                                alignment: start;
+
+                                Image {
+                                    width: Theme.iconSizeMd;
+                                    height: Theme.iconSizeMd;
+                                    source: @image-url("../icons/warning.svg");
+                                    image-fit: contain;
+                                    colorize: Theme.danger;
+                                }
+
+                                Text {
+                                    text: @tr("READ CAREFULLY BEFORE CONTINUING");
+                                    font-size: Theme.body;
+                                    font-weight: 800;
+                                    color: Theme.danger;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            Text {
+                                text: @tr("Moosync is about to open an embedded WebView window for {} so you can sign in. Only the exact keys declared below will be returned to this extension — all other cookies and browser data are discarded when the window closes.", WebviewLoginState.extension_name);
+                                font-size: Theme.caption;
+                                color: Theme.textPrimary;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: @tr("Please do your own research on whether you trust this extension and whether you understand what each key below stands for. Captured session keys can grant full access to your account.");
+                                font-size: Theme.caption;
+                                font-weight: 700;
+                                color: Theme.danger;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: Theme.spacingTiny;
+
+                        Text {
+                            text: @tr("Login URL");
+                            font-size: Theme.caption;
+                            font-weight: 600;
+                            color: Theme.textSecondary;
+                        }
+
+                        Rectangle {
+                            height: Theme.textInputHeight;
+                            border-radius: Theme.borderRadiusXl;
+                            border-color: Theme.divider;
+                            border-width: Theme.borderWidth;
+                            background: Theme.secondary;
+                            clip: true;
+
+                            HorizontalLayout {
+                                padding-left: Theme.paddingMd;
+                                padding-right: Theme.paddingMd;
+
+                                TextInput {
+                                    accessible-label: @tr("WebView Login URL");
+                                    text: WebviewLoginState.login_url;
+                                    read-only: true;
+                                    color: Theme.accent;
+                                    font-size: Theme.body;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+
+                    PreferenceGroup {
+                        Text {
+                            text: @tr("Keys Allowed to Be Captured");
+                            font-size: Theme.body;
+                            font-weight: 700;
+                            color: Theme.textPrimary;
+                        }
+
+                        if WebviewLoginState.keys_to_capture.length == 0: Text {
+                            text: @tr("No storage keys will be captured — only the sign-in redirect URL will be returned.");
+                            font-size: Theme.caption;
+                            color: Theme.textSecondary;
+                            wrap: word-wrap;
+                        }
+
+                        for key_item in WebviewLoginState.keys_to_capture: VerticalLayout {
+                            spacing: Theme.spacingTiny;
+
+                            HorizontalLayout {
+                                spacing: Theme.spacingSm;
+                                alignment: start;
+
+                                Rectangle {
+                                    border-radius: Theme.borderRadiusSm;
+                                    background: Theme.accent.transparentize(0.85);
+                                    horizontal-stretch: 0;
+
+                                    HorizontalLayout {
+                                        padding-left: Theme.paddingSm;
+                                        padding-right: Theme.paddingSm;
+                                        padding-top: 2px;
+                                        padding-bottom: 2px;
+
+                                        Text {
+                                            text: root.storage_label(key_item.storage);
+                                            font-size: Theme.caption;
+                                            font-weight: 600;
+                                            color: Theme.accent;
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.key_display(key_item);
+                                    font-size: Theme.body;
+                                    font-weight: 700;
+                                    color: Theme.textPrimary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            Text {
+                                text: @tr("Origin: ") + key_item.origin;
+                                font-size: Theme.caption;
+                                color: Theme.textSecondary;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: @tr("Justification: ") + key_item.justification;
+                                font-size: Theme.caption;
+                                color: Theme.textSecondary;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        background: Theme.secondary;
+                        border-radius: Theme.borderRadiusMd;
+                        border-width: Theme.borderWidth;
+                        border-color: WebviewLoginState.consent_checked ? Theme.accent : Theme.divider;
+                        accessible-role: checkbox;
+                        accessible-label: @tr("I trust this extension and understand these keys");
+                        accessible-checked: WebviewLoginState.consent_checked;
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                WebviewLoginState.consent_checked = !WebviewLoginState.consent_checked;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding: Theme.paddingMd;
+                            spacing: Theme.spacingSm;
+                            alignment: start;
+
+                            Rectangle {
+                                width: 20px;
+                                height: 20px;
+                                border-radius: Theme.borderRadiusSm;
+                                border-width: Theme.borderWidthLg;
+                                border-color: WebviewLoginState.consent_checked ? Theme.accent : Theme.textSecondary;
+                                background: WebviewLoginState.consent_checked ? Theme.accent : transparent;
+                                y: (parent.height - self.height) / 2;
+
+                                if WebviewLoginState.consent_checked: Text {
+                                    text: "✓";
+                                    font-size: Theme.caption;
+                                    font-weight: 800;
+                                    color: Theme.textInverse;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Text {
+                                text: @tr("I have done my own research, trust this extension, and understand what the listed keys stand for.");
+                                font-size: Theme.caption;
+                                color: Theme.textPrimary;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacingMd;
+
+                PillButton {
+                    text: WebviewLoginState.is_running ? @tr("Cancel Login") : @tr("Cancel");
+                    accessible-label: @tr("Cancel WebView Login");
+                    filled: false;
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                if !WebviewLoginState.is_running: PillButton {
+                    text: @tr("Open Login Window");
+                    accessible-label: @tr("Open WebView Login Window");
+                    opacity: WebviewLoginState.consent_checked ? 1.0 : 0.45;
+                    clicked => {
+                        if (WebviewLoginState.consent_checked) {
+                            WebviewLoginState.confirm_open();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -21,6 +21,7 @@ object NativeBridge {
     external fun nativeOnDeepLink(url: String)
     external fun nativeOnDirectoryPicked(path: String)
     external fun nativeOnFilePicked(path: String)
+    external fun nativeOnWebviewLoginResult(resultJson: String)
     external fun nativeOnWindowInsetsChanged(topDp: Float, bottomDp: Float)
 
     external fun nativeOnPlay()

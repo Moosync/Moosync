@@ -72,6 +72,8 @@ import {
     ExtensionProviderItem,
     AccountItem,
     ExtensionPathPermission,
+    ExtensionWebviewKeyPermission,
+    WebviewStorageType,
     ProviderScope,
 } from "./types/extension_view.slint";
 import {
@@ -85,6 +87,10 @@ import {
 } from "settings/themes_props.slint";
 import { Utils, DefaultIconType } from "utils.slint";
 import { OAuthModalMobile } from "common/oauth_modal_mobile.slint";
+import {
+    WebviewLoginModalMobile,
+} from "common/webview_login_modal_mobile.slint";
+import { WebviewLoginState } from "common/webview_login_modal_props.slint";
 import {
     ExtensionDetailsModalMobile,
 } from "common/extension_details_modal_mobile.slint";
@@ -154,10 +160,14 @@ export {
     ExtensionsPreferenceProps,
     ExtensionPreferenceGroup,
     OAuthState,
+    WebviewLoginState,
     MarkdownPart,
     SavePlaylistState,
     SaveThemeState,
     ExtensionDetailsState,
+    ExtensionPathPermission,
+    ExtensionWebviewKeyPermission,
+    WebviewStorageType,
     SongSelectionState,
     SongSortState,
     ExtensionPathPermission,
@@ -527,6 +537,12 @@ export component MainWindow inherits Window {
         }
         close => {
             OAuthState.show_oauth_modal = false;
+        }
+    }
+
+    if WebviewLoginState.show_modal: WebviewLoginModalMobile {
+        close => {
+            WebviewLoginState.cancel_login();
         }
     }
 

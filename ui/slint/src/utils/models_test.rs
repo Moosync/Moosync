@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use assertables::assert_some_eq_x;
 use extensions_proto::moosync::types::{
     BinaryPermission, ExtensionDetail, ExtensionManifest, ExtensionProviderScope, HostPermission,
-    ManifestPermissions, PathPermission, ScopePermission,
+    ManifestPermissions, PathPermission, ScopePermission, WebviewKeyPermission, WebviewStorageKind,
 };
 use rstest::rstest;
 use slint::{ComponentHandle, Image, Model};
@@ -290,6 +290,7 @@ fn test_to_extension_item_with_permissions_and_scopes() {
                 justification: "Music storage".to_string(),
             }],
             binaries: vec![],
+            webview_keys: vec![],
         }),
         scopes: vec![
             ScopePermission::new(ExtensionProviderScope::Search, "Search provider"),
@@ -636,6 +637,7 @@ fn test_extension_item_from_manifest_permissions_mapping() {
                 hashes,
                 justification: "Run helper".to_string(),
             }],
+            webview_keys: vec![],
         }),
         scopes: vec![ScopePermission::new(
             ExtensionProviderScope::Search,
@@ -701,6 +703,7 @@ fn test_extension_item_from_detail_permissions_mapping() {
                 hashes,
                 justification: "Execute audio helper".to_string(),
             }],
+            webview_keys: vec![],
         }),
         scopes: vec![ScopePermission::new(
             ExtensionProviderScope::Playlists,
@@ -806,4 +809,37 @@ fn test_extension_item_resolves_cache_dir_and_env_vars() {
         detail_item.binaries_permissions.row_data(0).unwrap().name,
         expected_bin_path
     );
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_extension_item_maps_webview_key_permissions() {
+    let manifest = ExtensionManifest {
+        package_name: "webview.test.ext".to_string(),
+        display_name: "WebView Ext".to_string(),
+        permissions: Some(ManifestPermissions {
+            webview_keys: vec![WebviewKeyPermission {
+                storage: WebviewStorageKind::WebviewStorageIndexedDb as i32,
+                origin: "https://music.example.com".to_string(),
+                key: "token".to_string(),
+                database: Some("auth_db".to_string()),
+                store: Some("sessions".to_string()),
+                justification: "Reads session token".to_string(),
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let item = ExtensionItem::from(manifest);
+
+    assert_eq!(item.webview_key_permissions.row_count(), 1);
+    let key = item.webview_key_permissions.row_data(0).unwrap();
+    assert_eq!(key.storage, crate::WebviewStorageType::IndexedDb);
+    assert_eq!(key.origin, "https://music.example.com");
+    assert_eq!(key.key, "token");
+    assert_eq!(key.database, "auth_db");
+    assert_eq!(key.store, "sessions");
+    assert_eq!(key.justification, "Reads session token");
 }

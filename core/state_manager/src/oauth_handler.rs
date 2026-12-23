@@ -40,6 +40,7 @@ impl StateManager {
         let resp = extension
             .oauth_callback(OauthCallbackRequest {
                 callback_uri: callback_url.to_string(),
+                captured_keys: Vec::new(),
             })
             .await?;
 

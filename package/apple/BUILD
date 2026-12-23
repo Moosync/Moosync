@@ -48,12 +48,21 @@ pkg_files(
     target_compatible_with = ["@platforms//os:macos"],
 )
 
+pkg_files(
+    name = "app_webview_lib",
+    srcs = ["//core/oauth:moosync_webview"],
+    attributes = pkg_attributes(mode = "0644"),
+    prefix = "Moosync.app/Contents/Frameworks",
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
 pkg_zip(
     name = "moosync_mac_raw",
     srcs = [
         ":app_binary",
         ":app_plist",
         ":app_resources",
+        ":app_webview_lib",
     ],
     out = "moosync_raw.zip",
     target_compatible_with = ["@platforms//os:macos"],

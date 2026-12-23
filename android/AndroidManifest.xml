@@ -72,6 +72,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Isolated WebView OAuth login activity launched directly by core/oauth -->
+        <activity
+            android:name="app.moosync.android.WebViewLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize" />
+
         <!-- Media foreground service for notification + MediaSession -->
         <service
             android:name="app.moosync.android.services.MoosyncService"

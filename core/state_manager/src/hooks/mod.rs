@@ -8,6 +8,7 @@ pub mod analytics;
 pub mod cover_art;
 pub mod extensions;
 pub mod mpris;
+pub mod oauth;
 pub mod player;
 pub mod registries;
 pub mod scanner;
@@ -25,6 +26,8 @@ mod extensions_test;
 mod mod_test;
 #[cfg(test)]
 mod mpris_test;
+#[cfg(test)]
+mod oauth_test;
 #[cfg(test)]
 mod player_test;
 #[cfg(test)]

@@ -91,7 +91,8 @@ pub mod integration {
         ExtensionsPreferenceProps, GenreContentPageProps, MainWindow, OAuthState, Pages,
         PlayerProps, PlaylistContentPageProps, PlaylistsPageProps, QueuePageProps,
         SavePlaylistState, SaveThemeState, SearchPageProps, SettingsPages, SettingsState,
-        SongModel, ThemesPageProps, WindowInfo, setup_ui, test_utils::state_manager_fixture,
+        SongModel, ThemesPageProps, WebviewLoginState, WindowInfo, setup_ui,
+        test_utils::state_manager_fixture,
     };
     pub use crate::{integration_test, parameterized_test};
 
@@ -273,6 +274,11 @@ pub mod integration {
         main_window
             .global::<OAuthState>()
             .set_show_oauth_modal(false);
+        let webview_login_state = main_window.global::<WebviewLoginState>();
+        webview_login_state.set_show_modal(false);
+        webview_login_state.set_is_running(false);
+        webview_login_state.set_consent_checked(false);
+        webview_login_state.set_session_id("".into());
         main_window
             .global::<SavePlaylistState>()
             .set_show_modal(false);
@@ -670,6 +676,7 @@ pub mod integration {
                         },
                     ],
                     binaries: vec![],
+                    webview_keys: vec![],
                 }),
                 scopes,
                 ..Default::default()

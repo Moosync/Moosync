@@ -63,6 +63,7 @@ impl Accounts for EmptySampleExtension {
                     url: "https://example.com/oauth/authorize".to_string(),
                     device_code: None,
                     extra_content: None,
+                    webview: None,
                 })
             }
             false => {
@@ -71,6 +72,7 @@ impl Accounts for EmptySampleExtension {
                     url: "logged_out".to_string(),
                     device_code: None,
                     extra_content: None,
+                    webview: None,
                 })
             }
         }

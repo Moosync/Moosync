@@ -126,6 +126,7 @@ message RequestedPlaylistSongsResponse {
 
 message OauthCallbackRequest {
   string callback_uri = 1;
+  repeated CapturedWebviewKey captured_keys = 2;
 }
 
 message OauthCallbackResponse {
@@ -323,6 +324,7 @@ message PerformAccountLoginResponse {
   string url = 1;
   optional string device_code = 2;
   optional string extra_content = 3;
+  optional WebviewLoginConfig webview = 4;
 }
 
 message RequestedCoverArtRequest {
@@ -704,10 +706,50 @@ message ScopePermission {
   string justification = 2;
 }
 
+enum WebviewStorageKind {
+  WEBVIEW_STORAGE_COOKIE = 0;
+  WEBVIEW_STORAGE_LOCAL_STORAGE = 1;
+  WEBVIEW_STORAGE_INDEXED_DB = 2;
+}
+
+message WebviewKeyPermission {
+  WebviewStorageKind storage = 1;
+  string origin = 2;
+  string key = 3;
+  optional string database = 4;
+  optional string store = 5;
+  string justification = 6;
+}
+
+message WebviewKeySelector {
+  WebviewStorageKind storage = 1;
+  string origin = 2;
+  string key = 3;
+  optional string database = 4;
+  optional string store = 5;
+}
+
+message WebviewLoginConfig {
+  optional string completion_url_prefix = 1;
+  repeated WebviewKeySelector keys = 2;
+  optional bool auto_complete_on_keys = 3;
+  optional string user_agent = 4;
+}
+
+message CapturedWebviewKey {
+  WebviewStorageKind storage = 1;
+  string origin = 2;
+  string key = 3;
+  optional string database = 4;
+  optional string store = 5;
+  string value = 6;
+}
+
 message ManifestPermissions {
   repeated HostPermission hosts = 1;
   repeated PathPermission paths = 2;
   repeated BinaryPermission binaries = 3;
+  repeated WebviewKeyPermission webview_keys = 4;
 }
 
 message ExtensionBuild {

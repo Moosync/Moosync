@@ -100,6 +100,7 @@ rust_library(
         "@crates//:base64",
         "@crates//:ebur128",
         "@crates//:futures-util",
+        "@crates//:m3u8-rs",
         "@crates//:prost",
         "@crates//:rand",
         "@crates//:reqwest",

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{Error as IoError, Result as IoResult},
     mem::take,
     sync::{Arc, atomic::Ordering},
@@ -7,7 +8,11 @@ use std::{
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use reqwest::{Client, header::USER_AGENT};
+use m3u8_rs::{ByteRange, KeyMethod, MediaSegment, Playlist, parse_playlist_res};
+use reqwest::{
+    Client, StatusCode,
+    header::{RANGE, USER_AGENT},
+};
 use tokio::time::Instant as TokioInstant;
 use tracing::{debug, error, info, warn};
 use types::{player::AudioCacheStatus, subscription::SubscriberList};
@@ -17,6 +22,20 @@ use super::downloader::{
     CacheDownloader, CacheState, DEFAULT_USER_AGENT, META_PERSIST_INTERVAL_CHUNKS, SessionShared,
     is_grace_expired, record_fatal_error, write_chunk_blocking,
 };
+
+const CRITICAL_UNKNOWN_TAGS: &[&str] = &["X-KEY", "X-MAP", "X-STREAM-INF", "X-BYTERANGE"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HlsByteRange {
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HlsSegment {
+    pub(crate) url: String,
+    pub(crate) byte_range: Option<HlsByteRange>,
+}
 
 /// Returns `true` when `url` points to an HLS `.m3u8` playlist path.
 ///
@@ -33,131 +52,172 @@ pub(crate) fn is_hls_url(url: &str) -> bool {
     parsed.path().to_ascii_lowercase().ends_with(".m3u8")
 }
 
-/// Parses a plain VOD HLS media playlist into resolved segment URLs.
-///
-/// Returns `None` for master playlists, live playlists (without
-/// `#EXT-X-ENDLIST`), encrypted playlists (`#EXT-X-KEY`), or fMP4 init
-/// playlists (`#EXT-X-MAP`).
-#[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn parse_vod_segments(playlist_url: &str, body: &str) -> Option<Vec<String>> {
-    let base_url = Url::parse(playlist_url).ok()?;
-    let mut has_header = false;
-    let mut has_endlist = false;
-    let mut segments = Vec::new();
-
-    for raw_line in body.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            // Skip blank lines in playlist.
-        } else if line == "#EXTM3U" {
-            has_header = true;
-        } else if line == "#EXT-X-ENDLIST" {
-            has_endlist = true;
-        } else if line.starts_with("#EXT-X-STREAM-INF")
-            || line.starts_with("#EXT-X-KEY")
-            || line.starts_with("#EXT-X-MAP")
-        {
-            return None;
-        } else if !line.starts_with('#') {
-            let resolved = base_url.join(line).ok()?;
-            segments.push(resolved.into());
+#[tracing::instrument(level = "trace", skip_all)]
+fn is_supported_key_method(method: &KeyMethod, allow_cenc_ctr: bool) -> bool {
+    match method {
+        KeyMethod::None => true,
+        KeyMethod::Other(name) if allow_cenc_ctr => {
+            name.eq_ignore_ascii_case("SAMPLE-AES-CTR") || name.eq_ignore_ascii_case("ISO-23001-7")
         }
+        _ => false,
     }
+}
 
-    if !has_header || !has_endlist || segments.is_empty() {
+#[tracing::instrument(level = "trace", skip_all)]
+fn is_cenc_ctr_method(method: &KeyMethod) -> bool {
+    match method {
+        KeyMethod::Other(name) => {
+            name.eq_ignore_ascii_case("SAMPLE-AES-CTR") || name.eq_ignore_ascii_case("ISO-23001-7")
+        }
+        _ => false,
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn has_unparsed_critical_tag(segment: &MediaSegment) -> bool {
+    segment.unknown_tags.iter().any(|ext_tag| {
+        CRITICAL_UNKNOWN_TAGS
+            .iter()
+            .any(|critical| ext_tag.tag.eq_ignore_ascii_case(critical))
+    })
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn resolve_byte_range(raw: &ByteRange, implicit_offset: Option<u64>) -> Option<HlsByteRange> {
+    if raw.length == 0 {
         return None;
     }
-
-    Some(segments)
+    let start = raw.offset.or(implicit_offset)?;
+    let end = start.checked_add(raw.length - 1)?;
+    Some(HlsByteRange { start, end })
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn parse_map_uri(line: &str) -> Option<&str> {
-    let attrs = line.strip_prefix("#EXT-X-MAP:")?;
-    if attrs.to_ascii_uppercase().contains("BYTERANGE=") {
-        return None;
+fn collapse_contiguous_byterange_segments(segments: Vec<HlsSegment>) -> Vec<HlsSegment> {
+    if segments.len() <= 1 {
+        return segments;
     }
-    let after_uri = attrs.split_once("URI=\"")?.1;
-    let uri = after_uri.split_once('"')?.0;
-    if uri.is_empty() {
-        return None;
-    }
-    Some(uri)
-}
-
-#[tracing::instrument(level = "debug", skip_all)]
-fn is_cenc_ctr_key_line(line: &str) -> bool {
-    let Some(attrs) = line.strip_prefix("#EXT-X-KEY:") else {
-        return false;
+    let first = &segments[0];
+    let Some(first_range) = first.byte_range.as_ref() else {
+        return segments;
     };
-    attrs
-        .split(',')
-        .any(|attr| attr.trim().eq_ignore_ascii_case("METHOD=SAMPLE-AES-CTR"))
+    if first_range.start != 0 {
+        return segments;
+    }
+
+    let mut prev_end = first_range.end;
+    for segment in &segments[1..] {
+        if segment.url != first.url {
+            return segments;
+        }
+        let Some(range) = segment.byte_range.as_ref() else {
+            return segments;
+        };
+        let Some(expected_start) = prev_end.checked_add(1) else {
+            return segments;
+        };
+        if range.start != expected_start {
+            return segments;
+        }
+        prev_end = range.end;
+    }
+
+    vec![HlsSegment {
+        url: first.url.clone(),
+        byte_range: Some(HlsByteRange {
+            start: 0,
+            end: prev_end,
+        }),
+    }]
 }
 
-/// Parses an unencrypted fMP4 VOD HLS media playlist (`#EXT-X-MAP`) into the
-/// init segment URL followed by resolved media segment URLs.
-///
-/// Returns `None` for master playlists, live playlists (without
-/// `#EXT-X-ENDLIST`), encrypted playlists (`#EXT-X-KEY`), byterange maps,
-/// playlists with multiple `#EXT-X-MAP` tags, or playlists without
-/// `#EXT-X-MAP`.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn parse_fmp4_vod_segments(playlist_url: &str, body: &str) -> Option<Vec<String>> {
-    parse_fmp4_vod_segments_with_key(playlist_url, body, false)
+fn parse_media_playlist(body: &str) -> Option<m3u8_rs::MediaPlaylist> {
+    let parsed = parse_playlist_res(body.as_bytes()).ok()?;
+    let Playlist::MediaPlaylist(playlist) = parsed else {
+        return None;
+    };
+    if !playlist.end_list || playlist.segments.is_empty() {
+        return None;
+    }
+    Some(playlist)
 }
 
-/// Parses an fMP4 VOD HLS media playlist (`#EXT-X-MAP`) into the init segment
-/// URL followed by resolved media segment URLs, allowing
-/// `METHOD=SAMPLE-AES-CTR` (`#EXT-X-KEY`) only when `allow_cenc_ctr` is `true`.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn parse_fmp4_vod_segments_with_key(
+pub(crate) fn parse_vod_playlist(
     playlist_url: &str,
     body: &str,
     allow_cenc_ctr: bool,
-) -> Option<Vec<String>> {
+) -> Option<Vec<HlsSegment>> {
     let base_url = Url::parse(playlist_url).ok()?;
-    let mut has_header = false;
-    let mut has_endlist = false;
-    let mut init_uri: Option<String> = None;
-    let mut segments = Vec::new();
+    let playlist = parse_media_playlist(body)?;
 
-    for raw_line in body.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            // Skip blank lines in playlist.
-        } else if line == "#EXTM3U" {
-            has_header = true;
-        } else if line == "#EXT-X-ENDLIST" {
-            has_endlist = true;
-        } else if line.starts_with("#EXT-X-STREAM-INF") {
+    let mut init_segment: Option<HlsSegment> = None;
+    let mut has_cenc_key = false;
+    let mut media_segments = Vec::with_capacity(playlist.segments.len());
+    let mut last_end_by_url: HashMap<String, u64> = HashMap::new();
+
+    for segment in &playlist.segments {
+        if has_unparsed_critical_tag(segment) {
             return None;
-        } else if line.starts_with("#EXT-X-KEY") {
-            if !(allow_cenc_ctr && is_cenc_ctr_key_line(line)) {
-                return None;
-            }
-        } else if line.starts_with("#EXT-X-MAP:") {
-            if init_uri.is_some() {
-                return None;
-            }
-            let uri = parse_map_uri(line)?;
-            let resolved = base_url.join(uri).ok()?;
-            init_uri = Some(resolved.into());
-        } else if !line.starts_with('#') {
-            let resolved = base_url.join(line).ok()?;
-            segments.push(resolved.into());
         }
+        if let Some(ref key) = segment.key {
+            if !is_supported_key_method(&key.method, allow_cenc_ctr) {
+                return None;
+            }
+            if is_cenc_ctr_method(&key.method) {
+                has_cenc_key = true;
+            }
+        }
+        if let Some(ref map) = segment.map {
+            if init_segment.is_some() {
+                return None;
+            }
+            let init_url: String = base_url.join(&map.uri).ok()?.into();
+            let byte_range = match map.byte_range {
+                Some(ref raw) => {
+                    let resolved = resolve_byte_range(raw, Some(0))?;
+                    last_end_by_url.insert(init_url.clone(), resolved.end);
+                    Some(resolved)
+                }
+                None => None,
+            };
+            init_segment = Some(HlsSegment {
+                url: init_url,
+                byte_range,
+            });
+        }
+
+        let seg_url: String = base_url.join(&segment.uri).ok()?.into();
+        let byte_range = match segment.byte_range {
+            Some(ref raw) => {
+                let implicit_offset = last_end_by_url
+                    .get(&seg_url)
+                    .and_then(|end| end.checked_add(1));
+                let resolved = resolve_byte_range(raw, implicit_offset)?;
+                last_end_by_url.insert(seg_url.clone(), resolved.end);
+                Some(resolved)
+            }
+            None => None,
+        };
+        media_segments.push(HlsSegment {
+            url: seg_url,
+            byte_range,
+        });
     }
 
-    let init = init_uri?;
-    if !has_header || !has_endlist || segments.is_empty() {
+    if has_cenc_key && init_segment.is_none() {
         return None;
     }
 
-    let mut all_segments = Vec::with_capacity(segments.len() + 1);
-    all_segments.push(init);
-    all_segments.extend(segments);
-    Some(all_segments)
+    let mut all_segments =
+        Vec::with_capacity(media_segments.len() + usize::from(init_segment.is_some()));
+    if let Some(init) = init_segment {
+        all_segments.push(init);
+    }
+    all_segments.extend(media_segments);
+
+    Some(collapse_contiguous_byterange_segments(all_segments))
 }
 
 struct HlsChunkWriter {
@@ -270,7 +330,7 @@ async fn fetch_vod_segments(
     client: &Client,
     url: &str,
     allow_cenc_ctr: bool,
-) -> Option<Vec<String>> {
+) -> Option<Vec<HlsSegment>> {
     let response = match client
         .get(url)
         .header(USER_AGENT, DEFAULT_USER_AGENT)
@@ -299,36 +359,64 @@ async fn fetch_vod_segments(
         }
     };
 
-    parse_vod_segments(url, &body)
-        .or_else(|| parse_fmp4_vod_segments_with_key(url, &body, allow_cenc_ctr))
+    parse_vod_playlist(url, &body, allow_cenc_ctr)
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn validate_segment_response(
+    status: StatusCode,
+    content_length: Option<u64>,
+    byte_range: Option<&HlsByteRange>,
+) -> IoResult<()> {
+    let Some(range) = byte_range else {
+        if status.is_success() {
+            return Ok(());
+        }
+        return Err(IoError::other(format!("HLS segment HTTP error: {status}")));
+    };
+
+    if status == StatusCode::PARTIAL_CONTENT {
+        return Ok(());
+    }
+    let expected_len = range
+        .end
+        .checked_sub(range.start)
+        .and_then(|d| d.checked_add(1));
+    if status == StatusCode::OK && range.start == 0 && content_length == expected_len {
+        return Ok(());
+    }
+    Err(IoError::other(format!(
+        "HLS byte-range segment HTTP error: status={status}, range={}-{}",
+        range.start, range.end
+    )))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn download_hls_segments(
     client: &Client,
-    segments: &[String],
+    segments: &[HlsSegment],
     shared: &Arc<SessionShared>,
     writer: &mut HlsChunkWriter,
 ) -> IoResult<bool> {
     let mut grace_deadline: Option<TokioInstant> = None;
 
-    for segment_url in segments {
+    for segment in segments {
         if should_stop_hls_download(shared, &mut grace_deadline) {
             return Ok(false);
         }
 
-        let response = client
-            .get(segment_url)
-            .header(USER_AGENT, DEFAULT_USER_AGENT)
-            .send()
-            .await
-            .map_err(IoError::other)?;
-        if !response.status().is_success() {
-            return Err(IoError::other(format!(
-                "HLS segment HTTP error: {}",
-                response.status()
-            )));
+        let mut request = client
+            .get(&segment.url)
+            .header(USER_AGENT, DEFAULT_USER_AGENT);
+        if let Some(ref range) = segment.byte_range {
+            request = request.header(RANGE, format!("bytes={}-{}", range.start, range.end));
         }
+        let response = request.send().await.map_err(IoError::other)?;
+        validate_segment_response(
+            response.status(),
+            response.content_length(),
+            segment.byte_range.as_ref(),
+        )?;
 
         let mut stream = response.bytes_stream();
         while let Some(item) = stream.next().await {

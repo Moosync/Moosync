@@ -6,15 +6,12 @@ use tokio::runtime::Runtime;
 use types::player::CachedStream;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{method, path},
+    matchers::{header, method, path},
 };
 
 use super::{
     downloader::{CacheDownloader, ChunkCacheSession},
-    hls::{
-        HlsCacheDownloader, is_hls_url, parse_fmp4_vod_segments, parse_fmp4_vod_segments_with_key,
-        parse_vod_segments,
-    },
+    hls::{HlsByteRange, HlsCacheDownloader, HlsSegment, is_hls_url, parse_vod_playlist},
     reader::CachedHttpReader,
     sparse_file::hash_key,
 };
@@ -51,13 +48,19 @@ https://other.example.com/seg1.ts
 #EXT-X-ENDLIST
 ";
 
-    let segments = parse_vod_segments(playlist_url, body);
+    let segments = parse_vod_playlist(playlist_url, body, false);
 
     assert_eq!(
         segments,
         Some(vec![
-            "https://cdn.example.com/hls/audio/seg0.ts".to_string(),
-            "https://other.example.com/seg1.ts".to_string(),
+            HlsSegment {
+                url: "https://cdn.example.com/hls/audio/seg0.ts".to_string(),
+                byte_range: None,
+            },
+            HlsSegment {
+                url: "https://other.example.com/seg1.ts".to_string(),
+                byte_range: None,
+            },
         ])
     );
 }
@@ -69,17 +72,14 @@ fn test_parse_vod_segments_rejects_live_master_and_encrypted_playlists() {
     let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\nlow.m3u8\n#EXT-X-ENDLIST\n";
     let encrypted =
         "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:5.0,\nseg0.ts\n#EXT-X-ENDLIST\n";
-    let fmp4 = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
 
-    let live_res = parse_vod_segments(url, live);
-    let master_res = parse_vod_segments(url, master);
-    let encrypted_res = parse_vod_segments(url, encrypted);
-    let fmp4_res = parse_vod_segments(url, fmp4);
+    let live_res = parse_vod_playlist(url, live, false);
+    let master_res = parse_vod_playlist(url, master, false);
+    let encrypted_res = parse_vod_playlist(url, encrypted, false);
 
     assert!(live_res.is_none());
     assert!(master_res.is_none());
     assert!(encrypted_res.is_none());
-    assert!(fmp4_res.is_none());
 }
 
 #[test]
@@ -153,23 +153,41 @@ https://other.example.com/data001.m4s
 #EXT-X-ENDLIST
 ";
 
-    let relative_segments = parse_fmp4_vod_segments(playlist_url, relative_body);
-    let absolute_segments = parse_fmp4_vod_segments(playlist_url, absolute_body);
+    let relative_segments = parse_vod_playlist(playlist_url, relative_body, false);
+    let absolute_segments = parse_vod_playlist(playlist_url, absolute_body, false);
 
     assert_eq!(
         relative_segments,
         Some(vec![
-            "https://cdn.example.com/hls/aac_96k/init.mp4".to_string(),
-            "https://cdn.example.com/hls/aac_96k/data000.m4s".to_string(),
-            "https://other.example.com/data001.m4s".to_string(),
+            HlsSegment {
+                url: "https://cdn.example.com/hls/aac_96k/init.mp4".to_string(),
+                byte_range: None,
+            },
+            HlsSegment {
+                url: "https://cdn.example.com/hls/aac_96k/data000.m4s".to_string(),
+                byte_range: None,
+            },
+            HlsSegment {
+                url: "https://other.example.com/data001.m4s".to_string(),
+                byte_range: None,
+            },
         ])
     );
     assert_eq!(
         absolute_segments,
         Some(vec![
-            "https://other.example.com/init.mp4?sig=1".to_string(),
-            "https://cdn.example.com/hls/aac_96k/data000.m4s".to_string(),
-            "https://other.example.com/data001.m4s".to_string(),
+            HlsSegment {
+                url: "https://other.example.com/init.mp4?sig=1".to_string(),
+                byte_range: None,
+            },
+            HlsSegment {
+                url: "https://cdn.example.com/hls/aac_96k/data000.m4s".to_string(),
+                byte_range: None,
+            },
+            HlsSegment {
+                url: "https://other.example.com/data001.m4s".to_string(),
+                byte_range: None,
+            },
         ])
     );
 }
@@ -179,28 +197,28 @@ https://other.example.com/data001.m4s
 fn test_parse_fmp4_vod_segments_rejects_invalid_and_unsupported_playlists() {
     let url = "https://cdn.example.com/playlist.m3u8";
     let encrypted = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
-    let byterange = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"600@0\"\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
+    let zero_byterange = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"0@0\"\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
     let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\n#EXT-X-MAP:URI=\"init.mp4\"\nlow.m3u8\n#EXT-X-ENDLIST\n";
     let live = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:5.0,\nseg0.m4s\n";
-    let no_map = "#EXTM3U\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
     let multi_map = "#EXTM3U\n#EXT-X-MAP:URI=\"init0.mp4\"\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-MAP:URI=\"init1.mp4\"\n#EXTINF:5.0,\nseg1.m4s\n#EXT-X-ENDLIST\n";
     let no_segments = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-ENDLIST\n";
+    let cenc_without_map = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI=\"data:text/plain;base64,AAAA\"\n#EXTINF:5.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
 
-    let encrypted_res = parse_fmp4_vod_segments(url, encrypted);
-    let byterange_res = parse_fmp4_vod_segments(url, byterange);
-    let master_res = parse_fmp4_vod_segments(url, master);
-    let live_res = parse_fmp4_vod_segments(url, live);
-    let no_map_res = parse_fmp4_vod_segments(url, no_map);
-    let multi_map_res = parse_fmp4_vod_segments(url, multi_map);
-    let no_segments_res = parse_fmp4_vod_segments(url, no_segments);
+    let encrypted_res = parse_vod_playlist(url, encrypted, false);
+    let zero_byterange_res = parse_vod_playlist(url, zero_byterange, false);
+    let master_res = parse_vod_playlist(url, master, false);
+    let live_res = parse_vod_playlist(url, live, false);
+    let multi_map_res = parse_vod_playlist(url, multi_map, false);
+    let no_segments_res = parse_vod_playlist(url, no_segments, false);
+    let cenc_without_map_res = parse_vod_playlist(url, cenc_without_map, true);
 
     assert!(encrypted_res.is_none());
-    assert!(byterange_res.is_none());
+    assert!(zero_byterange_res.is_none());
     assert!(master_res.is_none());
     assert!(live_res.is_none());
-    assert!(no_map_res.is_none());
     assert!(multi_map_res.is_none());
     assert!(no_segments_res.is_none());
+    assert!(cenc_without_map_res.is_none());
 }
 
 #[test]
@@ -283,17 +301,23 @@ fn test_parse_fmp4_vod_segments_allows_sample_aes_ctr_only_when_enabled() {
     let cbcs_playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://fairplay\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:10.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
     let aes128_playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example.com/key\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:10.0,\nseg0.m4s\n#EXT-X-ENDLIST\n";
 
-    let ctr_disabled = parse_fmp4_vod_segments_with_key(url, ctr_playlist, false);
-    let ctr_enabled = parse_fmp4_vod_segments_with_key(url, ctr_playlist, true);
-    let cbcs_enabled = parse_fmp4_vod_segments_with_key(url, cbcs_playlist, true);
-    let aes128_enabled = parse_fmp4_vod_segments_with_key(url, aes128_playlist, true);
+    let ctr_disabled = parse_vod_playlist(url, ctr_playlist, false);
+    let ctr_enabled = parse_vod_playlist(url, ctr_playlist, true);
+    let cbcs_enabled = parse_vod_playlist(url, cbcs_playlist, true);
+    let aes128_enabled = parse_vod_playlist(url, aes128_playlist, true);
 
     assert!(ctr_disabled.is_none());
     assert_eq!(
         ctr_enabled,
         Some(vec![
-            "https://cdn.example.com/init.mp4".to_string(),
-            "https://cdn.example.com/seg0.m4s".to_string(),
+            HlsSegment {
+                url: "https://cdn.example.com/init.mp4".to_string(),
+                byte_range: None,
+            },
+            HlsSegment {
+                url: "https://cdn.example.com/seg0.m4s".to_string(),
+                byte_range: None,
+            },
         ])
     );
     assert!(cbcs_enabled.is_none());
@@ -355,4 +379,170 @@ fn test_hls_cache_downloader_caches_cenc_ctr_fmp4_when_decryption_key_set() {
         output,
         [init_bytes.as_slice(), seg0_bytes.as_slice()].concat()
     );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_parse_vod_playlist_supports_iso_23001_7_and_collapses_contiguous_byterange() {
+    let url = "https://aod-ssl.itunes.apple.com/assets/track.m3u8";
+    let playlist = "\
+#EXTM3U
+#EXT-X-TARGETDURATION:10
+#EXT-X-VERSION:7
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXT-X-KEY:METHOD=ISO-23001-7,URI=\"data:;base64,AAAA\"
+#EXT-X-MAP:URI=\"track.mp4\",BYTERANGE=\"1006@0\"
+#EXTINF:9.98,
+#EXT-X-BYTERANGE:344598@1006
+track.mp4
+#EXTINF:9.98,
+#EXT-X-BYTERANGE:363229@345604
+track.mp4
+#EXT-X-ENDLIST
+";
+
+    let disabled = parse_vod_playlist(url, playlist, false);
+    let enabled = parse_vod_playlist(url, playlist, true);
+
+    assert!(disabled.is_none());
+    assert_eq!(
+        enabled,
+        Some(vec![HlsSegment {
+            url: "https://aod-ssl.itunes.apple.com/assets/track.mp4".to_string(),
+            byte_range: Some(HlsByteRange {
+                start: 0,
+                end: 708832,
+            }),
+        }])
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_parse_vod_playlist_preserves_non_contiguous_byterange_segments() {
+    let url = "https://cdn.example.com/assets/track.m3u8";
+    let playlist = "\
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"100@0\"
+#EXTINF:10.0,
+#EXT-X-BYTERANGE:200@500
+track.mp4
+#EXTINF:10.0,
+#EXT-X-BYTERANGE:150@800
+track.mp4
+#EXT-X-ENDLIST
+";
+
+    let segments = parse_vod_playlist(url, playlist, false);
+
+    assert_eq!(
+        segments,
+        Some(vec![
+            HlsSegment {
+                url: "https://cdn.example.com/assets/init.mp4".to_string(),
+                byte_range: Some(HlsByteRange { start: 0, end: 99 }),
+            },
+            HlsSegment {
+                url: "https://cdn.example.com/assets/track.mp4".to_string(),
+                byte_range: Some(HlsByteRange {
+                    start: 500,
+                    end: 699,
+                }),
+            },
+            HlsSegment {
+                url: "https://cdn.example.com/assets/track.mp4".to_string(),
+                byte_range: Some(HlsByteRange {
+                    start: 800,
+                    end: 949,
+                }),
+            },
+        ])
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_parse_vod_playlist_resolves_implicit_byterange_offsets() {
+    let url = "https://cdn.example.com/assets/track.m3u8";
+    let playlist = "\
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MAP:URI=\"track.mp4\",BYTERANGE=\"100@0\"
+#EXTINF:10.0,
+#EXT-X-BYTERANGE:200
+track.mp4
+#EXTINF:10.0,
+#EXT-X-BYTERANGE:50
+track.mp4
+#EXT-X-ENDLIST
+";
+
+    let segments = parse_vod_playlist(url, playlist, false);
+
+    assert_eq!(
+        segments,
+        Some(vec![HlsSegment {
+            url: "https://cdn.example.com/assets/track.mp4".to_string(),
+            byte_range: Some(HlsByteRange { start: 0, end: 349 }),
+        }])
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_hls_cache_downloader_caches_iso_23001_7_byterange_fmp4() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let cache_dir = TempDir::new("hls_cache_iso_23001_7").unwrap();
+    let init_bytes = b"FTYP-INIT!";
+    let seg0_bytes = b"MOOF-SEG-0";
+    let seg1_bytes = b"MOOF-SEG-1";
+    let full_bytes = [
+        init_bytes.as_slice(),
+        seg0_bytes.as_slice(),
+        seg1_bytes.as_slice(),
+    ]
+    .concat();
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        let playlist = format!(
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-KEY:METHOD=ISO-23001-7,URI=\"data:;base64,AAAA\"\n#EXT-X-MAP:URI=\"{}/track.mp4\",BYTERANGE=\"10@0\"\n#EXTINF:5.0,\n#EXT-X-BYTERANGE:10@10\n{}/track.mp4\n#EXTINF:5.0,\n#EXT-X-BYTERANGE:10@20\n{}/track.mp4\n#EXT-X-ENDLIST\n",
+            server.uri(),
+            server.uri(),
+            server.uri()
+        );
+        Mock::given(method("GET"))
+            .and(path("/playlist.m3u8"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(playlist))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/track.mp4"))
+            .and(header("Range", "bytes=0-29"))
+            .respond_with(ResponseTemplate::new(206).set_body_bytes(full_bytes.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    });
+    let url = format!("{}/playlist.m3u8", server.uri());
+    let manager = Arc::new(CacheManager::new(cache_dir.path().to_path_buf()));
+    let key_hash = Some(hash_key("00112233445566778899aabbccddeeff"));
+
+    let session = ChunkCacheSession::open(
+        url.clone(),
+        manager,
+        "hls-iso-23001-7-key".to_string(),
+        key_hash,
+    )
+    .expect("open session");
+    let mut reader = CachedHttpReader::new(session);
+    let mut output = Vec::new();
+    reader
+        .read_to_end(&mut output)
+        .expect("read cached ISO-23001-7 HLS");
+
+    assert!(HlsCacheDownloader.can_download(&url));
+    assert_eq!(output, full_bytes);
 }

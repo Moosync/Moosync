@@ -1047,7 +1047,7 @@ impl AudioPlayerContext for Extension {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> {
+    async fn get_volume(&self) -> Result<u8, PlayerError> {
         Ok(self.player_data.volume.load(Ordering::SeqCst))
     }
 
@@ -1068,7 +1068,7 @@ impl AudioPlayerContext for Extension {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
         Ok(*self.player_data.state.read().unwrap())
     }
 

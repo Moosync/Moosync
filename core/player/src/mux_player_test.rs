@@ -47,7 +47,7 @@ fn mux_player() -> MuxPlayer {
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_mux_player_initial_state(mux_player: MuxPlayer) {
-    let state = mux_player.get_player_state();
+    let state = mux_player.get_player_state().await;
 
     assert_eq!(state, PlayerState::Stopped);
 }
@@ -170,13 +170,13 @@ impl crate::context::AudioPlayerContext for RejectAudioPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, _pos: Duration) -> Result<(), crate::error::PlayerError> { Ok(()) }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, crate::error::PlayerError> { Ok(100) }
+    async fn get_volume(&self) -> Result<u8, crate::error::PlayerError> { Ok(100) }
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_pos(&self) -> Result<Duration, crate::error::PlayerError> {
         Ok(Duration::from_secs(0))
     }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, crate::error::PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, crate::error::PlayerError> {
         Ok(PlayerState::Stopped)
     }
 }
@@ -224,7 +224,7 @@ async fn test_mux_player_play_success(mux_player: MuxPlayer) {
     assert_ok!(mux_player.load(&song).await);
     let play_res = mux_player.play().await;
     assert_ok!(play_res);
-    assert_eq!(mux_player.get_player_state(), PlayerState::Playing);
+    assert_eq!(mux_player.get_player_state().await, PlayerState::Playing);
 }
 
 #[rstest]
@@ -332,13 +332,13 @@ impl crate::context::AudioPlayerContext for FailingSetSrcPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, _pos: Duration) -> Result<(), crate::error::PlayerError> { Ok(()) }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, crate::error::PlayerError> { Ok(100) }
+    async fn get_volume(&self) -> Result<u8, crate::error::PlayerError> { Ok(100) }
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_pos(&self) -> Result<Duration, crate::error::PlayerError> {
         Ok(Duration::from_secs(0))
     }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, crate::error::PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, crate::error::PlayerError> {
         Ok(PlayerState::Stopped)
     }
 }
@@ -518,13 +518,13 @@ impl crate::context::AudioPlayerContext for MockExtensionPlayer {
     async fn seek(&self, _pos: Duration) -> Result<(), crate::error::PlayerError> { Ok(()) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, crate::error::PlayerError> { Ok(100) }
+    async fn get_volume(&self) -> Result<u8, crate::error::PlayerError> { Ok(100) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_pos(&self) -> Result<Duration, crate::error::PlayerError> { Ok(Duration::ZERO) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, crate::error::PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, crate::error::PlayerError> {
         Ok(PlayerState::Stopped)
     }
 }
@@ -718,8 +718,10 @@ impl TrackingPlayer {
 #[async_trait]
 impl AudioPlayerContext for TrackingPlayer {
     fn get_id(&self) -> &str { self.id }
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Stopped) }
-    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+        Ok(PlayerState::Stopped)
+    }
+    async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
     fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
     async fn can_play(&self, src: &ValidSrc<'_>) -> bool { src.inner().starts_with(self.scheme) }
     async fn set_src<'a>(
@@ -1268,13 +1270,15 @@ impl AudioPlayerContext for CountingRejectExtensionPlayer {
     async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+    async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Stopped) }
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+        Ok(PlayerState::Stopped)
+    }
 }
 
 #[rstest]

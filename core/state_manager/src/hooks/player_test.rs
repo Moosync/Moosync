@@ -207,7 +207,7 @@ impl AudioPlayerContext for CustomSchemePlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(self.volume.load(Ordering::SeqCst)) }
+    async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(self.volume.load(Ordering::SeqCst)) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
@@ -216,7 +216,7 @@ impl AudioPlayerContext for CustomSchemePlayer {
     fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
         Ok(*self.state.read().unwrap())
     }
 
@@ -406,7 +406,7 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
         async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+        async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
 
         #[tracing::instrument(level = "debug", skip_all)]
         async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
@@ -415,7 +415,7 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
         fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+        async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
             Ok(*self.state.read().unwrap())
         }
 
@@ -458,7 +458,7 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
     assert_ok!(hook.on_startup(&sm).await);
     sm.get_extension_handler().trigger_extensions_updated();
     tokio::time::timeout(Duration::from_secs(1), async {
-        while player_handler.get_player_state() != PlayerState::Paused as i32 {
+        while player_handler.get_player_state().await != PlayerState::Paused as i32 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -487,7 +487,7 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
 
     assert!(!reload_after_play.load(Ordering::SeqCst));
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Playing as i32
     );
 }

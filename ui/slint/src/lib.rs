@@ -808,7 +808,7 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
 
             let repeat_mode = player_handler.player_data.get_repeat_mode();
             let current_song = player_handler.player_data.current_song();
-            let player_state = player_handler.get_player_state();
+            let player_state = player_handler.get_player_state().await;
             let is_playing =
                 player_state == extensions_proto::moosync::types::PlayerState::Playing as i32;
             let current_pos = player_handler.get_current_pos().unwrap_or_default();

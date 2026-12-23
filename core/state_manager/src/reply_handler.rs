@@ -75,7 +75,7 @@ fn preference_value_to_struct(raw_val: PreferenceRawValue) -> Option<StructValue
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn block_on_db<F: std::future::Future + Send>(future: F) -> F::Output
+fn block_on_async<F: std::future::Future + Send>(future: F) -> F::Output
 where
     F::Output: Send,
 {
@@ -105,7 +105,7 @@ impl ReplyHandler for StateReplyHandler {
         options: GetSongOptions,
     ) -> Result<Vec<Song>, ExtensionError> {
         let db = self.state_manager.get_database();
-        let songs = block_on_db(db.get_songs_by_options(options))
+        let songs = block_on_async(db.get_songs_by_options(options))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(songs)
     }
@@ -118,7 +118,7 @@ impl ReplyHandler for StateReplyHandler {
         inclusive: bool,
     ) -> Result<Vec<Album>, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.get_albums(options, inclusive))
+        block_on_async(db.get_albums(options, inclusive))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))
     }
 
@@ -130,7 +130,7 @@ impl ReplyHandler for StateReplyHandler {
         inclusive: bool,
     ) -> Result<Vec<Artist>, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.get_artists(options, inclusive))
+        block_on_async(db.get_artists(options, inclusive))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))
     }
 
@@ -142,7 +142,7 @@ impl ReplyHandler for StateReplyHandler {
         inclusive: bool,
     ) -> Result<Vec<Genre>, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.get_genres(options, inclusive))
+        block_on_async(db.get_genres(options, inclusive))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))
     }
 
@@ -154,7 +154,7 @@ impl ReplyHandler for StateReplyHandler {
         inclusive: bool,
     ) -> Result<Vec<Playlist>, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.get_playlists(options, inclusive))
+        block_on_async(db.get_playlists(options, inclusive))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))
     }
 
@@ -168,14 +168,14 @@ impl ReplyHandler for StateReplyHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_player_state(&self, _package_name: &str) -> Result<i32, ExtensionError> {
         let player = self.state_manager.get_player_handler();
-        let state = player.get_player_state();
+        let state = block_on_async(player.get_player_state());
         Ok(state)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_volume(&self, _package_name: &str) -> Result<f64, ExtensionError> {
         let player = self.state_manager.get_player_handler();
-        let volume = player.get_volume() as f64;
+        let volume = block_on_async(player.get_volume()) as f64;
         Ok(volume)
     }
 
@@ -306,7 +306,7 @@ impl ReplyHandler for StateReplyHandler {
         songs: Vec<Song>,
     ) -> Result<Vec<Song>, ExtensionError> {
         let db = self.state_manager.get_database();
-        let songs = block_on_db(db.insert_songs(songs))
+        let songs = block_on_async(db.insert_songs(songs))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(songs)
     }
@@ -316,7 +316,7 @@ impl ReplyHandler for StateReplyHandler {
         let db = self.state_manager.get_database();
         if let Some(id) = song.get_id() {
             let ids: &[_] = &[id.as_ref().to_string()];
-            block_on_db(db.remove_songs(ids))
+            block_on_async(db.remove_songs(ids))
                 .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
             return Ok(true);
         }
@@ -327,7 +327,7 @@ impl ReplyHandler for StateReplyHandler {
     fn update_song(&self, _package_name: &str, song: Song) -> Result<Song, ExtensionError> {
         let db = self.state_manager.get_database();
         if let Some(inner) = &song.song {
-            block_on_db(db.update_song(inner))
+            block_on_async(db.update_song(inner))
                 .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         }
         Ok(song)
@@ -340,7 +340,7 @@ impl ReplyHandler for StateReplyHandler {
         playlist: Playlist,
     ) -> Result<String, ExtensionError> {
         let db = self.state_manager.get_database();
-        let playlist_id = block_on_db(db.create_playlist(playlist))
+        let playlist_id = block_on_async(db.create_playlist(playlist))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(playlist_id)
     }
@@ -353,7 +353,7 @@ impl ReplyHandler for StateReplyHandler {
         songs: Vec<Song>,
     ) -> Result<bool, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.add_to_playlist(&playlist_id, &songs))
+        block_on_async(db.add_to_playlist(&playlist_id, &songs))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(true)
     }
@@ -389,7 +389,7 @@ impl ReplyHandler for StateReplyHandler {
         tracing::debug!("Setting account {:?} for {}", account, package_name);
         if !account.logged_in {
             let database = self.state_manager.get_database();
-            if let Err(err) = block_on_db(database.remove_extension_cache(package_name)) {
+            if let Err(err) = block_on_async(database.remove_extension_cache(package_name)) {
                 tracing::error!(
                     "Failed to clear extension cache on logout for {}: {:?}",
                     package_name,
@@ -451,7 +451,7 @@ impl ReplyHandler for StateReplyHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_cache(&self, package_name: &str, key: &str) -> Result<Option<Vec<u8>>, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.get_extension_cache(package_name, key))
+        block_on_async(db.get_extension_cache(package_name, key))
             .map_err(|e| ExtensionError::Cache(e.to_string()))
     }
 
@@ -464,7 +464,7 @@ impl ReplyHandler for StateReplyHandler {
         ttl_seconds: u64,
     ) -> Result<bool, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_db(db.set_extension_cache(package_name, key, &data, ttl_seconds))
+        block_on_async(db.set_extension_cache(package_name, key, &data, ttl_seconds))
             .map_err(|e| ExtensionError::Cache(e.to_string()))?;
         Ok(true)
     }
@@ -647,7 +647,7 @@ impl ReplyHandler for StateReplyHandler {
     ) -> Result<GetAnalyticsResponse, ExtensionError> {
         self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
         let db = self.state_manager.get_database();
-        let paged = block_on_db(db.get_song_analytics(req.options.unwrap_or_default()))
+        let paged = block_on_async(db.get_song_analytics(req.options.unwrap_or_default()))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(GetAnalyticsResponse {
             total_listen_time: paged.total_listen_time,
@@ -665,7 +665,7 @@ impl ReplyHandler for StateReplyHandler {
     ) -> Result<GetTopArtistsResponse, ExtensionError> {
         self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
         let db = self.state_manager.get_database();
-        let paged = block_on_db(db.get_top_artists(req.options.unwrap_or_default()))
+        let paged = block_on_async(db.get_top_artists(req.options.unwrap_or_default()))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(GetTopArtistsResponse {
             artists: paged.artists,
@@ -682,7 +682,7 @@ impl ReplyHandler for StateReplyHandler {
     ) -> Result<GetTopGenresResponse, ExtensionError> {
         self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
         let db = self.state_manager.get_database();
-        let paged = block_on_db(db.get_top_genres(req.options.unwrap_or_default()))
+        let paged = block_on_async(db.get_top_genres(req.options.unwrap_or_default()))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(GetTopGenresResponse {
             genres: paged.genres,
@@ -699,7 +699,7 @@ impl ReplyHandler for StateReplyHandler {
     ) -> Result<GetListeningHistoryResponse, ExtensionError> {
         self.require_scope(package_name, ExtensionProviderScope::Analytics)?;
         let db = self.state_manager.get_database();
-        let paged = block_on_db(db.get_listening_history(req.options.unwrap_or_default()))
+        let paged = block_on_async(db.get_listening_history(req.options.unwrap_or_default()))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
         Ok(GetListeningHistoryResponse {
             entries: paged.entries,

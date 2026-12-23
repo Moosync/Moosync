@@ -228,7 +228,7 @@ impl PlayerHook {
                 tokio::spawn(
                     async move {
                         Self::sync_extension_players_once(&state_manager, &player_handler).await;
-                        if player_handler.get_player_state() == PlayerState::Stopped as i32
+                        if player_handler.get_player_state().await == PlayerState::Stopped as i32
                             && player_handler.player_data.current_song().is_some()
                         {
                             player_handler

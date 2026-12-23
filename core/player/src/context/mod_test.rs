@@ -24,13 +24,13 @@ async fn test_dummy_audio_player_context_operations(dummy_player_context: DummyA
     let (events_tx, _events_rx) = unbounded_channel();
 
     assert_ok_eq_x!(
-        dummy_player_context.get_player_state(),
+        dummy_player_context.get_player_state().await,
         PlayerState::Stopped
     );
-    assert_ok_eq_x!(dummy_player_context.get_volume(), 100);
+    assert_ok_eq_x!(dummy_player_context.get_volume().await, 100);
 
     dummy_player_context.set_volume(80).await.unwrap();
-    assert_ok_eq_x!(dummy_player_context.get_volume(), 80);
+    assert_ok_eq_x!(dummy_player_context.get_volume().await, 80);
 
     let src = ValidSrc::new_url("https://example.com/test.mp3");
     dummy_player_context
@@ -38,16 +38,19 @@ async fn test_dummy_audio_player_context_operations(dummy_player_context: DummyA
         .await
         .unwrap();
     assert_ok_eq_x!(
-        dummy_player_context.get_player_state(),
+        dummy_player_context.get_player_state().await,
         PlayerState::Playing
     );
 
     dummy_player_context.pause().await.unwrap();
-    assert_ok_eq_x!(dummy_player_context.get_player_state(), PlayerState::Paused);
+    assert_ok_eq_x!(
+        dummy_player_context.get_player_state().await,
+        PlayerState::Paused
+    );
 
     dummy_player_context.play().await.unwrap();
     assert_ok_eq_x!(
-        dummy_player_context.get_player_state(),
+        dummy_player_context.get_player_state().await,
         PlayerState::Playing
     );
 
@@ -62,7 +65,7 @@ async fn test_dummy_audio_player_context_operations(dummy_player_context: DummyA
 
     dummy_player_context.stop().await.unwrap();
     assert_ok_eq_x!(
-        dummy_player_context.get_player_state(),
+        dummy_player_context.get_player_state().await,
         PlayerState::Stopped
     );
     assert_ok_eq_x!(dummy_player_context.get_current_pos(), Duration::default());
@@ -110,10 +113,10 @@ async fn test_rodio_player_context_operations() {
     assert_ok!(ctx.pause().await);
     assert_ok!(ctx.stop().await);
     assert_ok!(ctx.set_volume(80).await);
-    assert_ok_eq_x!(ctx.get_volume(), 100);
+    assert_ok_eq_x!(ctx.get_volume().await, 100);
     assert_ok!(ctx.seek(Duration::from_secs(5)).await);
     assert_ok_eq_x!(ctx.get_current_pos(), Duration::default());
-    assert_ok_eq_x!(ctx.get_player_state(), PlayerState::Stopped);
+    assert_ok_eq_x!(ctx.get_player_state().await, PlayerState::Stopped);
 
     let tmp = tempdir::TempDir::new("test_rodio_can_play").unwrap();
     let file_path = tmp.path().join("song.mp3");

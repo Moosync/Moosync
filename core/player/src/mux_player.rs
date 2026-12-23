@@ -480,17 +480,22 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_player_state(&self) -> PlayerState {
-        self.get_active_player()
-            .and_then(|p| p.get_player_state().ok())
+    pub async fn get_player_state(&self) -> PlayerState {
+        let Some(player) = self.get_active_player() else {
+            return PlayerState::Stopped;
+        };
+        player
+            .get_player_state()
+            .await
             .unwrap_or(PlayerState::Stopped)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_volume(&self) -> u8 {
-        self.get_active_player()
-            .and_then(|p| p.get_volume().ok())
-            .unwrap_or(100)
+    pub async fn get_volume(&self) -> u8 {
+        let Some(player) = self.get_active_player() else {
+            return 100;
+        };
+        player.get_volume().await.unwrap_or(100)
     }
 
     #[cfg(test)]
@@ -1077,7 +1082,7 @@ impl MuxPlayer {
             prev.stop().await;
         }
         let current_player = self.get_active_player();
-        let target_vol = target_player.get_volume().unwrap_or(100);
+        let target_vol = target_player.get_volume().await.unwrap_or(100);
         let (new_events_tx, new_events_rx) = unbounded_channel();
         if !duration.is_zero() && target_vol > 0 {
             let _ = target_player.set_volume(0).await;
@@ -1089,7 +1094,7 @@ impl MuxPlayer {
             .then(|| spawn_volume_ramp(Arc::clone(target_player), 0, target_vol, duration, None));
 
         if let Some(current) = current_player {
-            let current_vol = current.get_volume().unwrap_or(100);
+            let current_vol = current.get_volume().await.unwrap_or(100);
             if duration.is_zero() || current_vol == 0 {
                 let _ = current.stop().await;
             } else {

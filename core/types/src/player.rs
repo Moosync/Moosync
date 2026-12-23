@@ -262,10 +262,10 @@ pub trait AudioPlayerContext: Send + Sync {
     async fn pause(&self) -> Result<(), PlayerError>;
     async fn stop(&self) -> Result<(), PlayerError>;
     async fn set_volume(&self, volume: u8) -> Result<(), PlayerError>;
-    fn get_volume(&self) -> Result<u8, PlayerError>;
+    async fn get_volume(&self) -> Result<u8, PlayerError>;
     async fn seek(&self, pos: Duration) -> Result<(), PlayerError>;
     fn get_current_pos(&self) -> Result<Duration, PlayerError>;
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError>;
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError>;
     async fn can_play(&self, src: &ValidSrc<'_>) -> bool;
     async fn set_src<'a>(
         &self,

@@ -14,11 +14,14 @@ use player_proto::moosync::types::PlayerData;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
 use tempdir::TempDir;
-use tokio::{sync::mpsc::unbounded_channel, time::sleep};
+use tokio::{
+    sync::mpsc::{UnboundedSender, unbounded_channel},
+    time::sleep,
+};
 use tracing_test::traced_test;
 use types::{
     plugin::{Plugin, PluginContext},
-    prelude::SongsExt,
+    prelude::{SongsExt, core_to_proto_duration},
 };
 
 use crate::{
@@ -491,7 +494,7 @@ async fn test_player_remove_currently_playing_song_updates_playback(
         "3"
     );
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Playing as i32
     );
 }
@@ -520,7 +523,7 @@ async fn test_player_remove_currently_playing_last_song(player_handler: Arc<Play
         "1"
     );
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Playing as i32
     );
 }
@@ -539,7 +542,7 @@ async fn test_player_remove_only_song(player_handler: Arc<PlayerHandler>) {
     assert_is_empty!(&player_handler.player_data.get_queue());
     assert_none!(player_handler.player_data.current_song());
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Stopped as i32
     );
 }
@@ -569,7 +572,7 @@ async fn test_player_remove_non_current_song(player_handler: Arc<PlayerHandler>)
         "2"
     );
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Playing as i32
     );
 }
@@ -615,7 +618,7 @@ async fn test_player_song_failure_updates_current_song(player_handler: Arc<Playe
         Some("2")
     );
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Stopped as i32
     );
 }
@@ -819,7 +822,7 @@ async fn test_restore_player_data_play_loads_and_plays() {
 
     assert!(play_result.is_ok());
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Playing as i32
     );
 }
@@ -897,7 +900,7 @@ impl PersistContext for FailingPersistContext {
 async fn test_player_handler_new_dummy_and_methods() {
     let handler = player_handler();
 
-    let vol = handler.get_volume();
+    let vol = handler.get_volume().await;
     assert_eq!(vol, 100);
 
     let pos = handler.get_current_pos();
@@ -1015,7 +1018,7 @@ impl AudioPlayerContext for FailingSeekAndVolumePlayer {
         ))
     }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(50) }
+    async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(50) }
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_pos(&self) -> Result<Duration, PlayerError> {
         Err(PlayerError::PlaybackUrlResolutionFailed(
@@ -1023,7 +1026,9 @@ impl AudioPlayerContext for FailingSeekAndVolumePlayer {
         ))
     }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Stopped) }
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+        Ok(PlayerState::Stopped)
+    }
 }
 
 #[tokio::test]
@@ -1037,7 +1042,7 @@ async fn test_player_handler_seek_volume_errors() {
 
     handler.set_volume(40).await;
     handler.seek(Duration::from_secs(15)).await;
-    assert_eq!(handler.get_volume(), 50);
+    assert_eq!(handler.get_volume().await, 50);
 }
 
 #[tokio::test]
@@ -1051,7 +1056,7 @@ async fn test_player_handler_plugin_init() {
         tmp_dir: tmp.path().join("tmp"),
     };
     let ph = <PlayerHandler as Plugin>::init(&ctx);
-    assert_eq!(ph.get_volume(), 100);
+    assert_eq!(ph.get_volume().await, 100);
     assert_eq!(ph.player_data.get_current_idx(), 0);
     tokio::time::sleep(Duration::from_millis(50)).await;
 }
@@ -1246,7 +1251,7 @@ async fn test_load_initial_song_remains_paused_when_not_resuming(
         .await;
 
     assert_eq!(
-        player_handler.get_player_state(),
+        player_handler.get_player_state().await,
         PlayerState::Paused as i32
     );
 }
@@ -1541,7 +1546,7 @@ async fn test_next_triggers_prequeued_crossfade() {
         async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+        async fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
 
         #[tracing::instrument(level = "debug", skip_all)]
         async fn seek(&self, _pos: Duration) -> Result<(), crate::PlayerError> { Ok(()) }
@@ -1550,7 +1555,7 @@ async fn test_next_triggers_prequeued_crossfade() {
         fn get_current_pos(&self) -> Result<Duration, crate::PlayerError> { Ok(Duration::ZERO) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_player_state(
+        async fn get_player_state(
             &self,
         ) -> Result<extensions_proto::moosync::types::PlayerState, crate::PlayerError> {
             Ok(*self.state.read().unwrap())
@@ -1732,10 +1737,12 @@ async fn test_on_player_error_falls_back_and_seeks() {
         async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+        async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Playing) }
+        async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+            Ok(PlayerState::Playing)
+        }
     }
 
     struct FallbackResolver;
@@ -1855,10 +1862,12 @@ async fn test_on_player_error_blacklists_failed_and_skips_when_exhausted() {
         async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+        async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_player_state(&self) -> Result<PlayerState, PlayerError> { Ok(PlayerState::Playing) }
+        async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+            Ok(PlayerState::Playing)
+        }
     }
 
     struct MultiFallbackResolver;
@@ -2164,7 +2173,10 @@ async fn test_load_initial_song_skips_when_already_playing() {
     handler.load_initial_song(false).await;
 
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(handler.get_player_state(), PlayerState::Playing as i32);
+    assert_eq!(
+        handler.get_player_state().await,
+        PlayerState::Playing as i32
+    );
     assert!(handler.player_data.is_playing());
 }
 
@@ -2209,7 +2221,7 @@ async fn test_check_prequeue_and_crossfade_skips_while_transitioning() {
         async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+        async fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
 
         #[tracing::instrument(level = "debug", skip_all)]
         async fn seek(&self, pos: Duration) -> Result<(), crate::PlayerError> {
@@ -2223,7 +2235,7 @@ async fn test_check_prequeue_and_crossfade_skips_while_transitioning() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
+        async fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
             Ok(*self.state.read().unwrap())
         }
 
@@ -2378,7 +2390,7 @@ impl AudioPlayerContext for RecordingPrequeuePlayer {
     async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+    async fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, _pos: Duration) -> Result<(), crate::PlayerError> { Ok(()) }
@@ -2387,7 +2399,7 @@ impl AudioPlayerContext for RecordingPrequeuePlayer {
     fn get_current_pos(&self) -> Result<Duration, crate::PlayerError> { Ok(Duration::ZERO) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
         Ok(*self.state.read().unwrap())
     }
 
@@ -2661,7 +2673,7 @@ async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
         async fn set_volume(&self, _volume: u8) -> Result<(), crate::PlayerError> { Ok(()) }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
+        async fn get_volume(&self) -> Result<u8, crate::PlayerError> { Ok(100) }
 
         #[tracing::instrument(level = "debug", skip_all)]
         async fn seek(&self, pos: Duration) -> Result<(), crate::PlayerError> {
@@ -2675,7 +2687,7 @@ async fn test_skip_during_fallback_crossfade_does_not_double_advance() {
         }
 
         #[tracing::instrument(level = "debug", skip_all)]
-        fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
+        async fn get_player_state(&self) -> Result<PlayerState, crate::PlayerError> {
             Ok(*self.state.read().unwrap())
         }
 
@@ -2952,4 +2964,181 @@ async fn test_prefetch_remains_blocked_when_manual_load_fails() {
 
     assert!(after_failed_manual_load.is_none());
     assert_eq!(resolver.prefetch_calls.load(Ordering::SeqCst), 2);
+}
+
+struct RecoveryTrackingPlayer {
+    state: Mutex<PlayerState>,
+    pos: Mutex<Duration>,
+    events_tx: Mutex<Option<UnboundedSender<Event>>>,
+    calls: Mutex<Vec<String>>,
+}
+
+impl RecoveryTrackingPlayer {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new(initial_pos: Duration) -> Self {
+        Self {
+            state: Mutex::new(PlayerState::Stopped),
+            pos: Mutex::new(initial_pos),
+            events_tx: Mutex::new(None),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn recorded_calls(&self) -> Vec<String> { self.calls.lock().unwrap().clone() }
+}
+
+#[async_trait::async_trait]
+impl AudioPlayerContext for RecoveryTrackingPlayer {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_id(&self) -> &str { "recovery_tracking" }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn play(&self) -> Result<(), PlayerError> {
+        *self.state.lock().unwrap() = PlayerState::Playing;
+        self.calls.lock().unwrap().push("play".to_string());
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn pause(&self) -> Result<(), PlayerError> {
+        *self.state.lock().unwrap() = PlayerState::Paused;
+        self.calls.lock().unwrap().push("pause".to_string());
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn stop(&self) -> Result<(), PlayerError> {
+        *self.state.lock().unwrap() = PlayerState::Stopped;
+        self.calls.lock().unwrap().push("stop".to_string());
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn seek(&self, pos: Duration) -> Result<(), PlayerError> {
+        *self.pos.lock().unwrap() = pos;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("seek:{}", pos.as_secs()));
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(*self.pos.lock().unwrap()) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+        Ok(*self.state.lock().unwrap())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn can_play(&self, _src: &ValidSrc<'_>) -> bool { true }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn set_src<'a>(
+        &self,
+        _src: ValidSrc<'a>,
+        events_tx: UnboundedSender<Event>,
+    ) -> Result<(), PlayerError> {
+        *self.events_tx.lock().unwrap() = Some(events_tx);
+        *self.state.lock().unwrap() = PlayerState::Paused;
+        *self.pos.lock().unwrap() = Duration::ZERO;
+        self.calls.lock().unwrap().push("set_src".to_string());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_play_restores_position_after_sink_invalidation() {
+    let player = Arc::new(RecoveryTrackingPlayer::new(Duration::from_secs(42)));
+    let mut song = create_mock_song("rec1", "Recovery Song");
+    if let Some(inner) = song.song.as_mut() {
+        inner.duration = Some(core_to_proto_duration(Duration::from_secs(180)));
+    }
+    let handler = PlayerHandler::new_with_contexts(
+        vec![player.clone()],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                song_queue: vec![song],
+                current_idx: 0,
+                ..Default::default()
+            },
+        }),
+    );
+
+    let play_res = handler.play().await;
+
+    assert!(play_res.is_ok());
+    assert_eq!(player.recorded_calls(), vec!["set_src", "seek:42", "play"]);
+    assert_eq!(player.get_current_pos().unwrap(), Duration::from_secs(42));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_play_does_not_restore_position_at_track_end() {
+    let player = Arc::new(RecoveryTrackingPlayer::new(Duration::from_secs(180)));
+    let mut song = create_mock_song("rec2", "Ended Song");
+    if let Some(inner) = song.song.as_mut() {
+        inner.duration = Some(core_to_proto_duration(Duration::from_secs(180)));
+    }
+    let handler = PlayerHandler::new_with_contexts(
+        vec![player.clone()],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                song_queue: vec![song],
+                current_idx: 0,
+                ..Default::default()
+            },
+        }),
+    );
+
+    let play_res = handler.play().await;
+
+    assert!(play_res.is_ok());
+    assert_eq!(player.recorded_calls(), vec!["set_src", "play"]);
+    assert_eq!(player.get_current_pos().unwrap(), Duration::ZERO);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_seek_reloads_when_stopped_and_stays_paused() {
+    let player = Arc::new(RecoveryTrackingPlayer::new(Duration::ZERO));
+    let song = create_mock_song("rec3", "Seek Reload Song");
+    let handler = PlayerHandler::new_with_contexts(
+        vec![player.clone()],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                song_queue: vec![song],
+                current_idx: 0,
+                ..Default::default()
+            },
+        }),
+    );
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let events_clone = Arc::clone(&events);
+    handler.player_data.on_player_event.listen(move |ev| {
+        if let Some(event) = ev.event {
+            events_clone.lock().unwrap().push(event);
+        }
+    });
+
+    handler.seek(Duration::from_secs(30)).await;
+
+    assert_eq!(player.recorded_calls(), vec!["set_src", "seek:30"]);
+    assert_eq!(handler.get_player_state().await, PlayerState::Paused as i32);
+    assert!(!handler.player_data.is_playing());
+    let recorded_events = events.lock().unwrap();
+    assert!(matches!(recorded_events.first(), Some(Event::Loading(_))));
+    assert!(matches!(recorded_events.last(), Some(Event::Pause(true))));
 }

@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
+use extensions_proto::moosync::types::player_event::Event as PlayerEvent;
 use slint::{ComponentHandle, EventLoopError, Weak};
 use state_manager::StateManager;
 use tokio::{
@@ -49,7 +49,10 @@ impl PlaybackPositionSource for StateManagerPositionSource {
 
     #[tracing::instrument(level = "trace", skip_all)]
     fn is_playing(&self) -> bool {
-        self.state_manager.get_player_handler().get_player_state() == PlayerState::Playing as i32
+        self.state_manager
+            .get_player_handler()
+            .player_data
+            .is_playing()
     }
 }
 

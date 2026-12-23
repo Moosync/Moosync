@@ -1,13 +1,21 @@
 use std::{
+    future::pending,
     num::NonZero,
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
-use rodio::{MixerDeviceSink, Player, Source};
-use tokio::sync::mpsc::UnboundedSender;
+use rodio::{
+    DeviceSinkBuilder, MixerDeviceSink, Player, Source,
+    cpal::{Error as CpalError, ErrorKind as CpalErrorKind},
+};
+use tokio::sync::{Notify, RwLock as AsyncRwLock, mpsc::UnboundedSender};
+use tracing::Instrument;
 use types::{
     player::{AudioCacheContext, PlaybackAudioConfig},
     subscription::SubscriberList,
@@ -31,17 +39,207 @@ use crate::{
 };
 
 pub const RODIO_PLAYER_ID: &str = "rodio";
+const DEFAULT_SEEK_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub(super) struct SinkHealth {
+    invalidated: AtomicBool,
+    notify: Notify,
+}
+
+impl SinkHealth {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn new() -> Self {
+        Self {
+            invalidated: AtomicBool::new(false),
+            notify: Notify::new(),
+        }
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(super) fn is_invalidated(&self) -> bool { self.invalidated.load(Ordering::Acquire) }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn mark_invalidated(&self) {
+        if !self.invalidated.swap(true, Ordering::AcqRel) {
+            self.notify.notify_waiters();
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn wait_invalidated(&self) {
+        let notified = self.notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.is_invalidated() {
+            return;
+        }
+        notified.await;
+    }
+}
+
+pub(super) struct OutputSink {
+    pub(super) stream: Option<MixerDeviceSink>,
+    pub(super) health: Arc<SinkHealth>,
+}
+
+impl OutputSink {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn take_stream(&mut self) -> Option<MixerDeviceSink> { self.stream.take() }
+}
+
+pub(super) struct AudioDeck {
+    pub(super) sink: Option<OutputSink>,
+    pub(super) active_player: Option<Player>,
+    crossfade_control: Option<Arc<CrossfadeControl>>,
+    volume: u8,
+    load_generation: u64,
+}
+
+impl AudioDeck {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new() -> Self {
+        Self {
+            sink: None,
+            active_player: None,
+            crossfade_control: None,
+            volume: 100,
+            load_generation: 0,
+        }
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_sink_invalidated(&self) -> bool {
+        self.sink
+            .as_ref()
+            .is_some_and(|sink| sink.health.is_invalidated())
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn sink_health(&self) -> Option<Arc<SinkHealth>> {
+        self.sink.as_ref().map(|sink| Arc::clone(&sink.health))
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn healthy_stream(&self) -> Option<&MixerDeviceSink> {
+        let sink = self.sink.as_ref()?;
+        if sink.health.is_invalidated() {
+            return None;
+        }
+        sink.stream.as_ref()
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn healthy_sample_rate(&self) -> Option<u32> {
+        self.healthy_stream()
+            .map(|stream| stream.config().sample_rate().get())
+    }
+}
+
+pub(super) struct PipelineState {
+    prefetch: Arc<PrefetchSlot>,
+    pub(super) active_events_tx: Arc<Mutex<Option<UnboundedSender<PlayerEvent>>>>,
+    norm_config: Arc<NormalizationConfigHandle>,
+    audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
+    pub(super) seek_timeout: Duration,
+}
+
+impl PipelineState {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new(default_cfg: PlaybackAudioConfig) -> Self {
+        Self {
+            prefetch: Arc::new(PrefetchSlot::new(default_cfg)),
+            active_events_tx: Arc::new(Mutex::new(None)),
+            norm_config: Arc::new(NormalizationConfigHandle::new(
+                default_cfg.volume_normalization,
+                default_cfg.target_lufs,
+            )),
+            audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
+            seek_timeout: DEFAULT_SEEK_TIMEOUT,
+        }
+    }
+}
 
 pub struct RodioPlayerContext {
-    sink: Mutex<Option<MixerDeviceSink>>,
-    primary: Mutex<Option<Player>>,
-    prefetch: Arc<PrefetchSlot>,
-    crossfade_control: Mutex<Option<Arc<CrossfadeControl>>>,
-    norm_config: Arc<NormalizationConfigHandle>,
-    volume: RwLock<u8>,
+    pub(super) deck: AsyncRwLock<AudioDeck>,
+    pub(super) pipeline: PipelineState,
     #[cfg(target_os = "android")]
     android_context: Option<types::android::AndroidJNIContext>,
-    audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn is_fatal_stream_error(err: &CpalError) -> bool {
+    matches!(
+        err.kind(),
+        CpalErrorKind::DeviceNotAvailable
+            | CpalErrorKind::StreamInvalidated
+            | CpalErrorKind::HostUnavailable
+    )
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn emit_pause(active_events_tx: &Mutex<Option<UnboundedSender<PlayerEvent>>>) {
+    if let Some(ref tx) = *active_events_tx.lock().unwrap() {
+        let _ = tx.send(PlayerEvent::Pause(true));
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn handle_stream_error(
+    err: &CpalError,
+    health: &SinkHealth,
+    active_events_tx: &Mutex<Option<UnboundedSender<PlayerEvent>>>,
+) {
+    if is_fatal_stream_error(err) {
+        tracing::error!("Audio output stream lost ({:?}): {}", err.kind(), err);
+        health.mark_invalidated();
+        emit_pause(active_events_tx);
+    } else {
+        tracing::warn!(
+            "Non-fatal audio output stream error ({:?}): {}",
+            err.kind(),
+            err
+        );
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn open_device_sink(
+    safe_rate: NonZero<u32>,
+    health: Arc<SinkHealth>,
+    active_events_tx: Arc<Mutex<Option<UnboundedSender<PlayerEvent>>>>,
+) -> Result<MixerDeviceSink, PlayerError> {
+    let error_callback = move |err: CpalError| {
+        handle_stream_error(&err, &health, &active_events_tx);
+    };
+
+    let device_builder = DeviceSinkBuilder::from_default_device()?;
+    let mut sink = match device_builder
+        .with_sample_rate(safe_rate)
+        .with_error_callback(error_callback.clone())
+        .open_stream()
+    {
+        Ok(sink) => sink,
+        Err(_) => DeviceSinkBuilder::from_default_device()?
+            .with_error_callback(error_callback)
+            .open_sink_or_fallback()?,
+    };
+    sink.log_on_drop(false);
+    let cfg = sink.config();
+    tracing::trace!(
+        "Sink requested rate={}, actual channels={}, sample_rate={}, format={:?}",
+        safe_rate.get(),
+        cfg.channel_count(),
+        cfg.sample_rate().get(),
+        cfg.sample_format()
+    );
+    Ok(sink)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn drop_stream_async(stream: Option<MixerDeviceSink>) {
+    if let Some(dead_stream) = stream {
+        tokio::task::spawn_blocking(move || drop(dead_stream));
+    }
 }
 
 impl Default for RodioPlayerContext {
@@ -52,20 +250,11 @@ impl Default for RodioPlayerContext {
 impl RodioPlayerContext {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new() -> Self {
-        let default_cfg = PlaybackAudioConfig::default();
         Self {
-            sink: Mutex::new(None),
-            primary: Mutex::new(None),
-            prefetch: Arc::new(PrefetchSlot::new(default_cfg)),
-            crossfade_control: Mutex::new(None),
-            norm_config: Arc::new(NormalizationConfigHandle::new(
-                default_cfg.volume_normalization,
-                default_cfg.target_lufs,
-            )),
-            volume: RwLock::new(100),
+            deck: AsyncRwLock::new(AudioDeck::new()),
+            pipeline: PipelineState::new(PlaybackAudioConfig::default()),
             #[cfg(target_os = "android")]
             android_context: None,
-            audio_cache: RwLock::new(Arc::new(NoopAudioCacheContext)),
         }
     }
 
@@ -78,31 +267,47 @@ impl RodioPlayerContext {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn ensure_sink(&self) -> Result<u32, PlayerError> {
-        let mut sink_guard = self.sink.lock().unwrap();
-        if let Some(ref sink) = *sink_guard {
-            return Ok(sink.config().sample_rate().get());
+    async fn ensure_sink(&self) -> Result<u32, PlayerError> {
+        if let Some(rate) = self.deck.read().await.healthy_sample_rate() {
+            return Ok(rate);
         }
 
-        let system_rate = get_system_sample_rate().max(1);
-        let safe_rate = NonZero::new(system_rate).expect("Sample rate is clamped to 1");
-        let device_builder = rodio::DeviceSinkBuilder::from_default_device()?;
-        let mut sink = match device_builder.with_sample_rate(safe_rate).open_stream() {
-            Ok(sink) => sink,
-            Err(_) => rodio::DeviceSinkBuilder::open_default_sink()?,
+        let old_stream = {
+            let mut deck = self.deck.write().await;
+            if let Some(rate) = deck.healthy_sample_rate() {
+                return Ok(rate);
+            }
+            let replaced = deck.sink.take();
+            if replaced.is_some() {
+                self.pipeline.prefetch.clear();
+            }
+            replaced.and_then(|mut sink| sink.take_stream())
         };
-        sink.log_on_drop(false);
-        let cfg = sink.config();
-        let output_sample_rate = cfg.sample_rate().get();
-        tracing::trace!(
-            "Sink requested rate={}, actual channels={}, sample_rate={}, format={:?}",
-            system_rate,
-            cfg.channel_count(),
-            output_sample_rate,
-            cfg.sample_format()
-        );
-        *sink_guard = Some(sink);
-        Ok(output_sample_rate)
+        drop_stream_async(old_stream);
+
+        let health = Arc::new(SinkHealth::new());
+        let health_for_open = Arc::clone(&health);
+        let events_tx_for_open = Arc::clone(&self.pipeline.active_events_tx);
+        let new_stream = tokio::task::spawn_blocking(move || {
+            let system_rate = get_system_sample_rate().max(1);
+            let safe_rate = NonZero::new(system_rate).expect("Sample rate is clamped to 1");
+            open_device_sink(safe_rate, health_for_open, events_tx_for_open)
+        })
+        .await
+        .map_err(|err| PlayerError::AudioDevice(format!("Sink open task failed: {err}")))??;
+
+        let new_rate = new_stream.config().sample_rate().get();
+        let mut deck = self.deck.write().await;
+        if let Some(rate) = deck.healthy_sample_rate() {
+            drop(deck);
+            drop_stream_async(Some(new_stream));
+            return Ok(rate);
+        }
+        deck.sink = Some(OutputSink {
+            stream: Some(new_stream),
+            health,
+        });
+        Ok(new_rate)
     }
 
     #[cfg(target_os = "android")]
@@ -145,7 +350,7 @@ impl RodioPlayerContext {
         src: ValidSrc<'_>,
         output_sample_rate: u32,
     ) -> Result<FFMPEGDecoder, PlayerError> {
-        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        let audio_cache = Arc::clone(&self.pipeline.audio_cache.read().unwrap());
         if let Some(cache_key) = src.cache_key() {
             audio_cache.register_key(&src.inner(), &cache_key);
         }
@@ -182,7 +387,7 @@ impl RodioPlayerContext {
     ) -> Result<PrefetchedTrack, PlayerError> {
         let replay_gain = decoder.replay_gain();
         let total_duration = decoder.total_duration();
-        let norm_config = Arc::clone(&self.norm_config);
+        let norm_config = Arc::clone(&self.pipeline.norm_config);
         let normalized = tokio::task::spawn_blocking(move || {
             let buffered = BufferedSource::new(decoder);
             NormalizedSource::new(buffered, replay_gain, norm_config)
@@ -198,14 +403,49 @@ impl RodioPlayerContext {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn create_deck_player(&self) -> Result<Player, PlayerError> {
-        let sink_guard = self.sink.lock().unwrap();
-        let Some(ref sink) = *sink_guard else {
-            return Err(PlayerError::AudioDevice(
-                "Rodio mixer sink not initialized".to_string(),
-            ));
-        };
-        Ok(Player::connect_new(sink.mixer()))
+    async fn commit_player(
+        &self,
+        expected_gen: u64,
+        source: CrossfadeSource,
+        control: Arc<CrossfadeControl>,
+        events_tx: UnboundedSender<PlayerEvent>,
+        sample_rate: u32,
+        channels: u16,
+    ) -> Result<(), PlayerError> {
+        loop {
+            let mut deck = self.deck.write().await;
+            if deck.load_generation != expected_gen {
+                return Ok(());
+            }
+            if let Some(stream) = deck.healthy_stream() {
+                self.pipeline.prefetch.clear();
+                self.pipeline.prefetch.position.reset(sample_rate, channels);
+
+                let player = Player::connect_new(stream.mixer());
+                player.pause();
+                player.set_volume(deck.volume as f32 / 100.0);
+                player.append(source);
+
+                *self.pipeline.active_events_tx.lock().unwrap() = Some(events_tx);
+                deck.crossfade_control = Some(control);
+                if let Some(old_player) = deck.active_player.replace(player) {
+                    old_player.stop();
+                }
+                return Ok(());
+            }
+            drop(deck);
+            self.ensure_sink().await?;
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invalidate_and_detach_sink(&self, deck: &mut AudioDeck, health: Option<&SinkHealth>) {
+        if let Some(health) = health {
+            health.mark_invalidated();
+        }
+        let dead_stream = deck.sink.as_mut().and_then(OutputSink::take_stream);
+        emit_pause(&self.pipeline.active_events_tx);
+        drop_stream_async(dead_stream);
     }
 }
 
@@ -219,19 +459,26 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_config(&self, config: PlaybackAudioConfig) {
-        self.prefetch.config.update(config);
-        self.norm_config
+        self.pipeline.prefetch.config.update(config);
+        self.pipeline
+            .norm_config
             .update(config.volume_normalization, config.target_lufs);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_transition_subscriber(&self) -> Option<&SubscriberList<()>> {
-        Some(&self.prefetch.on_transition)
+        Some(&self.pipeline.prefetch.on_transition)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn play(&self) -> Result<(), PlayerError> {
-        if let Some(ref player) = *self.primary.lock().unwrap() {
+        let deck = self.deck.write().await;
+        if deck.is_sink_invalidated() {
+            return Err(PlayerError::AudioDevice(
+                "Audio output sink disconnected; cannot resume".to_string(),
+            ));
+        }
+        if let Some(ref player) = deck.active_player {
             player.play();
         }
         Ok(())
@@ -239,7 +486,8 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn pause(&self) -> Result<(), PlayerError> {
-        if let Some(ref player) = *self.primary.lock().unwrap() {
+        let deck = self.deck.write().await;
+        if let Some(ref player) = deck.active_player {
             player.pause();
         }
         Ok(())
@@ -247,29 +495,32 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn stop(&self) -> Result<(), PlayerError> {
-        self.prefetch.clear();
-        *self.crossfade_control.lock().unwrap() = None;
-        if let Some(player) = self.primary.lock().unwrap().take() {
+        let mut deck = self.deck.write().await;
+        deck.load_generation = deck.load_generation.wrapping_add(1);
+        self.pipeline.prefetch.clear();
+        *self.pipeline.active_events_tx.lock().unwrap() = None;
+        deck.crossfade_control = None;
+        if let Some(player) = deck.active_player.take() {
             player.stop();
         }
-        self.prefetch.position.reset(48000, 2);
+        self.pipeline.prefetch.position.reset(48000, 2);
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn set_volume(&self, volume: u8) -> Result<(), PlayerError> {
-        let scaled = volume as f32 / 100.0;
-        *self.volume.write().unwrap() = volume;
-        if let Some(ref player) = *self.primary.lock().unwrap() {
-            player.set_volume(scaled);
+        let mut deck = self.deck.write().await;
+        deck.volume = volume;
+        if let Some(ref player) = deck.active_player {
+            player.set_volume(volume as f32 / 100.0);
         }
         Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> {
-        let primary = self.primary.lock().unwrap();
-        let Some(ref player) = *primary else {
+    async fn get_volume(&self) -> Result<u8, PlayerError> {
+        let deck = self.deck.read().await;
+        let Some(ref player) = deck.active_player else {
             return Ok(100);
         };
         Ok((player.volume() * 100.0).round() as u8)
@@ -277,24 +528,86 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, pos: Duration) -> Result<(), PlayerError> {
-        self.prefetch.clear();
-        if let Some(ref player) = *self.primary.lock().unwrap() {
-            player
-                .try_seek(pos)
-                .map_err(|e| PlayerError::SeekError(format!("{e:?}")))?;
+        let mut deck = self.deck.write().await;
+        self.pipeline.prefetch.clear();
+        if deck.is_sink_invalidated() {
+            return Err(PlayerError::AudioDevice(
+                "Audio output sink disconnected; cannot seek".to_string(),
+            ));
         }
-        Ok(())
+
+        let Some(player) = deck.active_player.take() else {
+            return Ok(());
+        };
+        let health = deck.sink_health();
+        let timeout = self.pipeline.seek_timeout;
+
+        // `rodio::Player::try_seek` sends a `SeekOrder` to the audio callback
+        // thread and blocks forever on `feedback.recv()` if the OS audio thread
+        // has stopped. It cannot be cancelled without patching rodio upstream,
+        // so a mid-seek disconnect or timeout leaves this one blocking thread
+        // parked until process exit. That leak is bounded to at most once per
+        // dead sink because `is_sink_invalidated()` is checked above and set on
+        // timeout before returning.
+        let mut seek_handle = tokio::task::spawn_blocking(move || {
+            let result = player.try_seek(pos);
+            (player, result)
+        });
+
+        let wait_invalidated = async {
+            match health.as_ref() {
+                Some(health) => health.wait_invalidated().await,
+                None => pending::<()>().await,
+            }
+        }
+        .in_current_span();
+
+        // Race `try_seek` against `SinkHealth::wait_invalidated()` (to catch
+        // the narrow race where the OS kills the audio stream right after the
+        // pre-check above) and `seek_timeout` (a safety net for silent backend
+        // stalls where cpal never invokes its error callback).
+        tokio::select! {
+            join_res = &mut seek_handle => {
+                match join_res {
+                    Ok((player, seek_res)) => {
+                        deck.active_player = Some(player);
+                        seek_res.map_err(|e| PlayerError::SeekError(format!("{e:?}")))
+                    }
+                    Err(err) => Err(PlayerError::SeekError(format!("Seek task failed: {err}"))),
+                }
+            }
+            _ = wait_invalidated => {
+                tracing::warn!("Aborting seek because audio output sink was disconnected");
+                self.invalidate_and_detach_sink(&mut deck, health.as_deref());
+                Err(PlayerError::AudioDevice(
+                    "Audio output sink disconnected during seek".to_string(),
+                ))
+            }
+            _ = tokio::time::sleep(timeout) => {
+                tracing::error!(
+                    "Audio seek timed out after {:?}; invalidating stalled sink",
+                    timeout
+                );
+                self.invalidate_and_detach_sink(&mut deck, health.as_deref());
+                Err(PlayerError::SeekError(format!(
+                    "Audio seek timed out after {timeout:?}"
+                )))
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_current_pos(&self) -> Result<Duration, PlayerError> {
-        Ok(self.prefetch.position.current())
+        Ok(self.pipeline.prefetch.position.current())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
-        let guard = self.primary.lock().unwrap();
-        let Some(ref player) = *guard else {
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+        let deck = self.deck.read().await;
+        if deck.is_sink_invalidated() {
+            return Ok(PlayerState::Stopped);
+        }
+        let Some(ref player) = deck.active_player else {
             return Ok(PlayerState::Stopped);
         };
         if player.empty() {
@@ -324,40 +637,46 @@ impl AudioPlayerContext for RodioPlayerContext {
         src: ValidSrc<'a>,
         events_tx: UnboundedSender<PlayerEvent>,
     ) -> Result<(), PlayerError> {
-        let output_sample_rate = self.ensure_sink()?;
+        let expected_gen = {
+            let mut deck = self.deck.write().await;
+            deck.load_generation = deck.load_generation.wrapping_add(1);
+            deck.load_generation
+        };
+
+        let output_sample_rate = self.ensure_sink().await?;
         let decoder = self.open_decoder(src, output_sample_rate).await?;
 
-        self.prefetch.clear();
-        self.prefetch
-            .position
-            .reset(decoder.sample_rate().get(), decoder.channels().get());
-
+        let sample_rate = decoder.sample_rate().get();
+        let channels = decoder.channels().get();
         let replay_gain = decoder.replay_gain();
-        let norm_config = Arc::clone(&self.norm_config);
+        let norm_config = Arc::clone(&self.pipeline.norm_config);
         let normalized = tokio::task::spawn_blocking(move || {
             NormalizedSource::new(decoder, replay_gain, norm_config)
         })
         .await
         .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
-        let gapless =
-            GaplessSource::new(Box::new(normalized), events_tx, Arc::clone(&self.prefetch));
+
+        let gapless = GaplessSource::new(
+            Box::new(normalized),
+            events_tx.clone(),
+            Arc::clone(&self.pipeline.prefetch),
+        );
         let control = Arc::new(CrossfadeControl::default());
         let crossfade = CrossfadeSource::new(
             Box::new(gapless),
-            Arc::clone(&self.prefetch),
+            Arc::clone(&self.pipeline.prefetch),
             Arc::clone(&control),
         );
 
-        let player = self.create_deck_player()?;
-        player.pause();
-        player.set_volume(*self.volume.read().unwrap() as f32 / 100.0);
-        player.append(crossfade);
-
-        *self.crossfade_control.lock().unwrap() = Some(control);
-        if let Some(old_player) = self.primary.lock().unwrap().replace(player) {
-            old_player.stop();
-        }
-        Ok(())
+        self.commit_player(
+            expected_gen,
+            crossfade,
+            control,
+            events_tx,
+            sample_rate,
+            channels,
+        )
+        .await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -366,20 +685,20 @@ impl AudioPlayerContext for RodioPlayerContext {
         src: ValidSrc<'a>,
         events_tx: UnboundedSender<PlayerEvent>,
     ) -> Result<bool, PlayerError> {
-        let expected_gen = self.prefetch.generation();
+        let expected_gen = self.pipeline.prefetch.generation();
         let src_key = src.inner().into_owned();
-        let output_sample_rate = self.ensure_sink()?;
+        let output_sample_rate = self.ensure_sink().await?;
         let decoder = self.open_decoder(src, output_sample_rate).await?;
         let track = self
             .build_prefetched_track(src_key, decoder, events_tx)
             .await?;
 
-        Ok(self.prefetch.store_if_current(expected_gen, track))
+        Ok(self.pipeline.prefetch.store_if_current(expected_gen, track))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn cancel_prefetch(&self) -> Result<(), PlayerError> {
-        self.prefetch.clear();
+        self.pipeline.prefetch.clear();
         Ok(())
     }
 
@@ -390,23 +709,39 @@ impl AudioPlayerContext for RodioPlayerContext {
         duration: Duration,
         events_tx: UnboundedSender<PlayerEvent>,
     ) -> Result<bool, PlayerError> {
-        let Some(control) = self.crossfade_control.lock().unwrap().clone() else {
+        let Some(control) = self.deck.read().await.crossfade_control.clone() else {
             return Ok(false);
         };
         let src_key = src.inner().into_owned();
-        let track = if let Some(mut prefetched) = self.prefetch.take_matching(&src_key) {
-            prefetched.events_tx = events_tx;
+        let track = if let Some(mut prefetched) = self.pipeline.prefetch.take_matching(&src_key) {
+            prefetched.events_tx = events_tx.clone();
             prefetched
         } else {
-            self.prefetch.clear();
-            let output_sample_rate = self.ensure_sink()?;
+            self.pipeline.prefetch.clear();
+            let output_sample_rate = self.ensure_sink().await?;
             let decoder = self.open_decoder(src, output_sample_rate).await?;
-            self.build_prefetched_track(src_key, decoder, events_tx)
+            self.build_prefetched_track(src_key, decoder, events_tx.clone())
                 .await?
         };
 
+        let mut deck = self.deck.write().await;
+        if deck.is_sink_invalidated() {
+            return Err(PlayerError::AudioDevice(
+                "Audio output sink disconnected; cannot crossfade".to_string(),
+            ));
+        }
+        let still_current = deck
+            .crossfade_control
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &control));
+        if !still_current {
+            return Ok(false);
+        }
+
+        deck.load_generation = deck.load_generation.wrapping_add(1);
+        *self.pipeline.active_events_tx.lock().unwrap() = Some(events_tx);
         control.trigger(track, duration);
-        if let Some(ref player) = *self.primary.lock().unwrap() {
+        if let Some(ref player) = deck.active_player {
             player.play();
         }
         Ok(true)
@@ -414,6 +749,6 @@ impl AudioPlayerContext for RodioPlayerContext {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn set_audio_cache_context(&self, context: Arc<dyn AudioCacheContext>) {
-        *self.audio_cache.write().unwrap() = context;
+        *self.pipeline.audio_cache.write().unwrap() = context;
     }
 }

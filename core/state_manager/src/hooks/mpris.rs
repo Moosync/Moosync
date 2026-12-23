@@ -1,10 +1,16 @@
-use std::{error::Error, sync::Arc, time::Duration};
+use std::{
+    error::Error,
+    sync::{Arc, mpsc::RecvTimeoutError},
+    thread::Builder,
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
 use mpris::{MediaControlEvent, MediaPosition, MprisHolder, SeekDirection};
 use player::PlayerHandler;
 use player_proto::moosync::types::RepeatMode;
+use tokio::runtime::Handle;
 use tracing::Instrument;
 use types::prelude::SongsExt;
 
@@ -125,20 +131,27 @@ impl MprisHook {
     fn bind_mpris_controls(player_handler: &Arc<PlayerHandler>, mpris_holder: &Arc<MprisHolder>) {
         let player = player_handler.clone();
         let mpris = mpris_holder.clone();
-        tokio::task::spawn_blocking(move || {
-            while !mpris.is_shutdown() {
-                let recv_res = mpris
-                    .event_rx
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(std::time::Duration::from_millis(200));
-                match recv_res {
-                    Ok(event) => Self::handle_media_control_event(&player, event),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        let runtime_handle = Handle::try_current().ok();
+        let spawn_result = Builder::new()
+            .name("mpris-controls".to_string())
+            .spawn(move || {
+                let _guard = runtime_handle.as_ref().map(Handle::enter);
+                while !mpris.is_shutdown() {
+                    let recv_res = mpris
+                        .event_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_millis(200));
+                    match recv_res {
+                        Ok(event) => Self::handle_media_control_event(&player, event),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
                 }
-            }
-        });
+            });
+        if let Err(err) = spawn_result {
+            tracing::error!("Failed to spawn MPRIS controls thread: {:?}", err);
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -245,7 +258,7 @@ impl MprisHook {
                 let player_clone = player.clone();
                 tokio::spawn(
                     async move {
-                        if player_clone.get_player_state() == PlayerState::Playing as i32 {
+                        if player_clone.get_player_state().await == PlayerState::Playing as i32 {
                             let _ = player_clone.pause().await;
                         } else if let Err(e) = player_clone.play().await {
                             tracing::error!("Failed to handle MPRIS Toggle: {:?}", e);

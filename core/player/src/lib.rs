@@ -178,7 +178,7 @@ impl PrequeueState {
 
 pub struct PlayerHandler {
     pub player_data: PlayerDataState,
-    pub(crate) player: MuxPlayer,
+    pub(crate) player: Arc<MuxPlayer>,
     pub autoplay: AutoplayHandler,
     prequeue: PrequeueState,
     /// Receives notifications from `MuxPlayer::on_transition` when a pre-queued
@@ -237,7 +237,10 @@ impl PlayerHandler {
         let _ = autoplay.on_queue_updated.listen(move |queue| {
             player_data_for_autoplay.set_autoplay_queue(queue);
         });
-        let player = MuxPlayer::new_with_contexts(SubscriberList::new(), contexts);
+        let player = Arc::new(MuxPlayer::new_with_contexts(
+            SubscriberList::new(),
+            contexts,
+        ));
         let (transition_tx, transition_rx) = unbounded_channel();
         player.on_transition.listen(move |()| {
             let _ = transition_tx.send(());
@@ -283,6 +286,11 @@ impl PlayerHandler {
                 return;
             }
             ph_events.player_data.on_player_event.emit(event.clone());
+            match event.event {
+                Some(Event::Play(_)) => ph_events.player_data.set_is_playing(true),
+                Some(Event::Pause(_)) => ph_events.player_data.set_is_playing(false),
+                _ => {}
+            }
             let ph_task = ph_events.clone();
             tokio::spawn(
                 async move {
@@ -330,10 +338,10 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_player_state(&self) -> i32 { self.player.get_player_state() as i32 }
+    pub async fn get_player_state(&self) -> i32 { self.player.get_player_state().await as i32 }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_volume(&self) -> u8 { self.player.get_volume() }
+    pub async fn get_volume(&self) -> u8 { self.player.get_volume().await }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_current_pos(&self) -> Result<Duration, PlayerError> { self.player.get_current_pos() }
@@ -360,8 +368,17 @@ impl PlayerHandler {
             || prev.crossfade_duration != config.crossfade_duration
         {
             self.prequeue.invalidate();
-            if self.player.get_player_state() == PlayerState::Playing {
-                let _ = self.resolve_next_tx.send(());
+            if let Ok(handle) = Handle::try_current() {
+                let player = Arc::clone(&self.player);
+                let resolve_next_tx = self.resolve_next_tx.clone();
+                handle.spawn(
+                    async move {
+                        if player.get_player_state().await == PlayerState::Playing {
+                            let _ = resolve_next_tx.send(());
+                        }
+                    }
+                    .in_current_span(),
+                );
             }
         }
     }
@@ -396,7 +413,7 @@ impl PlayerHandler {
                     if let Err(e) = player_handler.player.cancel_prefetch().await {
                         tracing::error!("Failed to cancel stale prefetched song: {:?}", e);
                     }
-                    if player_handler.player.get_player_state() == PlayerState::Playing
+                    if player_handler.player.get_player_state().await == PlayerState::Playing
                         && !player_handler.player.is_transitioning()
                     {
                         let _ = player_handler.resolve_next_tx.send(());
@@ -447,14 +464,14 @@ impl PlayerHandler {
         }
 
         self.cancel_prequeued_next().await;
-        let should_crossfade = self.should_crossfade_on_skip();
+        let should_crossfade = self.should_crossfade_on_skip().await;
         self.player_data.play_now_at_current(songs);
         self.transition_to_current_song(should_crossfade).await;
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load_initial_song(&self, persist_playback_state: bool) {
-        if self.player.get_player_state() != PlayerState::Stopped {
+        if self.player.get_player_state().await != PlayerState::Stopped {
             return;
         }
 
@@ -468,6 +485,7 @@ impl PlayerHandler {
             .emit_player_event(Event::Loading(LoadingEvent {}));
         if let Err(e) = self.set_song_src(&song).await {
             tracing::error!("Failed to preload initial song on startup: {:?}", e);
+            self.player_data.set_is_playing(false);
             self.player_data.emit_player_event(Event::Pause(true));
             return;
         }
@@ -480,29 +498,58 @@ impl PlayerHandler {
             if let Err(e) = self.player.pause().await {
                 tracing::error!("Failed to keep initial song paused on startup: {:?}", e);
             }
+            self.player_data.set_is_playing(false);
             self.player_data.emit_player_event(Event::Pause(true));
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn should_restore_position(song: &Song, resume_pos: Duration) -> bool {
+        if resume_pos <= Duration::ZERO {
+            return false;
+        }
+        let known_duration = song
+            .song
+            .as_ref()
+            .and_then(|s| s.duration.as_ref())
+            .filter(|d| d.seconds > 0 || d.nanos > 0)
+            .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
+        match known_duration {
+            Some(duration) if duration > Duration::from_secs(1) => {
+                resume_pos < duration.saturating_sub(Duration::from_secs(1))
+            }
+            _ => true,
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play(&self) -> Result<(), PlayerError> {
-        if self.player.get_player_state() == PlayerState::Stopped
+        if self.player.get_player_state().await == PlayerState::Stopped
             && let Some(song) = self.player_data.current_song()
         {
+            let resume_pos = self.player.get_current_pos().unwrap_or(Duration::ZERO);
+            let restore_pos = Self::should_restore_position(&song, resume_pos);
             self.player_data
                 .emit_player_event(Event::Loading(LoadingEvent {}));
             if let Err(e) = self.set_song_src(&song).await {
-                self.player_data.emit_player_event(Event::Pause(true));
                 self.player_data.set_is_playing(false);
+                self.player_data.emit_player_event(Event::Pause(true));
                 return Err(PlayerError::PlaybackUrlResolutionFailed(format!(
                     "Failed to load song on play: {:?}",
                     e
                 )));
             }
+            if restore_pos && let Err(e) = self.player.seek(resume_pos).await {
+                tracing::warn!(
+                    "Failed to restore playback position {:?} after reload: {:?}",
+                    resume_pos,
+                    e
+                );
+            }
         }
         if let Err(e) = self.player.play().await {
-            self.player_data.emit_player_event(Event::Pause(true));
             self.player_data.set_is_playing(false);
+            self.player_data.emit_player_event(Event::Pause(true));
             return Err(e);
         }
         self.player_data.set_is_playing(true);
@@ -564,9 +611,9 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn should_crossfade_on_skip(&self) -> bool {
+    async fn should_crossfade_on_skip(&self) -> bool {
         !self.player.get_config().crossfade_duration.is_zero()
-            && self.player.get_player_state() == PlayerState::Playing
+            && self.player.get_player_state().await == PlayerState::Playing
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -641,6 +688,7 @@ impl PlayerHandler {
             Err(e) => {
                 tracing::error!("Failed to load song: {:?}", e);
                 let _ = self.player.stop().await;
+                self.player_data.set_is_playing(false);
                 self.player_data.emit_player_event(Event::Pause(true));
             }
         }
@@ -674,7 +722,7 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
-        let should_crossfade = self.should_crossfade_on_skip();
+        let should_crossfade = self.should_crossfade_on_skip().await;
         if should_crossfade && self.try_advance_prequeued_for_crossfade() {
             self.transition_to_current_song(true).await;
             return;
@@ -693,6 +741,7 @@ impl PlayerHandler {
         }
         if self.player_data.is_queue_empty() {
             let _ = self.player.stop().await;
+            self.player_data.set_is_playing(false);
             self.player_data.emit_player_event(Event::Pause(true));
             return;
         }
@@ -707,7 +756,7 @@ impl PlayerHandler {
         }
         if self.player_data.get_current_idx() > 0 {
             self.cancel_prequeued_next().await;
-            let should_crossfade = self.should_crossfade_on_skip();
+            let should_crossfade = self.should_crossfade_on_skip().await;
             self.player_data.rewind_index();
             self.transition_to_current_song(should_crossfade).await;
         }
@@ -725,6 +774,29 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn seek(&self, pos: Duration) {
         self.cancel_prequeued_next().await;
+        if self.player.get_player_state().await == PlayerState::Stopped
+            && let Some(song) = self.player_data.current_song()
+        {
+            self.player_data
+                .emit_player_event(Event::Loading(LoadingEvent {}));
+            if let Err(e) = self.set_song_src(&song).await {
+                tracing::error!("Failed to reload song before seek: {:?}", e);
+                self.player_data.set_is_playing(false);
+                self.player_data.emit_player_event(Event::Pause(true));
+                return;
+            }
+            if let Err(e) = self.player.seek(pos).await {
+                tracing::error!("Failed to seek: {:?}", e);
+            }
+            if let Ok(actual_pos) = self.player.get_current_pos() {
+                self.player_data
+                    .emit_player_event(Event::TimeUpdate(core_to_proto_duration(actual_pos)));
+                self.player_data.on_seeked.emit(actual_pos);
+            }
+            self.player_data.set_is_playing(false);
+            self.player_data.emit_player_event(Event::Pause(true));
+            return;
+        }
         if let Err(e) = self.player.seek(pos).await {
             tracing::error!("Failed to seek: {:?}", e);
         }
@@ -733,7 +805,7 @@ impl PlayerHandler {
                 .emit_player_event(Event::TimeUpdate(core_to_proto_duration(pos)));
             self.player_data.on_seeked.emit(pos);
         }
-        if self.player.get_player_state() == PlayerState::Playing {
+        if self.player.get_player_state().await == PlayerState::Playing {
             let _ = self.resolve_next_tx.send(());
         }
     }
@@ -741,7 +813,7 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play_index(&self, idx: usize) {
         self.cancel_prequeued_next().await;
-        let should_crossfade = self.should_crossfade_on_skip();
+        let should_crossfade = self.should_crossfade_on_skip().await;
         if self.player_data.set_index(idx) {
             self.transition_to_current_song(should_crossfade).await;
         }
@@ -754,7 +826,7 @@ impl PlayerHandler {
         }
 
         let is_current = idx == self.player_data.get_current_idx();
-        let was_playing = self.player.get_player_state() == PlayerState::Playing;
+        let was_playing = self.player.get_player_state().await == PlayerState::Playing;
 
         self.cancel_prequeued_next().await;
         self.player_data.remove_at_index(idx);
@@ -954,10 +1026,12 @@ impl PlayerHandler {
             if let Err(e) = self.set_song_src(song).await {
                 tracing::error!("Failed to load song: {:?}", e);
                 let _ = self.player.stop().await;
+                self.player_data.set_is_playing(false);
                 self.player_data.emit_player_event(Event::Pause(true));
             }
         } else {
             let _ = self.player.stop().await;
+            self.player_data.set_is_playing(false);
             self.player_data.emit_player_event(Event::Pause(true));
         }
     }
@@ -1054,7 +1128,7 @@ impl PlayerHandler {
                     );
                 }
                 _ = position_ticker.tick() => {
-                    self.emit_current_position();
+                    self.emit_current_position().await;
                     self.check_prequeue_and_crossfade().await;
                 }
             }
@@ -1246,7 +1320,8 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn check_prequeue_and_crossfade(&self) {
-        if self.player.is_transitioning() || self.player.get_player_state() != PlayerState::Playing
+        if self.player.is_transitioning()
+            || self.player.get_player_state().await != PlayerState::Playing
         {
             return;
         }
@@ -1303,8 +1378,9 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn emit_current_position(&self) {
-        if self.player.is_transitioning() || self.player.get_player_state() != PlayerState::Playing
+    async fn emit_current_position(&self) {
+        if self.player.is_transitioning()
+            || self.player.get_player_state().await != PlayerState::Playing
         {
             return;
         }

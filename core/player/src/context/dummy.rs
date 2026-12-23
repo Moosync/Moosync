@@ -77,7 +77,7 @@ impl AudioPlayerContext for DummyAudioPlayerContext {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> {
+    async fn get_volume(&self) -> Result<u8, PlayerError> {
         let guard = self.state.lock().unwrap();
         Ok(guard.volume)
     }
@@ -96,7 +96,7 @@ impl AudioPlayerContext for DummyAudioPlayerContext {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
         let guard = self.state.lock().unwrap();
         Ok(guard.state)
     }

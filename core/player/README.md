@@ -50,6 +50,36 @@ flowchart TD
     MP -.->|"once active track is playing, triggers next-song prefetch"| PFH
 ```
 
+## Audio Sink Health, Seek Guard & Recovery
+
+`RodioPlayerContext` owns all mutable audio playback state inside a single `tokio::sync::RwLock<AudioDeck>` (`OutputSink`, `active_player`, `crossfade_control`, `volume`, and `load_generation`). Async `get_player_state()` and `get_volume()` acquire `deck.read().await` instead of blocking Tokio worker threads, while mutations acquire `deck.write().await` (dropping the lock during slow `open_decoder()` / FFmpeg probing and guarding the final swap with `load_generation`).
+
+```mermaid
+flowchart TD
+    subgraph Disconnect["1. OS Stream Disconnect (AAudio / WASAPI / CoreAudio / ALSA)"]
+        ERR["cpal error_callback"] --> FATAL{"Fatal error?"}
+        FATAL -->|"DeviceChanged / Xrun / BackendError"| WARN["Log warning (keep sink)"]
+        FATAL -->|"DeviceNotAvailable / StreamInvalidated / HostUnavailable"| INV["SinkHealth.mark_invalidated()"]
+        INV --> PAUSE["Emit PlayerEvent::Pause(true)"]
+        INV --> STATE["get_player_state() -> Stopped"]
+    end
+
+    subgraph SeekGuard["2. Guarded seek()"]
+        SEEK["RodioPlayerContext::seek(pos)"] --> CHECK{"is_sink_invalidated()?"}
+        CHECK -->|"Yes"| FASTFAIL["Return Err(AudioDevice) immediately"]
+        CHECK -->|"No"| RACE["spawn_blocking(player.try_seek) raced with wait_invalidated() & 10s timeout"]
+        RACE -->|"Ok"| RESTORE["Restore active_player"]
+        RACE -->|"Invalidated / Timeout"| DETACH["Mark invalidated, detach dead stream on spawn_blocking, emit Pause(true)"]
+    end
+
+    subgraph Recover["3. Position-Preserving Recovery (PlayerHandler)"]
+        ACTION["User clicks Play or Seek"] --> ISSTOP{"get_player_state() == Stopped?"}
+        ISSTOP -->|"Yes"| POS["Save resume_pos (guard: 0 < pos < duration - 1s)"]
+        POS --> REOPEN["set_song_src() -> ensure_sink() drops dead sink & clears in-RAM PrefetchSlot (disk cache preserved)"]
+        REOPEN --> RESEEK["Seek to resume_pos (or requested pos) & resume / stay paused"]
+    end
+```
+
 ## Key Boundaries
 
 - **Resolution vs. Prefetch**: `SourceResolverHolder` tracks active resolutions so `PrefetchHandler` yields to the active song and resumes prefetching upcoming tracks once playback starts.

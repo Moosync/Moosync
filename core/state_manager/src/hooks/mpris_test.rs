@@ -215,7 +215,7 @@ impl AudioPlayerContext for SeekableTestPlayer {
     async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+    async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn seek(&self, pos: Duration) -> Result<(), PlayerError> {
@@ -232,7 +232,7 @@ impl AudioPlayerContext for SeekableTestPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+    async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
         Ok(*self.state.read().unwrap())
     }
 

@@ -7,7 +7,7 @@ use std::{
 use async_trait::async_trait;
 use extensions::ExtensionGroupExt;
 use extensions_proto::moosync::types::{
-    ExtensionProviderScope, PlayerState, ScrobbleRequest, player_event::Event as ProtoPlayerEvent,
+    ExtensionProviderScope, ScrobbleRequest, player_event::Event as ProtoPlayerEvent,
 };
 use futures::StreamExt;
 use player::PlayerHandler;
@@ -124,7 +124,7 @@ impl ScrobbleHook {
             .on_song_changed
             .listen(move |new_song| {
                 let now = Instant::now();
-                let is_playing = ph.get_player_state() == PlayerState::Playing as i32;
+                let is_playing = ph.player_data.is_playing();
                 let mut guard = session_lock.lock().unwrap();
                 *guard = new_song.map(|song| ScrobbleSession::new(song, is_playing, now));
             });

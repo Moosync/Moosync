@@ -5,7 +5,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use extensions_proto::moosync::types::{PlayerState, player_event::Event as ProtoPlayerEvent};
+use extensions_proto::moosync::types::player_event::Event as ProtoPlayerEvent;
 use player::PlayerHandler;
 use songs_proto::moosync::types::Song;
 use tracing::{Instrument, error};
@@ -107,7 +107,7 @@ impl AnalyticsHook {
             .on_song_changed
             .listen(move |new_song| {
                 let now = Instant::now();
-                let is_playing = ph.get_player_state() == PlayerState::Playing as i32;
+                let is_playing = ph.player_data.is_playing();
                 let previous = {
                     let mut guard = session_lock.lock().unwrap();
                     let prev = guard.take();

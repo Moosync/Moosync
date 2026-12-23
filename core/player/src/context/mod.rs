@@ -10,6 +10,8 @@ pub mod rodio;
 
 #[cfg(test)]
 mod mod_test;
+#[cfg(test)]
+mod rodio_test;
 
 #[cfg(any(test, feature = "test"))]
 pub use dummy::{DummyAudioPlayerContext, DummyPersistContext};

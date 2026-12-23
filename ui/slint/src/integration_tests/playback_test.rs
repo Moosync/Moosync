@@ -205,7 +205,7 @@ async fn do_playback_toggle_repeat(main_window: MainWindow, _state_manager: Stat
 async fn do_playback_volume_and_mute(main_window: MainWindow, state_manager: StateManager) {
     let _initial_volume = {
         let player_handler = state_manager.get_player_handler();
-        player_handler.get_volume()
+        player_handler.get_volume().await
     };
 
     main_window
@@ -216,7 +216,7 @@ async fn do_playback_volume_and_mute(main_window: MainWindow, state_manager: Sta
     let mut changed = false;
     while start.elapsed() < Duration::from_secs(5) {
         let ph = state_manager.get_player_handler();
-        if ph.get_volume() == 42 {
+        if ph.get_volume().await == 42 {
             changed = true;
             break;
         }
@@ -235,7 +235,7 @@ async fn do_playback_volume_and_mute(main_window: MainWindow, state_manager: Sta
     let mut muted = false;
     while start.elapsed() < Duration::from_secs(5) {
         let ph = state_manager.get_player_handler();
-        if ph.get_volume() == 0 {
+        if ph.get_volume().await == 0 {
             muted = true;
             break;
         }

@@ -9,6 +9,8 @@ pub mod sparse_file;
 mod cache_test;
 #[cfg(test)]
 mod hls_test;
+#[cfg(test)]
+mod http_test;
 
 use std::{
     collections::HashMap,

@@ -8,7 +8,7 @@ use std::{
 use async_trait::async_trait;
 use cache::CacheManager;
 use tokio::{
-    runtime::{Builder as RuntimeBuilder, Handle},
+    runtime::{Builder as RuntimeBuilder, Handle, RuntimeFlavor},
     sync::Notify,
     time::Instant as TokioInstant,
 };
@@ -127,7 +127,10 @@ fn spawn_downloader_task(
     on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
     use_dedicated_thread: bool,
 ) {
-    if !use_dedicated_thread && let Ok(handle) = Handle::try_current() {
+    if !use_dedicated_thread
+        && let Ok(handle) = Handle::try_current()
+        && handle.runtime_flavor() == RuntimeFlavor::MultiThread
+    {
         handle.spawn(
             async move {
                 run_downloader(url, cache_key, start_ms, shared, on_status_changed).await;

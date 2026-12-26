@@ -84,7 +84,7 @@ fn test_buffered_source_try_seek_flushes_old_chunks_and_seeks() {
 
 #[test]
 fn test_buffered_source_preserves_metadata() {
-    let source = SyntheticSource::new(48_000, 2, 48_000);
+    let source = SyntheticSource::new(96_000, 2, 48_000);
 
     let buffered = BufferedSource::new(source);
 

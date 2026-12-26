@@ -298,14 +298,14 @@ fn test_session_uses_time_range_when_ms_fields_missing() {
     let init_header = MediaHeader {
         header_id: Some(0),
         itag: Some(140),
-        lmt: Some(1_700_000_000_000_000),
+        lmt: Some(1000),
         is_initialization_segment: Some(true),
         ..Default::default()
     };
     let seg_header = MediaHeader {
         header_id: Some(1),
         itag: Some(140),
-        lmt: Some(1_700_000_000_000_000),
+        lmt: Some(1000),
         is_initialization_segment: Some(false),
         segment_num: Some(1),
         time_range: Some(TimeRange {
@@ -366,14 +366,14 @@ fn test_session_new_at_tracks_seek_start_ms_and_buffered_range() {
     let init_header = MediaHeader {
         header_id: Some(0),
         itag: Some(140),
-        lmt: Some(1_700_000_000_000_000),
+        lmt: Some(1000),
         is_initialization_segment: Some(true),
         ..Default::default()
     };
     let seg_header = MediaHeader {
         header_id: Some(1),
         itag: Some(140),
-        lmt: Some(1_700_000_000_000_000),
+        lmt: Some(1000),
         is_initialization_segment: Some(false),
         segment_num: Some(10),
         start_ms: Some(90_000),

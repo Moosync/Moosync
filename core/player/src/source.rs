@@ -65,6 +65,7 @@ pub(crate) fn get_cached_expired_src<'a>(
     None
 }
 
+#[derive(Debug)]
 pub struct FallbackResolution {
     pub extension: Option<String>,
     pub response: PlaybackDetailsRequestedResponse,
@@ -162,31 +163,6 @@ impl SourceResolverHolder {
         resolver.resolve(song, is_prefetch).await.map_err(|e| {
             PlayerError::PlaybackUrlResolutionFailed(format!("Resolver failed: {}", e))
         })
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn resolve_fallback(
-        &self,
-        song: &Song,
-        is_prefetch: bool,
-    ) -> Result<PlaybackDetailsRequestedResponse, PlayerError> {
-        let resolver = {
-            let resolver_lock = self.resolver.lock().unwrap();
-            let Some(ref resolver) = *resolver_lock else {
-                return Err(PlayerError::PlaybackUrlResolutionFailed(
-                    "Resolver not set".to_string(),
-                ));
-            };
-            resolver.clone()
-        };
-        let _guard = (!is_prefetch).then(|| ActiveResolutionGuard::enter(&self.active_resolutions));
-        tracing::debug!("Resolving fallback playback details for song: {:?}", song);
-        resolver
-            .resolve_fallback(song, is_prefetch)
-            .await
-            .map_err(|e| {
-                PlayerError::PlaybackUrlResolutionFailed(format!("Resolver failed: {}", e))
-            })
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

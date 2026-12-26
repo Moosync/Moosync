@@ -25,7 +25,7 @@ use wiremock::{
 use super::{
     SabrError,
     config::SabrConfig,
-    fetcher::{SabrCancelToken, SabrSegmentSink, stream_sabr_audio, stream_sabr_audio_at},
+    fetcher::{SabrCancelToken, SabrSegmentSink, stream_sabr_audio_at},
 };
 
 struct CollectingSink {
@@ -155,7 +155,7 @@ async fn test_fetcher_streams_across_multiple_requests_and_redirects() {
     let mut sink = CollectingSink { bytes: Vec::new() };
     let cancel = Arc::new(SabrCancelToken::new());
 
-    let result = stream_sabr_audio(&config, &mut sink, cancel).await;
+    let result = stream_sabr_audio_at(&config, 0, &mut sink, cancel).await;
 
     assert!(result.is_ok());
     assert_eq!(sink.bytes, b"init-seg1-seg2");
@@ -173,7 +173,8 @@ async fn test_fetcher_reports_http_and_sabr_errors() {
     let config = test_config(&format!("{}/sabr", server.uri()));
     let mut sink = CollectingSink { bytes: Vec::new() };
 
-    let http_err = stream_sabr_audio(&config, &mut sink, Arc::new(SabrCancelToken::new())).await;
+    let http_err =
+        stream_sabr_audio_at(&config, 0, &mut sink, Arc::new(SabrCancelToken::new())).await;
 
     assert!(matches!(http_err, Err(SabrError::Http(_))));
 
@@ -196,7 +197,7 @@ async fn test_fetcher_reports_http_and_sabr_errors() {
     let err_config = test_config(&format!("{}/sabr", server_err.uri()));
 
     let sabr_err =
-        stream_sabr_audio(&err_config, &mut sink, Arc::new(SabrCancelToken::new())).await;
+        stream_sabr_audio_at(&err_config, 0, &mut sink, Arc::new(SabrCancelToken::new())).await;
 
     assert!(matches!(sabr_err, Err(SabrError::ServerError { .. })));
 
@@ -218,8 +219,9 @@ async fn test_fetcher_reports_http_and_sabr_errors() {
         .await;
     let rejected_config = test_config(&format!("{}/sabr", server_rejected.uri()));
 
-    let rejected_err = stream_sabr_audio(
+    let rejected_err = stream_sabr_audio_at(
         &rejected_config,
+        0,
         &mut sink,
         Arc::new(SabrCancelToken::new()),
     )
@@ -255,7 +257,8 @@ async fn test_fetcher_aborts_after_stall_limit() {
     let config = test_config(&format!("{}/sabr", server.uri()));
     let mut sink = CollectingSink { bytes: Vec::new() };
 
-    let result = stream_sabr_audio(&config, &mut sink, Arc::new(SabrCancelToken::new())).await;
+    let result =
+        stream_sabr_audio_at(&config, 0, &mut sink, Arc::new(SabrCancelToken::new())).await;
 
     assert_eq!(result, Err(SabrError::Stalled));
     assert_eq!(hits.load(Ordering::SeqCst), 3);

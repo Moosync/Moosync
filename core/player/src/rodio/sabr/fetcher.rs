@@ -57,7 +57,7 @@ pub trait SabrSegmentSink: Send {
 }
 
 /// Cancellation handle shared between a SABR consumer and
-/// [`stream_sabr_audio`].
+/// [`stream_sabr_audio_at`].
 pub struct SabrCancelToken {
     cancelled: AtomicBool,
     notify: Notify,
@@ -203,17 +203,6 @@ async fn execute_sabr_round_trip(
         redirect_url,
         end_of_track,
     })
-}
-
-/// Streams a complete SABR audio track into `sink` until EOF, cancellation, or
-/// error.
-#[tracing::instrument(level = "debug", skip_all)]
-pub async fn stream_sabr_audio(
-    config: &SabrConfig,
-    sink: &mut dyn SabrSegmentSink,
-    cancel: Arc<SabrCancelToken>,
-) -> Result<(), SabrError> {
-    stream_sabr_audio_at(config, 0, sink, cancel).await
 }
 
 /// Streams a SABR audio track into `sink` starting from `start_ms`.

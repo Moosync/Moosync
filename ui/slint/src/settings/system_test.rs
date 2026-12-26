@@ -93,7 +93,7 @@ async fn test_system_page_handler_refresh_preferences(
     SystemPageHandler::refresh_preferences(main_window.as_weak(), state_manager.clone()).await;
 
     let items = main_window.global::<AppPreferences>().get_system_items();
-    assert_eq!(items.row_count(), 9);
+    assert_eq!(items.row_count(), 13);
 }
 
 #[rstest]

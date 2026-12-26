@@ -7,7 +7,10 @@ use preferences::keys::{
     PreferenceItemExt, SCAN_INTERVAL, SCAN_THREADS, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
 };
 use preferences_proto::moosync::types::PreferenceItem;
-use slint::{ComponentHandle, Model, ModelRc, platform::PointerEventButton};
+use slint::{
+    ComponentHandle, LogicalPosition, Model, ModelRc,
+    platform::{PointerEventButton, WindowEvent},
+};
 use slint_app::{
     AppCallbacks, AppPreferences, ExtensionsPreferenceProps, MainWindow, PreferenceChange,
     SettingsPages, SettingsState, WindowInfo,
@@ -35,7 +38,7 @@ async fn do_preference_paths_list(
 
     let paths_loaded = wait_until(|| {
         let items = main_window.global::<AppPreferences>().get_paths_items();
-        items.row_count() == 9
+        items.row_count() == 8
     })
     .await;
     assert!(paths_loaded);
@@ -177,7 +180,7 @@ async fn do_preference_system_bool(
 
     let system_loaded = wait_until(|| {
         let items = main_window.global::<AppPreferences>().get_system_items();
-        items.row_count() == 9
+        items.row_count() == 13
     })
     .await;
     assert!(system_loaded);
@@ -641,6 +644,17 @@ async fn do_custom_titlebar_toggle(main_window: MainWindow, state_manager: State
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+fn scroll_settings_page(main_window: &MainWindow, delta_y: f32) {
+    main_window
+        .window()
+        .dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(1100.0, 540.0),
+            delta_x: 0.0,
+            delta_y,
+        });
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 async fn do_preference_components_wrap_within_width(
     main_window: MainWindow,
     _state_manager: StateManager,
@@ -657,6 +671,18 @@ async fn do_preference_components_wrap_within_width(
     main_window
         .global::<AppCallbacks>()
         .invoke_settings_active_page_changed(SettingsPages::System);
+
+    let system_ready = wait_until(|| {
+        main_window.global::<SettingsState>().get_settings_mounted()
+            && main_window
+                .global::<AppPreferences>()
+                .get_system_items()
+                .row_count()
+                == 13
+    })
+    .await;
+    assert!(system_ready);
+    scroll_settings_page(&main_window, -2400.0);
 
     let system_loaded = wait_until(|| {
         ElementHandle::find_by_accessible_label(&main_window, "Language")
@@ -706,6 +732,7 @@ async fn do_preference_components_wrap_within_width(
     main_window
         .global::<AppPreferences>()
         .set_system_items(ModelRc::new(slint::VecModel::from(items)));
+    scroll_settings_page(&main_window, 2400.0);
 
     let wrapped_loaded = wait_until(|| {
         ElementHandle::find_by_accessible_label(&main_window, dropdown_label)
@@ -742,9 +769,21 @@ async fn do_language_dropdown_ui_selection(main_window: MainWindow, state_manage
         .global::<AppCallbacks>()
         .invoke_settings_active_page_changed(SettingsPages::System);
 
+    let system_ready = wait_until(|| {
+        main_window.global::<SettingsState>().get_settings_mounted()
+            && main_window
+                .global::<AppPreferences>()
+                .get_system_items()
+                .row_count()
+                == 13
+    })
+    .await;
+    assert!(system_ready);
+    scroll_settings_page(&main_window, -2400.0);
+
     let system_loaded = wait_until(|| {
         let items = main_window.global::<AppPreferences>().get_system_items();
-        items.row_count() == 9
+        items.row_count() == 13
             && ElementHandle::find_by_accessible_label(&main_window, "Language")
                 .next()
                 .is_some()

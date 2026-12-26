@@ -68,7 +68,7 @@ pub mod integration {
     use std::{
         env, fs,
         path::{Path, PathBuf},
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     use extensions_proto::moosync::types::{
@@ -77,9 +77,15 @@ pub mod integration {
     };
     use futures::FutureExt;
     use player_proto::moosync::types::RepeatMode;
-    use preferences::keys::CUSTOM_TITLEBAR;
+    use preferences::keys::{CUSTOM_TITLEBAR, EXTENSION_REGISTRIES, THEME_REGISTRIES};
+    use preferences_proto::moosync::types::{
+        PreferenceItem, PreferenceValue, StringList, preference_value,
+    };
     use prost::Message;
-    use slint::{ComponentHandle, ModelRc, VecModel};
+    use slint::{
+        ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, VecModel,
+        platform::{Key, PointerEventButton, WindowEvent},
+    };
     use songs_proto::moosync::types::{
         Album, Artist, Genre, GetSongOptions, InnerSong, Playlist, SearchableSong, Song, SongType,
     };
@@ -89,10 +95,10 @@ pub mod integration {
     use crate::{
         AccountsProps, AlbumContentPageProps, AlbumsPageProps, AllSongsPageProps, AppCallbacks,
         ArtistContentPageProps, ArtistsPageProps, ExtensionDetailsState, ExtensionsPageProps,
-        ExtensionsPreferenceProps, GenreContentPageProps, MainWindow, OAuthState, Pages,
-        PlayerProps, PlaylistContentPageProps, PlaylistsPageProps, QueuePageProps,
-        SavePlaylistState, SaveThemeState, SearchPageProps, SettingsPages, SettingsState,
-        SongModel, ThemesPageProps, WebviewLoginState, WindowInfo, setup_ui,
+        ExtensionsPreferenceProps, GenreContentPageProps, LogoutConfirmState, MainWindow,
+        OAuthState, Pages, PlayerProps, PlaylistContentPageProps, PlaylistsPageProps,
+        QueuePageProps, SavePlaylistState, SaveThemeState, SearchPageProps, SettingsPages,
+        SettingsState, SongModel, ThemesPageProps, WebviewLoginState, WindowInfo, setup_ui,
         test_utils::state_manager_fixture,
     };
     pub use crate::{integration_test, parameterized_test};
@@ -193,6 +199,7 @@ pub mod integration {
             }
             let _ = ext_handler.find_new_extensions().await;
         });
+        ext_handler.set_remote_manifests(Vec::new());
         ext_handler.trigger_extensions_updated();
         ext_handler.trigger_accounts_updated(None);
         ext_handler.trigger_preferences_updated(String::new());
@@ -238,6 +245,33 @@ pub mod integration {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn reset_test_ui(main_window: &MainWindow) {
+        let dismiss_pos = LogicalPosition::new(1.0, 100.0);
+        let window = main_window.window();
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: dismiss_pos,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: dismiss_pos,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Escape.into(),
+        });
+        main_window.global::<WindowInfo>().set_is_maximized(false);
+        window.set_maximized(false);
+        window.set_size(PhysicalSize::new(1920, 1080));
+        main_window.global::<WindowInfo>().set_window_width(1920.0);
+        main_window.global::<WindowInfo>().set_window_height(1080.0);
+        main_window
+            .global::<AccountsProps>()
+            .set_show_accounts(false);
+        main_window
+            .global::<LogoutConfirmState>()
+            .set_show_modal(false);
         main_window
             .global::<SettingsState>()
             .set_show_settings(false);
@@ -291,6 +325,9 @@ pub mod integration {
         main_window
             .global::<QueuePageProps>()
             .set_queue(ModelRc::new(VecModel::default()));
+        main_window
+            .global::<QueuePageProps>()
+            .set_autoplay_queue(ModelRc::new(VecModel::default()));
         main_window
             .global::<AccountsProps>()
             .set_accounts(ModelRc::new(VecModel::default()));
@@ -429,8 +466,8 @@ pub mod integration {
     where
         F: FnMut() -> bool,
     {
-        let iterations = (timeout.as_millis() / 10).max(1);
-        for _ in 0..iterations {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
             if condition() {
                 return true;
             }
@@ -453,8 +490,8 @@ pub mod integration {
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = bool>,
     {
-        let iterations = (timeout.as_millis() / 10).max(1);
-        for _ in 0..iterations {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
             if condition().await {
                 return true;
             }
@@ -480,7 +517,27 @@ pub mod integration {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn setup_test_context(state_manager: &StateManager) { state_manager.setup().await; }
+    pub async fn setup_test_context(state_manager: &StateManager) {
+        let preferences = state_manager.get_preference_config();
+        for registry in [&*EXTENSION_REGISTRIES, &*THEME_REGISTRIES] {
+            if let Err(err) = preferences.save(PreferenceItem {
+                id: registry.id.clone(),
+                value: Some(PreferenceValue {
+                    value: Some(preference_value::Value::ListValue(StringList {
+                        values: Vec::new(),
+                    })),
+                }),
+                ..registry.clone()
+            }) {
+                tracing::error!(
+                    "Failed to clear default registry {} in test setup: {:?}",
+                    registry.id,
+                    err
+                );
+            }
+        }
+        state_manager.setup().await;
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn create_test_song(id: &str, title: &str, album: &str, artist: &str) -> Song {

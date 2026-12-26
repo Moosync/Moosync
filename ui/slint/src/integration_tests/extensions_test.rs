@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use i_slint_backend_testing::ElementHandle;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, LogicalPosition, Model, ModelRc, VecModel, platform::WindowEvent};
 use slint_app::{
     AlbumContentPageProps, AlbumModel, AlbumsPageProps, AllSongsPageProps, AppCallbacks, AppProps,
     ArtistContentPageProps, ArtistModel, ArtistsPageProps, ExtensionDetailsState,
@@ -973,6 +973,14 @@ async fn do_extension_details_modal_lifecycle(
     })
     .await;
     assert!(song_menu_scope_found);
+
+    main_window
+        .window()
+        .dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(960.0, 540.0),
+            delta_x: 0.0,
+            delta_y: -400.0,
+        });
 
     let playlist_menu_scope_found = wait_until(|| {
         ElementHandle::find_by_accessible_label(&main_window, "Scope: Playlist Context Menu")

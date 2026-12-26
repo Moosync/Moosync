@@ -233,7 +233,7 @@ async fn do_search_extension_integration(main_window: MainWindow, state_manager:
 
     main_window
         .global::<AppCallbacks>()
-        .invoke_search_term_changed("Test".into());
+        .invoke_search_submitted("Test".into());
 
     let searched = wait_until(|| {
         let results = main_window
@@ -557,7 +557,7 @@ async fn do_search_extension_pills_appear_immediately(
 
     main_window
         .global::<AppCallbacks>()
-        .invoke_search_term_changed("Test".into());
+        .invoke_search_submitted("Test".into());
 
     let searched = wait_until(|| {
         let results = main_window
@@ -787,7 +787,7 @@ async fn do_search_extension_album_with_scope_enables_provider(
 
     main_window
         .global::<AppCallbacks>()
-        .invoke_search_term_changed("Test".into());
+        .invoke_search_submitted("Test".into());
 
     let searched = wait_until(|| {
         let results = main_window

@@ -583,6 +583,17 @@ fn copy_extension_files(src_path: &Path, dest_path: &Path) {
                 let perms = std::fs::Permissions::from_mode(0o600);
                 std::fs::set_permissions(&dest, perms).unwrap();
             }
+        } else if path.is_dir() {
+            let nested_manifest = path.join("manifest.pb");
+            if nested_manifest.is_file() {
+                let dest = dest_path.join("manifest.pb");
+                std::fs::copy(&nested_manifest, &dest).unwrap();
+                #[cfg(unix)]
+                {
+                    let perms = std::fs::Permissions::from_mode(0o600);
+                    std::fs::set_permissions(&dest, perms).unwrap();
+                }
+            }
         }
     }
 }

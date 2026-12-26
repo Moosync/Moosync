@@ -3,14 +3,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use assertables::{assert_err, assert_ok, assert_some_eq_x};
+use assertables::{assert_err, assert_not_empty, assert_ok, assert_some_eq_x};
 use rstest::{fixture, rstest};
 use tempdir::TempDir;
 use themes_proto::moosync::types::{ThemeDetails, ThemeItem};
 use tracing_test::traced_test;
-use types::prelude::ThemeItemExt;
 
-use crate::themes::ThemeHolder;
+use crate::{ThemeExt, ThemeItemExt, themes::ThemeHolder};
 
 struct TestThemeContext {
     pub _temp_dir: TempDir,
@@ -234,4 +233,15 @@ async fn test_theme_get_themes_manifest(theme_context: TestThemeContext) {
 
     assert_ok!(manifest.as_ref());
     assert!(manifest.unwrap().is_empty());
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_theme_ext_default() {
+    let theme_details = ThemeDetails::default();
+
+    let theme_item = theme_details.get_theme_item_or_default();
+
+    assert_not_empty!(theme_item.primary);
 }

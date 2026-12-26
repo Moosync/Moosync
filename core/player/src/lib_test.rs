@@ -3142,3 +3142,12 @@ async fn test_seek_reloads_when_stopped_and_stays_paused() {
     assert!(matches!(recorded_events.first(), Some(Event::Loading(_))));
     assert!(matches!(recorded_events.last(), Some(Event::Pause(true))));
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_should_enable_dummy_player() {
+    let enabled = crate::should_enable_dummy_player();
+
+    assert!(enabled);
+}

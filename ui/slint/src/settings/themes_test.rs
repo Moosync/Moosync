@@ -4,9 +4,9 @@ use preferences::keys::{ACTIVE_THEME_ID, CUSTOM_TITLEBAR, PreferenceItemExt, THE
 use preferences_proto::moosync::types::{PreferenceValue, preference_value};
 use rstest::rstest;
 use slint::{ComponentHandle, Model};
+use themes::ThemeItemExt;
 use themes_proto::moosync::types::{ThemeDetails, ThemeItem, ThemeManifest};
 use tracing_test::traced_test;
-use types::prelude::ThemeItemExt;
 
 use crate::{
     MainWindow, ThemesPageProps, WindowInfo,

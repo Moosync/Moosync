@@ -7,12 +7,10 @@ use std::{
 };
 
 use extensions_proto::moosync::types::ExtensionManifest;
+use image_utils::{download_and_save_image, find_cached_or_local_path};
 use tokio::runtime::Handle;
 use tracing::Instrument;
-use types::{
-    image::{download_and_save_image, find_cached_or_local_path},
-    subscription::SubscriberList,
-};
+use types::subscription::SubscriberList;
 use url::Url;
 
 #[tracing::instrument(level = "trace", skip_all)]

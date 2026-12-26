@@ -42,7 +42,7 @@ fi
 
 if [[ "$RUN_CLIPPY" = true ]]; then
   echo "==> Running Bazel Clippy aspect to emit diagnostics..."
-  bazel build --@rules_rust//rust/settings:clippy_output_diagnostics=true --output_groups=+clippy_output //:core_tests
+  bazel build --config=sonar //:core_tests
 fi
 
 echo "==> Collecting test coverage..."

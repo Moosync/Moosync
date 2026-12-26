@@ -12,9 +12,14 @@ rust_library(
         "src/themes.rs",
         "src/themes_test.rs",
     ],
+    compile_data = [
+        "//ui/slint:src/constants.slint",
+        "//ui/slint:src/constants_mobile.slint",
+    ],
     crate_root = "src/lib.rs",
     proc_macro_deps = [
         "//core/plugin_macro",
+        "//core/theme_macro",
     ],
     visibility = ["//visibility:public"],
     deps = [

@@ -1,7 +1,6 @@
 pub mod canvaz;
 pub mod debounce;
 pub mod errors;
-pub mod image;
 pub mod player;
 pub mod plugin;
 pub mod preferences;
@@ -12,8 +11,6 @@ pub mod window;
 
 #[cfg(test)]
 mod debounce_test;
-#[cfg(test)]
-mod image_test;
 #[cfg(test)]
 mod lib_test;
 #[cfg(test)]
@@ -41,7 +38,6 @@ pub mod prelude {
         Album, Artist, EntityResult, Genre, InnerSong, Lyrics, PlaybackUrl, Playlist, Song,
         SongType, entity_result,
     };
-    use themes_proto::moosync::types::{ThemeDetails, ThemeItem};
 
     use crate::errors::TypesError;
 
@@ -50,10 +46,6 @@ pub mod prelude {
         fn get_artists(self) -> Option<Vec<Artist>>;
         fn get_genres(self) -> Option<Vec<Genre>>;
         fn get_playlists(self) -> Option<Vec<Playlist>>;
-    }
-
-    pub trait ThemeExt {
-        fn get_theme_item_or_default(&self) -> ThemeItem;
     }
 
     pub trait InnerSongExt {
@@ -263,17 +255,6 @@ pub mod prelude {
             self.album
                 .as_ref()
                 .and_then(|a| a.album_name.as_deref().map(Cow::Borrowed))
-        }
-    }
-
-    #[cfg(not(target_os = "android"))]
-    theme_macro::generate_theme_impl!("ui/slint/src/constants.slint");
-    #[cfg(target_os = "android")]
-    theme_macro::generate_theme_impl!("ui/slint/src/constants_mobile.slint");
-
-    impl ThemeExt for ThemeDetails {
-        fn get_theme_item_or_default(&self) -> ThemeItem {
-            self.theme.clone().unwrap_or_else(get_default_theme_item)
         }
     }
 

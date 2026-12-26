@@ -168,11 +168,6 @@ pub enum PlayerError {
     Custom(String),
 }
 
-impl From<rodio::DeviceSinkError> for PlayerError {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn from(e: rodio::DeviceSinkError) -> Self { PlayerError::AudioDevice(e.to_string()) }
-}
-
 pub trait PlayerEventExt {
     fn to_player_state(&self) -> Option<PlayerState>;
 }

@@ -7,6 +7,7 @@ rust_test(
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/default:sample_extension_msxt",
     ],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         "@crates//:assertables",
         "@crates//:rstest",
@@ -59,6 +60,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//core/cache",
+        "//core/image_utils",
         "//core/logging",
         "//core/types",
         "//core/database",

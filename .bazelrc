@@ -2,11 +2,15 @@ common --enable_platform_specific_config
 # Use nightly rustc by default
 common --@rules_rust//rust/toolchain/channel=stable
 common --experimental_isolated_extension_usages
+common --incompatible_enable_proto_toolchain_resolution
 common --action_env=CARGO_PKG_AUTHORS=Moosync --action_env=CARGO_PKG_DESCRIPTION= --action_env=CARGO_PKG_HOMEPAGE= --action_env=CARGO_PKG_LICENSE= --action_env=CARGO_PKG_REPOSITORY= --action_env=CARGO_MANIFEST_LINKS="https://github.com/Moosync/Moosync"
 common:linux --repo_env=BAZEL_CONLYOPTS="-std=gnu17"
 common:linux --incompatible_strict_action_env
 startup --windows_enable_symlinks
 build --enable_runfiles
+build --remote_cache_async
+build --@rules_python//python/config_settings:precompile=force_disabled
+build --incompatible_default_to_explicit_init_py
 build:windows --spawn_strategy=local
 # common --registry=https://raw.githubusercontent.com/bazelbuild/bazel-central-registry/main
 
@@ -18,12 +22,13 @@ build --@rules_rust//rust/settings:rustfmt.toml=//:rustfmt.toml
 
 
 coverage --experimental_fetch_all_coverage_outputs
-build --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect
-build --output_groups=+clippy_checks
 build --@rules_rust//rust/settings:extra_rustc_flag=-Aunused_braces
-build --@rules_rust//rust/settings:rustc_output_diagnostics=true --output_groups=+rust_lib_rustc_output,+rust_metadata_rustc_output
+
+build:clippy --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect
+build:clippy --output_groups=+clippy_checks
 
 # SonarQube & Clippy diagnostics collection config
+build:sonar --config=clippy
 build:sonar --@rules_rust//rust/settings:clippy_output_diagnostics=true
 build:sonar --output_groups=+clippy_output
 
@@ -63,19 +68,12 @@ build --tool_java_runtime_version=remotejdk_17
 build:android_x86_64 --platforms=//:android_x86_64
 build:android_x86_64 --@rules_rust//rust/settings:extra_rustc_flag=-Clink-arg=-Lexternal/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/21/lib/linux
 build:android_x86_64 --@rules_rust//rust/settings:extra_rustc_flag=-Clink-arg=-lclang_rt.builtins-x86_64-android
-build:android_x86_64 --@rules_python//python/config_settings:precompile=force_disabled
 build:android_arm64 --platforms=//:android_arm64
-build:android_arm64 --@rules_python//python/config_settings:precompile=force_disabled
 build:linux_x86_64 --platforms=//:linux_x86_64
 build:linux --linkopt=-fuse-ld=lld
-test:linux --linkopt=-fuse-ld=lld
-coverage:linux --linkopt=-fuse-ld=lld
 build:windows_x86_64 --platforms=//:windows_x86_64_gnu
 build:windows_x86_64 --@rules_rust//rust/settings:extra_rustc_env=PATH=external/+_repo_rules2+mingw_compiler_files/bin:/usr/bin:/bin
 build:windows_x86_64 --@rules_rust//rust/settings:extra_rustc_flag=-Cdlltool=${pwd}/external/+_repo_rules2+mingw_compiler_files/bin/llvm-dlltool
-
-# Enable test features only during test execution
-test --define=moosync_test=true
 
 # Per-contributor overrides (gitignored). See .bazelrc.local.example.
 try-import %workspace%/.bazelrc.local

@@ -1,9 +1,9 @@
 import os
 
 try:
-    from tools.instrument_common import FN_START_RE, IGNORE_DIRECTIVE_RE, transform_rs_files
+    from tools.lint.instrument_common import FN_START_RE, IGNORE_DIRECTIVE_RE, transform_rs_files
 except ImportError:
-    from instrument_common import FN_START_RE, IGNORE_DIRECTIVE_RE, transform_rs_files
+    from lint.instrument_common import FN_START_RE, IGNORE_DIRECTIVE_RE, transform_rs_files
 
 def instrument_file(lines):
     new_lines = []

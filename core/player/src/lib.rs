@@ -39,7 +39,7 @@ use std::{
 pub use autoplay::{AutoplayHandler, AutoplayResolver};
 pub use cache::{DiskAudioCacheContext, NoopAudioCacheContext};
 pub use context::{AudioPlayerContext, RodioPlayerContext};
-#[cfg(any(test, feature = "test"))]
+#[cfg(any(test, debug_assertions))]
 pub use context::{DummyAudioPlayerContext, DummyPersistContext};
 use extensions_proto::moosync::types::{LoadingEvent, PlayerState, player_event::Event};
 pub use mux_player::{MuxPlayer, ResolvedSongDetails};
@@ -212,18 +212,26 @@ fn is_stale_ended_track(ended_track_id: &str, player_data: &PlayerDataState) -> 
     false
 }
 
+#[cfg(any(test, debug_assertions))]
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn should_enable_dummy_player() -> bool {
+    if cfg!(test) {
+        return true;
+    }
+    std::env::var_os("MOOSYNC_ENABLE_DUMMY_PLAYER").is_some()
+}
+
 #[plugin_macro::generate]
 impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
-        Self::new_with_contexts(
-            vec![
-                Arc::new(RodioPlayerContext::new()),
-                #[cfg(any(test, feature = "test"))]
-                Arc::new(DummyAudioPlayerContext::new()),
-            ],
-            Box::new(FilePersist::new(data_dir)),
-        )
+        let mut contexts: Vec<Arc<dyn AudioPlayerContext>> =
+            vec![Arc::new(RodioPlayerContext::new())];
+        #[cfg(any(test, debug_assertions))]
+        if should_enable_dummy_player() {
+            contexts.push(Arc::new(DummyAudioPlayerContext::new()));
+        }
+        Self::new_with_contexts(contexts, Box::new(FilePersist::new(data_dir)))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -1045,12 +1053,14 @@ impl Plugin for PlayerHandler {
         #[cfg(not(target_os = "android"))]
         let rodio_ctx = RodioPlayerContext::new();
 
+        let mut contexts: Vec<Arc<dyn AudioPlayerContext>> = vec![Arc::new(rodio_ctx)];
+        #[cfg(any(test, debug_assertions))]
+        if should_enable_dummy_player() {
+            contexts.push(Arc::new(DummyAudioPlayerContext::new()));
+        }
+
         let ph = PlayerHandler::new_with_contexts(
-            vec![
-                Arc::new(rodio_ctx),
-                #[cfg(any(test, feature = "test"))]
-                Arc::new(DummyAudioPlayerContext::new()),
-            ],
+            contexts,
             Box::new(FilePersist::new(context.data_dir.clone())),
         );
 

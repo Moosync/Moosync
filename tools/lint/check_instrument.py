@@ -16,7 +16,7 @@ GLOBAL_BIND_RE = re.compile(r'\blet\s+(?:mut\s+)?(\w+)\s*=\s*[^;]*\.(?:global::<
 SLINT_ON_CALL_RE = re.compile(r'(\w+|\))\s*(?:\n\s*)?\.on_(\w+)\s*\(')
 
 try:
-    from tools.instrument_common import is_valid_rs_file, get_all_rs_files, IGNORE_DIRECTIVE_RE
+    from tools.lint.instrument_common import is_valid_rs_file, get_all_rs_files, IGNORE_DIRECTIVE_RE
 except ImportError:
     from instrument_common import is_valid_rs_file, get_all_rs_files, IGNORE_DIRECTIVE_RE
 
@@ -312,13 +312,38 @@ def check_file(filepath, rel_path="", slint_callbacks=None):
     missing.sort(key=lambda x: x[0])
     return missing
 
+def resolve_target_files(project_root, cli_args):
+    if not cli_args:
+        return get_all_rs_files(project_root)
+
+    target_files = []
+    for raw_arg in cli_args:
+        abs_path = raw_arg if os.path.isabs(raw_arg) else os.path.join(project_root, raw_arg)
+        rel_path = os.path.relpath(abs_path, project_root)
+        norm_rel = rel_path.replace(os.sep, "/")
+        if not (norm_rel.startswith("core/") or norm_rel.startswith("ui/slint/src/")):
+            continue
+        root, file_name = os.path.split(abs_path)
+        if is_valid_rs_file(root, file_name):
+            target_files.append(rel_path)
+    return target_files
+
+
 def main():
     has_errors = False
     project_root = os.environ.get("BUILD_WORKSPACE_DIRECTORY", os.getcwd())
     slint_callbacks = collect_slint_callbacks(project_root)
-    
-    print("Checking recursively all .rs files for #[tracing::instrument], .in_current_span(), .instrument(), and slint_cb!()...")
-    target_files = get_all_rs_files(project_root)
+    cli_args = sys.argv[1:]
+
+    if cli_args:
+        target_files = resolve_target_files(project_root, cli_args)
+        if not target_files:
+            print("Success: No checkable .rs files specified.")
+            sys.exit(0)
+        print(f"Checking {len(target_files)} .rs file(s) for #[tracing::instrument], .in_current_span(), .instrument(), and slint_cb!()...")
+    else:
+        print("Checking recursively all .rs files for #[tracing::instrument], .in_current_span(), .instrument(), and slint_cb!()...")
+        target_files = get_all_rs_files(project_root)
     
     for rel_path in target_files:
         full_path = os.path.join(project_root, rel_path)

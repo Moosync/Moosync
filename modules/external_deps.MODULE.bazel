@@ -160,6 +160,36 @@ toolchain(
     urls = ["https://github.com/mstorsjo/llvm-mingw/releases/download/20260602/llvm-mingw-20260602-ucrt-ubuntu-22.04-x86_64.tar.xz"],
 )
 
+http_archive(
+    name = "slint_fmt_src",
+    build_file_content = """
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+rust_library(
+    name = "slint_fmt_lib",
+    srcs = [
+        "lib.rs",
+        "fmt.rs",
+        "fmt/fmt.rs",
+        "fmt/tool.rs",
+        "fmt/writer.rs",
+    ],
+    crate_root = "lib.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:i-slint-compiler",
+        "@crates//:tracing",
+    ],
+)
+""",
+    patch_cmds = ["printf 'pub mod fmt;\\n' > lib.rs"],
+    sha256 = "b56e74593d2c5c5e0a089f1392b6460ff0a222285a4cb2f30bbd688a84f2db0d",
+    strip_prefix = "slint-lsp-1.19.0",
+    type = "tar.gz",
+    urls = ["https://static.crates.io/crates/slint-lsp/slint-lsp-1.19.0.crate"],
+)
+
 register_toolchains("@mingw_compiler_files//:mingw_cc_toolchain")
 
 register_toolchains(

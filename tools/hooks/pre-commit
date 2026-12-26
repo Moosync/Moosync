@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+mapfile -t STAGED_FILES < <(git diff --cached --name-only --diff-filter=ACM)
+if [[ ${#STAGED_FILES[@]} -eq 0 ]]; then
+  exit 0
+fi
+
+RS_FILES=()
+SLINT_FILES=()
+BAZEL_FILES=()
+PROTO_FILES=()
+MODULE_CHANGED=false
+
+for file in "${STAGED_FILES[@]}"; do
+  case "$file" in
+    MODULE.bazel|modules/*.MODULE.bazel)
+      MODULE_CHANGED=true
+      BAZEL_FILES+=("$file")
+      ;;
+    *.rs)
+      RS_FILES+=("$file")
+      ;;
+    *.slint)
+      SLINT_FILES+=("$file")
+      ;;
+    *BUILD|*BUILD.bazel|*WORKSPACE|*WORKSPACE.bazel|*.bzl|*.bazel)
+      BAZEL_FILES+=("$file")
+      ;;
+    *.proto)
+      PROTO_FILES+=("$file")
+      ;;
+  esac
+done
+
+if [[ "$MODULE_CHANGED" = true ]]; then
+  echo "==> Checking MODULE.bazel git overrides..."
+  bazel run //tools:check_git_override
+fi
+
+check_formatted() {
+  local target="$1"
+  shift
+  local files=("$@")
+  echo "==> Formatting with ${target}..."
+  bazel run "$target" -- "${files[@]}"
+  if ! git diff --quiet -- "${files[@]}"; then
+    echo "ERROR: Formatting updated files. Review and stage the changes before committing:" >&2
+    git diff --name-only -- "${files[@]}" >&2
+    exit 1
+  fi
+}
+
+if [[ ${#RS_FILES[@]} -gt 0 ]]; then
+  check_formatted "//tools/format:format_rs" "${RS_FILES[@]}"
+fi
+if [[ ${#BAZEL_FILES[@]} -gt 0 ]]; then
+  check_formatted "//tools/format:format_bazel" "${BAZEL_FILES[@]}"
+fi
+if [[ ${#PROTO_FILES[@]} -gt 0 ]]; then
+  check_formatted "//tools/format:format_proto" "${PROTO_FILES[@]}"
+fi
+if [[ ${#SLINT_FILES[@]} -gt 0 ]]; then
+  check_formatted "//tools/format:format_slint" "${SLINT_FILES[@]}"
+fi
+
+if [[ ${#RS_FILES[@]} -gt 0 ]]; then
+  echo "==> Checking tracing instrumentation..."
+  bazel run //tools:check_instrument -- "${RS_FILES[@]}"
+
+  declare -A PKG_SET=()
+  for file in "${RS_FILES[@]}"; do
+    dir="$(dirname "$file")"
+    while [[ "$dir" != "." && "$dir" != "/" ]]; do
+      if [[ -f "$dir/BUILD" || -f "$dir/BUILD.bazel" ]]; then
+        if [[ "$dir" == "ui/slint" ]]; then
+          PKG_SET["//ui/slint:slint_app_lib"]=1
+        else
+          PKG_SET["//${dir}:all"]=1
+        fi
+        break
+      fi
+      dir="$(dirname "$dir")"
+    done
+  done
+
+  CLIPPY_TARGETS=("${!PKG_SET[@]}")
+  if [[ ${#CLIPPY_TARGETS[@]} -gt 0 ]]; then
+    echo "==> Running Clippy on affected targets: ${CLIPPY_TARGETS[*]}"
+    bazel build --config=clippy "${CLIPPY_TARGETS[@]}"
+  fi
+fi

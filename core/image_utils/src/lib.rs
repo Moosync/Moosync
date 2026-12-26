@@ -8,6 +8,9 @@ use cache::{CacheCategory, CacheManager};
 use image::{DynamicImage, ImageFormat, guess_format, load_from_memory, open};
 use tracing::{debug, error};
 
+#[cfg(test)]
+mod lib_test;
+
 pub const LOW_RES_THUMBNAIL_SIZE: u32 = 80;
 pub const HIGH_RES_THUMBNAIL_SIZE: u32 = 800;
 

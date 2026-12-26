@@ -10,7 +10,7 @@ use image::{DynamicImage, ImageFormat, load_from_memory, open};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use tokio::{fs, task::spawn_blocking};
 use tracing::Instrument;
-pub use types::image::{
+pub use image_utils::{
     HIGH_RES_THUMBNAIL_SIZE, LOW_RES_THUMBNAIL_SIZE, find_cached_low_path,
     find_cached_or_local_path, find_cached_path, get_safe_name, resize_image,
     save_local_image_as_webp,

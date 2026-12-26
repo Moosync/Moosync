@@ -94,6 +94,7 @@ rust_test(
     name = "slint_unit_test",
     size = "medium",
     crate = ":slint_app_lib",
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         "@crates//:assertables",
         "@crates//:tracing-test",
@@ -105,6 +106,7 @@ rust_test(
     name = "slint_navigation_test",
     size = "large",
     srcs = ["src/integration_tests/navigation_test.rs"],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
@@ -122,6 +124,7 @@ rust_test(
     name = "slint_views_test",
     size = "large",
     srcs = ["src/integration_tests/views_test.rs"],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
@@ -139,6 +142,7 @@ rust_test(
     name = "slint_playback_test",
     size = "large",
     srcs = ["src/integration_tests/playback_test.rs"],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
@@ -158,6 +162,7 @@ rust_test(
         "//sample_extensions/default:sample_extension",
         "//sample_extensions/empty:sample_extension",
     ],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
@@ -176,6 +181,7 @@ rust_test(
     name = "slint_queue_test",
     size = "large",
     srcs = ["src/integration_tests/queue_test.rs"],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
@@ -193,6 +199,7 @@ rust_test(
     name = "slint_settings_test",
     size = "large",
     srcs = ["src/integration_tests/settings_test.rs"],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/preferences",
@@ -215,6 +222,7 @@ rust_test(
         "//sample_extensions/default:sample_extension_msxt",
         "//sample_extensions/empty:sample_extension",
     ],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/state_manager",
@@ -235,6 +243,7 @@ rust_test(
         "//sample_extensions/default:sample_extension_msxt",
         "//sample_extensions/empty:sample_extension",
     ],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib",
         "//core/preferences",
@@ -257,6 +266,7 @@ rust_test(
         "//sample_extensions/default:sample_extension_msxt",
         "//sample_extensions/empty:sample_extension",
     ],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
     deps = [
         ":slint_app_lib_mobile",
         "//core/state_manager",
@@ -603,6 +613,7 @@ cargo_build_script(
 
 COMMON_DEPS = [
     "//core/cache",
+    "//core/image_utils",
     "//core/logging",
     "//core/database",
     "//core/extensions",

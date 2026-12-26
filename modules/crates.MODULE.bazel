@@ -34,10 +34,6 @@ crates.annotation(
     gen_binaries = ["protoc-gen-prost"],
 )
 crates.annotation(
-    crate = "slint-lsp",
-    gen_binaries = ["slint-lsp"],
-)
-crates.annotation(
     build_script_data = ["@@//external/ffmpeg:gen_dir"],
     build_script_env = {
         "FFMPEG_INCLUDE_DIR": "$(execpath @@//external/ffmpeg:gen_dir)/include",
@@ -138,23 +134,10 @@ crates.annotation(
     },
     crate = "rav1e",
 )
-crates.annotation(
-    build_script_data = [
-        "@@//external/openssl:gen_dir",
-    ],
-    build_script_env = {
-        "OPENSSL_NO_VENDOR": "1",
-        "OPENSSL_LIB_DIR": "$(execpath @@//external/openssl:gen_dir)/lib",
-        "OPENSSL_INCLUDE_DIR": "$(execpath @@//external/openssl:gen_dir)/include",
-        "OPENSSL_STATIC": "1",
-    },
-    crate = "openssl-sys",
-)
 use_repo(
     crates,
     "crates",
     "crates__sha2-0.10.9",
-    "crates__tokio-tungstenite-0.29.0",
     "crates__webview2-com-sys-0.38.2",
     "crates__winapi-x86_64-pc-windows-gnu-0.4.0",
     "crates__windows_x86_64_gnu-0.42.2",

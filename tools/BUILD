@@ -1,40 +1,21 @@
-load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 package(default_visibility = ["//visibility:public"])
 
-sh_binary(
+alias(
     name = "format",
-    srcs = ["format.sh"],
-    args = [
-        "$(rlocationpath @rules_rust//tools/upstream_wrapper:rustfmt)",
-        "$(rlocationpath @crates//:slint-lsp__slint-lsp)",
-        "$(rlocationpath @buildifier_prebuilt//:buildifier)",
-        "$(rlocationpath @rules_buf_toolchains//:buf)",
-    ],
-    data = [
-        "@buildifier_prebuilt//:buildifier",
-        "@crates//:slint-lsp__slint-lsp",
-        "@rules_buf_toolchains//:buf",
-        "@rules_rust//tools/upstream_wrapper:rustfmt",
-    ],
-    deps = ["@bazel_tools//tools/bash/runfiles"],
+    actual = "//tools/format:format",
 )
 
-py_binary(
+alias(
     name = "check_instrument",
-    srcs = [
-        "check_instrument.py",
-        "instrument_common.py",
-    ],
-    main = "check_instrument.py",
+    actual = "//tools/lint:check_instrument",
 )
 
-py_binary(
+alias(
     name = "check_git_override",
-    srcs = ["check_git_override.py"],
-    main = "check_git_override.py",
+    actual = "//tools/lint:check_git_override",
 )
 
 rust_binary(

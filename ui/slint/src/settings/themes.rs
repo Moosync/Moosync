@@ -11,9 +11,9 @@ use preferences_proto::moosync::types::{
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use state_manager::StateManager;
+use themes::{ThemeExt, ThemeItemExt, get_default_theme_item};
 use themes_proto::moosync::types::{ThemeDetails, ThemeItem, ThemeManifest};
 use tracing::Instrument;
-use types::prelude::{ThemeExt, ThemeItemExt, get_default_theme_item};
 
 use super::utils::{clone_lazy_preferences, to_preference_model};
 use crate::{
@@ -164,7 +164,7 @@ fn build_theme_config(
     registry: String,
     theme_item: ThemeItem,
 ) -> crate::ThemeConfig {
-    let default_item = types::prelude::get_default_theme_item();
+    let default_item = get_default_theme_item();
     let get_color = |key: &str| {
         let val = theme_item
             .get_constant(key)

@@ -13,10 +13,19 @@ source "${RUNFILES_DIR:-/dev/null}/$f" 2>/dev/null || \
   { echo >&2 "ERROR: cannot find $f"; exit 1; }
 # --- end runfiles.bash initialization v2 ---
 
-RUSTFMT_PATH=$(rlocation "$1")
-SLINT_LSP_PATH=$(rlocation "$2")
-BUILDIFIER_PATH=$(rlocation "$3")
-BUF_PATH=$(rlocation "$4")
+resolve_opt() {
+  local raw="$1"
+  if [[ -z "$raw" || "$raw" == "-" ]]; then
+    printf ''
+    return 0
+  fi
+  rlocation "$raw"
+}
+
+RUSTFMT_PATH=$(resolve_opt "$1")
+SLINT_FMT_PATH=$(resolve_opt "$2")
+BUILDIFIER_PATH=$(resolve_opt "$3")
+BUF_PATH=$(resolve_opt "$4")
 shift 4
 
 check_rustfmt() {
@@ -26,9 +35,9 @@ check_rustfmt() {
   fi
 }
 
-check_slint_lsp() {
-  if [[ -z "$SLINT_LSP_PATH" ]] || [[ ! -f "$SLINT_LSP_PATH" ]]; then
-    echo "ERROR: Could not resolve hermetic slint-lsp path" >&2
+check_slint_fmt() {
+  if [[ -z "$SLINT_FMT_PATH" ]] || [[ ! -f "$SLINT_FMT_PATH" ]]; then
+    echo "ERROR: Could not resolve hermetic slint_fmt path" >&2
     exit 1
   fi
 }
@@ -61,11 +70,11 @@ if [[ "${1:-}" = "--fix" ]]; then
       "$RUSTFMT_PATH" --edition 2024 --emit stdout
       ;;
     *.slint)
-      check_slint_lsp
+      check_slint_fmt
       TMP=$(mktemp --suffix=.slint)
       trap 'rm -f "$TMP"' EXIT
       cat > "$TMP"
-      "$SLINT_LSP_PATH" format "$TMP"
+      "$SLINT_FMT_PATH" format "$TMP"
       ;;
     *BUILD|*BUILD.bazel|*WORKSPACE|*WORKSPACE.bazel|*MODULE.bazel|*.bzl|*.bazel)
       check_buildifier
@@ -86,29 +95,27 @@ if [[ "${1:-}" = "--fix" ]]; then
   exit 0
 fi
 
-check_rustfmt
-check_slint_lsp
-check_buildifier
-check_buf
-
 if [[ $# -gt 0 ]]; then
-  # Format only the specified files (e.g. staged files)
   for file in "$@"; do
     if [[ -f "$file" ]]; then
       case "$file" in
         *.rs)
+          check_rustfmt
           echo "Formatting $file..."
           "$RUSTFMT_PATH" --edition 2024 "$file"
           ;;
         *.slint)
+          check_slint_fmt
           echo "Formatting $file..."
-          "$SLINT_LSP_PATH" format -i "$file"
+          "$SLINT_FMT_PATH" format -i "$file"
           ;;
         *BUILD|*BUILD.bazel|*WORKSPACE|*WORKSPACE.bazel|*MODULE.bazel|*.bzl|*.bazel)
+          check_buildifier
           echo "Formatting $file..."
           "$BUILDIFIER_PATH" "$file"
           ;;
         *.proto)
+          check_buf
           echo "Formatting $file..."
           "$BUF_PATH" format -w "$file"
           ;;
@@ -116,33 +123,44 @@ if [[ $# -gt 0 ]]; then
     fi
   done
 else
-  # Format all files in the workspace
-  echo "Formatting all Rust files..."
-  find . -type f -name "*.rs" \
-    -not -path "*/bazel-*" \
-    -not -path "*/target/*" \
-    -not -path "*/.git/*" \
-    -print0 | xargs -0 "$RUSTFMT_PATH" --edition 2024
+  if [[ -n "$RUSTFMT_PATH" ]]; then
+    check_rustfmt
+    echo "Formatting all Rust files..."
+    find . -type f -name "*.rs" \
+      -not -path "*/bazel-*" \
+      -not -path "*/target/*" \
+      -not -path "*/.git/*" \
+      -print0 | xargs -0 "$RUSTFMT_PATH" --edition 2024
+  fi
 
-  echo "Formatting all Slint files..."
-  find . -type f -name "*.slint" \
-    -not -path "*/bazel-*" \
-    -not -path "*/.git/*" \
-    -print0 | xargs -0 -n 1 "$SLINT_LSP_PATH" format -i
+  if [[ -n "$SLINT_FMT_PATH" ]]; then
+    check_slint_fmt
+    echo "Formatting all Slint files..."
+    find . -type f -name "*.slint" \
+      -not -path "*/bazel-*" \
+      -not -path "*/.git/*" \
+      -print0 | xargs -0 -n 1 "$SLINT_FMT_PATH" format -i
+  fi
 
-  echo "Formatting all Bazel files..."
-  find . -type f \( -name "BUILD" -o -name "BUILD.bazel" -o -name "WORKSPACE" -o -name "WORKSPACE.bazel" -o -name "MODULE.bazel" -o -name "*.MODULE.bazel" -o -name "*.bzl" -o -name "*.bazel" \) \
-    -not -path "*/bazel-*" \
-    -not -path "*/target/*" \
-    -not -path "*/.git/*" \
-    -print0 | xargs -0 "$BUILDIFIER_PATH"
+  if [[ -n "$BUILDIFIER_PATH" ]]; then
+    check_buildifier
+    echo "Formatting all Bazel files..."
+    find . -type f \( -name "BUILD" -o -name "BUILD.bazel" -o -name "WORKSPACE" -o -name "WORKSPACE.bazel" -o -name "MODULE.bazel" -o -name "*.MODULE.bazel" -o -name "*.bzl" -o -name "*.bazel" \) \
+      -not -path "*/bazel-*" \
+      -not -path "*/target/*" \
+      -not -path "*/.git/*" \
+      -print0 | xargs -0 "$BUILDIFIER_PATH"
+  fi
 
-  echo "Formatting all Proto files..."
-  find . -type f -name "*.proto" \
-    -not -path "*/bazel-*" \
-    -not -path "*/target/*" \
-    -not -path "*/.git/*" \
-    -print0 | xargs -0 -n 1 "$BUF_PATH" format -w
+  if [[ -n "$BUF_PATH" ]]; then
+    check_buf
+    echo "Formatting all Proto files..."
+    find . -type f -name "*.proto" \
+      -not -path "*/bazel-*" \
+      -not -path "*/target/*" \
+      -not -path "*/.git/*" \
+      -print0 | xargs -0 -n 1 "$BUF_PATH" format -w
+  fi
 fi
 
 echo "Formatting completed."

@@ -11,11 +11,12 @@ use extensions_proto::moosync::types::{
     ExtensionProviderScope, RequestedCoverArtRequest, requested_cover_art_request::Item,
 };
 use futures::StreamExt;
+use image_utils::download_and_save_image;
 use player::PlayerHandler;
 use songs_proto::moosync::types::{Album, Artist, GetSongOptions, SearchableSong, Song};
 use tokio::sync::Mutex;
 use tracing::{Instrument, debug, error};
-use types::{image::download_and_save_image, prelude::SongsExt};
+use types::prelude::SongsExt;
 
 use super::Hook;
 use crate::StateManager;

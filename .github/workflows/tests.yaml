@@ -49,6 +49,9 @@ jobs:
             nsis lld mold libdbus-1-dev libpulse-dev
           version: 1.1
 
+      - name: Run Clippy
+        run: bazel build --config=clippy //core/... //ui/slint:slint_app_lib
+
       - name: Run Tests & Collect Coverage
         continue-on-error: true
         run: bazel coverage --combined_report=lcov --instrumentation_filter='^//core/' //:all_tests

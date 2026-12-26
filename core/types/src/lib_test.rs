@@ -1,18 +1,17 @@
 use std::{borrow::Cow, time::Duration};
 
-use assertables::{assert_len_eq_x, assert_none, assert_not_empty, assert_some, assert_some_eq_x};
+use assertables::{assert_len_eq_x, assert_none, assert_some, assert_some_eq_x};
 use extensions_proto::moosync::types::RequestedSearchResultResponse;
 use rstest::rstest;
 use songs_proto::moosync::types::{
     Album, Artist, EntityResult, Genre, InnerSong, Lyrics, Playlist, Song, SongType, entity_result,
 };
-use themes_proto::moosync::types::ThemeDetails;
 use tracing_test::traced_test;
 
 use crate::{
     ScanProgress,
     prelude::{
-        EntityResultExt, InnerSongExt, SearchResultExt, SongsExt, ThemeExt, core_to_proto_duration,
+        EntityResultExt, InnerSongExt, SearchResultExt, SongsExt, core_to_proto_duration,
         format_duration,
     },
 };
@@ -117,17 +116,6 @@ fn test_song_format_duration_without_duration() {
     let formatted = live_song.format_duration();
 
     assert_eq!(formatted, "00:00");
-}
-
-#[test]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_theme_ext_default() {
-    let theme_details = ThemeDetails::default();
-
-    let theme_item = theme_details.get_theme_item_or_default();
-
-    assert_not_empty!(theme_item.primary);
 }
 
 #[test]

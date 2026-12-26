@@ -15,7 +15,6 @@ async-trait = "0.1.92"
 assertables = "10.1.0"
 auto-launch = "0.6.0"
 base64 = "0.22.1"
-bitcode = "0.6.9"
 blake3 = { version = "1.8.7", default-features = false }
 chacha20poly1305 = "0.11.0"
 criterion = "0.5.1"
@@ -51,7 +50,6 @@ mockall = "0.15.0"
 notify = "8.2.1"
 num_cpus = "1.17.0"
 open = "5.4.5"
-openssl-sys = "0.9.117"
 pgp = "0.15"
 platform-dirs = "0.3.0"
 prctl = "1.0.0"
@@ -64,7 +62,7 @@ pulldown-cmark = { version = "0.13.5", default-features = false }
 quote = "1.0.47"
 rand = "0.9.5"
 regex = "1.13.1"
-reqwest = { version = "0.12.28", features = ["json", "stream"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots", "charset", "http2", "macos-system-configuration", "json", "stream"] }
 rfd = { version = "0.17.2", features = ["xdg-portal"] }
 rstest = { version = "0.28.0", default-features = false }
 rusty_ffmpeg = { version = "0.16.7+ffmpeg.8", default-features = false, features = ["ffmpeg8"] }
@@ -75,7 +73,6 @@ serde_json = "1.0"
 sha2 = "0.10.9"
 slint = { version = "1.19.0", features = ["backend-android-activity-06", "mcp"] }
 slint-build = "1.19.0"
-slint-lsp = { version = "1.19.0", default-features = false }
 souvlaki = "0.8.3"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 substring = "1.4.5"
@@ -83,7 +80,8 @@ syn = { version = "3.0.9", features = ["full"] }
 tempdir = "0.3.7"
 thiserror = "2.0.21"
 tikv-jemallocator = "0.7.0"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "rt", "macros", "sync", "signal"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "rt", "macros", "sync", "signal", "process"] }
+tokio-tungstenite = "0.29.0"
 tracing = { version = "0.1.44", default-features = false }
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter"] }

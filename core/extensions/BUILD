@@ -112,6 +112,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//core/cache",
+        "//core/image_utils",
         "//core/types",
         "//core/types/protos:extensions_rs",
         "//core/types/protos:preferences_rs",
@@ -141,6 +142,6 @@ rust_library(
         "@crates//:uuid",
         "@crates//:zip-extensions",
         "@crates__sha2-0.10.9//:sha2",
-        "@crates__tokio-tungstenite-0.29.0//:tokio_tungstenite",
+        "@crates//:tokio-tungstenite",
     ],
 )

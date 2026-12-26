@@ -2,12 +2,13 @@ use std::path::PathBuf;
 
 use image::{DynamicImage, ImageFormat, RgbaImage};
 
-use super::image::{
+use super::{
     find_cached_low_path, find_cached_or_local_path, find_cached_path, get_extension_from_bytes,
     get_safe_name, resize_image, save_local_image_as_webp,
 };
 
 #[test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_get_safe_name() {
     assert_eq!(
         get_safe_name("https://example.com/art.jpg"),
@@ -17,6 +18,7 @@ fn test_get_safe_name() {
 }
 
 #[test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_get_extension_from_bytes() {
     assert_eq!(get_extension_from_bytes(&[0xFF, 0xD8, 0xFF]), "jpg");
     assert_eq!(
@@ -27,6 +29,7 @@ fn test_get_extension_from_bytes() {
 }
 
 #[test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_resize_image() {
     let img = DynamicImage::ImageRgba8(RgbaImage::new(1000, 500));
     let resized = resize_image(img, 200);
@@ -40,6 +43,7 @@ fn test_resize_image() {
 }
 
 #[test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_find_cached_path_empty() {
     let cache_dir = PathBuf::from("/tmp");
     assert_eq!(find_cached_path("", &cache_dir, false), None);
@@ -48,6 +52,7 @@ fn test_find_cached_path_empty() {
 }
 
 #[test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_save_local_image_as_webp() {
     let base_dir = std::env::temp_dir().join("moosync_test_local_webp");
     let _ = std::fs::remove_dir_all(&base_dir);

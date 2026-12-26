@@ -212,16 +212,19 @@ fn open_device_sink(
         handle_stream_error(&err, &health, &active_events_tx);
     };
 
-    let device_builder = DeviceSinkBuilder::from_default_device()?;
+    let device_builder = DeviceSinkBuilder::from_default_device()
+        .map_err(|e| PlayerError::AudioDevice(e.to_string()))?;
     let mut sink = match device_builder
         .with_sample_rate(safe_rate)
         .with_error_callback(error_callback.clone())
         .open_stream()
     {
         Ok(sink) => sink,
-        Err(_) => DeviceSinkBuilder::from_default_device()?
+        Err(_) => DeviceSinkBuilder::from_default_device()
+            .map_err(|e| PlayerError::AudioDevice(e.to_string()))?
             .with_error_callback(error_callback)
-            .open_sink_or_fallback()?,
+            .open_sink_or_fallback()
+            .map_err(|e| PlayerError::AudioDevice(e.to_string()))?,
     };
     sink.log_on_drop(false);
     let cfg = sink.config();

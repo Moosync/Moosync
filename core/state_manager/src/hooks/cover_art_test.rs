@@ -2,18 +2,16 @@ use std::io::Cursor;
 
 use assertables::{assert_none, assert_ok, assert_some};
 use image::{DynamicImage, ImageFormat, RgbImage};
+use image_utils::{
+    HIGH_RES_THUMBNAIL_SIZE, LOW_RES_THUMBNAIL_SIZE, download_and_save_image,
+    get_extension_from_bytes, get_safe_name, resize_image,
+};
 use player::PlayerHandler;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{Album, Artist, InnerSong, Song};
 use tempdir::TempDir;
 use tracing_test::traced_test;
-use types::{
-    image::{
-        HIGH_RES_THUMBNAIL_SIZE, LOW_RES_THUMBNAIL_SIZE, download_and_save_image,
-        get_extension_from_bytes, get_safe_name, resize_image,
-    },
-    plugin::PluginContext,
-};
+use types::plugin::PluginContext;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},

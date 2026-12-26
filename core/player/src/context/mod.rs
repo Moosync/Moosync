@@ -3,7 +3,7 @@ pub use types::player::AudioPlayerContext;
 
 use crate::error::PlayerError;
 
-#[cfg(any(test, feature = "test"))]
+#[cfg(any(test, debug_assertions))]
 pub mod dummy;
 pub mod file_persist;
 pub mod rodio;
@@ -13,7 +13,7 @@ mod mod_test;
 #[cfg(test)]
 mod rodio_test;
 
-#[cfg(any(test, feature = "test"))]
+#[cfg(any(test, debug_assertions))]
 pub use dummy::{DummyAudioPlayerContext, DummyPersistContext};
 pub use rodio::RodioPlayerContext;
 

@@ -6,15 +6,16 @@ cd "$WORKSPACE_DIR"
 
 find_manifest() {
   for candidate in \
+    "$WORKSPACE_DIR/bazel-bin/tools/format/format.runfiles_manifest" \
     "$WORKSPACE_DIR/bazel-bin/tools/format.runfiles_manifest" \
-    "$WORKSPACE_DIR/bazel-out/k8-fastbuild/bin/tools/format.runfiles_manifest" \
-    "$WORKSPACE_DIR/bazel-Moosync/bazel-out/k8-fastbuild/bin/tools/format.runfiles_manifest"; do
+    "$WORKSPACE_DIR/bazel-out/k8-fastbuild/bin/tools/format/format.runfiles_manifest" \
+    "$WORKSPACE_DIR/bazel-Moosync/bazel-out/k8-fastbuild/bin/tools/format/format.runfiles_manifest"; do
     if [[ -f "$candidate" ]]; then
       printf '%s' "$candidate"
       return 0
     fi
   done
-  find -L "$WORKSPACE_DIR/bazel-out" -path "*/bin/tools/format.runfiles_manifest" 2>/dev/null | head -n 1
+  find -L "$WORKSPACE_DIR/bazel-out" -path "*/bin/tools/format/format.runfiles_manifest" 2>/dev/null | head -n 1
 }
 
 MANIFEST=$(find_manifest)
@@ -54,9 +55,9 @@ if [[ "${1:-}" == core/database/src/*.rs ]] || [[ "${1:-}" == core/database/migr
   ) 201>"$SQLX_LOCK"
 fi
 
-exec "$WORKSPACE_DIR/tools/format.sh" \
-  "$(find_rlocation "upstream_wrapper/rustfmt")" \
-  "$(find_rlocation "slint-lsp")" \
+exec "$WORKSPACE_DIR/tools/format/format.sh" \
+  "$(find_rlocation "tools/format/rustfmt_bin")" \
+  "$(find_rlocation "tools/format/slint_fmt")" \
   "$(find_rlocation "buildifier/buildifier")" \
   "$(find_rlocation "rules_buf_toolchains/buf")" \
   --fix "$1"

@@ -1,9 +1,9 @@
 import os
 
 try:
-    from tools.instrument_common import FN_START_RE, transform_rs_files
+    from tools.lint.instrument_common import FN_START_RE, transform_rs_files
 except ImportError:
-    from instrument_common import FN_START_RE, transform_rs_files
+    from lint.instrument_common import FN_START_RE, transform_rs_files
 
 def update_skips(lines):
     new_lines = []

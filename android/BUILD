@@ -179,6 +179,7 @@ android_binary(
         ":libld_linux",
         ":moosync_kt",
         "//ui/slint:slint_app_android",
+        "@com_google_protobuf//java/lite",
     ],
 )
 

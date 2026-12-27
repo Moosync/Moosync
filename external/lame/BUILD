@@ -40,9 +40,11 @@ configure_make(
     ] + select({
         "//:android_x86_64_config": [
             "--host=x86_64-linux-android",
+            "CPPFLAGS=--target=x86_64-linux-android31",
         ],
         "//:android_arm64_config": [
             "--host=aarch64-linux-android",
+            "CPPFLAGS=--target=aarch64-linux-android31",
         ],
         "//tools/toolchains/mingw:windows_mingw": [
             "--host=x86_64-w64-mingw32",

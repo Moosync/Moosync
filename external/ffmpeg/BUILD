@@ -16,6 +16,12 @@ ANDROID_FFMPEG_ANDROID_OPTIONS = select({
     "//conditions:default": [],
 })
 
+ANDROID_FFMPEG_ENV = {
+    "PKG_CONFIG_PATH": "",
+    "PKG_CONFIG_LIBDIR": "",
+    "PKG_CONFIG_SYSROOT_DIR": "",
+}
+
 configure_make(
     name = "ffmpeg",
     args = select({
@@ -120,6 +126,8 @@ configure_make(
                 "--with-path=$$(cygpath -u $${EXT_BUILD_DEPS}/opus/lib/pkgconfig)",
             ]),
         },
+        "//:android_x86_64_config": ANDROID_FFMPEG_ENV,
+        "//:android_arm64_config": ANDROID_FFMPEG_ENV,
         "//conditions:default": {},
     }),
     install_prefix = "build",

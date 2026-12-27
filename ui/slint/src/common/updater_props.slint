@@ -1,0 +1,41 @@
+export enum UpdaterUiStatus {
+    Idle,
+    Checking,
+    UpToDate,
+    Available,
+    Downloading,
+    Verifying,
+    Installing,
+    NeedsPermission,
+    Error,
+    Unsupported,
+}
+
+export global UpdaterState {
+    in-out property <bool> is_supported: false;
+    in-out property <string> current_version: "";
+    in-out property <string> install_source_label: "";
+    in-out property <UpdaterUiStatus> status: UpdaterUiStatus.Idle;
+    in-out property <bool> show_modal: false;
+    in-out property <bool> has_update_badge: false;
+    in-out property <string> available_version: "";
+    in-out property <string> release_notes: "";
+    in-out property <string> release_url: "";
+    in-out property <string> published_date: "";
+    in-out property <bool> is_prerelease: false;
+    in-out property <float> download_progress: 0.0;
+    in-out property <string> download_progress_text: "";
+    in-out property <string> error_message: "";
+    in-out property <bool> auto_check_enabled: true;
+    in-out property <bool> include_prereleases: false;
+
+    callback check_for_updates();
+    callback download_and_install();
+    callback cancel_download();
+    callback skip_version();
+    callback remind_later();
+    callback open_install_permission_settings();
+    callback toggle_auto_check(bool);
+    callback toggle_include_prereleases(bool);
+    callback open_release_url();
+}

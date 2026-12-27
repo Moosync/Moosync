@@ -4,6 +4,7 @@ load("@rules_kotlin//kotlin:android.bzl", "kt_android_library", "kt_android_loca
 load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_import", "kt_jvm_library", "kt_jvm_test")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//:version.bzl", "ANDROID_VERSION_CODE", "VERSION")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -101,6 +102,20 @@ kt_android_local_test(
     ],
 )
 
+kt_android_local_test(
+    name = "updater_kt_test",
+    srcs = ["test/app/moosync/android/UpdateInstallReceiverTest.kt"],
+    custom_package = "app.moosync.android",
+    manifest = "AndroidManifest.xml",
+    resource_files = glob(["res/**"]),
+    test_class = "app.moosync.android.UpdateInstallReceiverTest",
+    deps = [
+        ":moosync_kt",
+        "@maven//:junit_junit",
+        "@maven//:org_mockito_mockito_core",
+    ],
+)
+
 test_suite(
     name = "android_tests",
     tests = [
@@ -108,6 +123,7 @@ test_suite(
         ":media_service_test",
         ":native_bridge_test",
         ":scanner_kt_test",
+        ":updater_kt_test",
         ":webview_login_activity_test",
     ],
 )
@@ -173,6 +189,10 @@ android_binary(
         allow_empty = True,
     ),
     manifest = "AndroidManifest.xml",
+    manifest_values = {
+        "versionCode": str(ANDROID_VERSION_CODE),
+        "versionName": VERSION,
+    },
     resource_files = glob(["res/**"]),
     deps = [
         ":libcxx_shared",

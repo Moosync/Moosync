@@ -97,6 +97,8 @@ import {
 import {
     ExtensionDetailsState,
 } from "common/extension_details_modal_props.slint";
+import { UpdateModalMobile } from "common/update_modal_mobile.slint";
+import { UpdaterState, UpdaterUiStatus } from "common/updater_props.slint";
 import {
     SongSelectionState,
     SongSortState,
@@ -224,6 +226,8 @@ export {
     ContextMenuItems,
     AccountsProps,
     LogoutConfirmState,
+    UpdaterState,
+    UpdaterUiStatus,
 }
 export { AppTray } from "tray.slint";
 
@@ -251,7 +255,7 @@ export component MainWindow inherits Window {
     }
 
     public function close_all_modals() -> bool {
-        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal;
+        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal || UpdaterState.show_modal;
         if (AccountsProps.show_accounts) {
             root.accounts_closing = true;
             accounts_close_timer.running = true;
@@ -270,6 +274,9 @@ export component MainWindow inherits Window {
         TopBarProps.is_search_open = false;
         LogoutConfirmState.show_modal = false;
         ColorPickerModalState.show_modal = false;
+        if (UpdaterState.show_modal) {
+            UpdaterState.remind_later();
+        }
         if (SongSelectionState.selection_mode) {
             SongSelectionState.trigger_clear_selection();
         }
@@ -555,6 +562,12 @@ export component MainWindow inherits Window {
         account: LogoutConfirmState.account;
         close => {
             LogoutConfirmState.show_modal = false;
+        }
+    }
+
+    if UpdaterState.show_modal: UpdateModalMobile {
+        close => {
+            UpdaterState.remind_later();
         }
     }
 }

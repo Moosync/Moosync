@@ -9,7 +9,7 @@ use songs_proto::moosync::types::{
 use tracing_test::traced_test;
 
 use crate::{
-    ScanProgress,
+    APP_VERSION, ScanProgress,
     prelude::{
         EntityResultExt, InnerSongExt, SearchResultExt, SongsExt, core_to_proto_duration,
         format_duration,
@@ -59,6 +59,24 @@ fn test_scan_progress_states() {
     let in_progress = ScanProgress::PROGRESS(75);
 
     assert_ne!(stopped, in_progress);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_app_version_is_valid_semver() {
+    let version = APP_VERSION;
+
+    let parts: Vec<&str> = version
+        .split(['-', '+'])
+        .next()
+        .unwrap()
+        .split('.')
+        .collect();
+
+    assert!(!version.is_empty());
+    assert_eq!(parts.len(), 3);
+    assert!(parts.iter().all(|part| part.parse::<u64>().is_ok()));
 }
 
 #[test]

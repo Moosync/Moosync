@@ -13,6 +13,7 @@ pub mod player;
 pub mod registries;
 pub mod scanner;
 pub mod scrobble;
+pub mod updater;
 
 #[cfg(test)]
 mod analytics_test;
@@ -34,6 +35,8 @@ mod player_test;
 mod registries_test;
 #[cfg(test)]
 mod scrobble_test;
+#[cfg(test)]
+mod updater_test;
 
 #[async_trait]
 pub trait Hook: Send + Sync {

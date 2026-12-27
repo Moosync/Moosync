@@ -1,7 +1,9 @@
 load("@rpmpack//:def.bzl", "pkg_tar2rpm")
+load("@rules_appimage//appimage:defs.bzl", "appimage")
 load("@rules_pkg//pkg:deb.bzl", "pkg_deb")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
 load("//:version.bzl", "APP_NAME", "RELEASE", "VERSION")
 
 pkg_files(
@@ -74,19 +76,67 @@ pkg_deb(
     version = VERSION,
 )
 
+appimage(
+    name = "moosync_appimage_raw",
+    binary = "//ui/slint:slint_app",
+)
+
+genrule(
+    name = "portable_marker",
+    outs = [".moosync-portable"],
+    cmd = "echo 'portable=1' > $@",
+)
+
+pkg_files(
+    name = "moosync_portable_binary",
+    srcs = ["//ui/slint:slint_app"],
+    attributes = pkg_attributes(mode = "0755"),
+    renames = {
+        "//ui/slint:slint_app": "//ui/slint:moosync",
+    },
+)
+
+pkg_files(
+    name = "moosync_portable_webview",
+    srcs = ["//core/oauth:moosync_webview"],
+    attributes = pkg_attributes(mode = "0644"),
+)
+
+pkg_files(
+    name = "moosync_portable_marker_file",
+    srcs = [":portable_marker"],
+    attributes = pkg_attributes(mode = "0644"),
+)
+
+pkg_zip(
+    name = "moosync_portable_raw",
+    srcs = [
+        ":moosync_portable_binary",
+        ":moosync_portable_marker_file",
+        ":moosync_portable_webview",
+    ],
+    out = "moosync-portable.zip",
+)
+
 genrule(
     name = "rename_x64",
     srcs = [
         ":moosync_rpm_raw",
         ":moosync_deb_raw",
+        ":moosync_appimage_raw",
+        ":moosync_portable_raw",
     ],
     outs = [
         "{}-{}-{}.x86_64.rpm".format(APP_NAME, VERSION, RELEASE),
         "{}-{}-{}.amd64.deb".format(APP_NAME, VERSION, RELEASE),
+        "{}-{}-{}.x86_64.AppImage".format(APP_NAME, VERSION, RELEASE),
+        "{}-{}-{}.x86_64-portable.zip".format(APP_NAME, VERSION, RELEASE),
     ],
     cmd = """
     cp $(location :moosync_rpm_raw) $(location {name}-{ver}-{rel}.x86_64.rpm) && \
-    cp $(location :moosync_deb_raw) $(location {name}-{ver}-{rel}.amd64.deb)
+    cp $(location :moosync_deb_raw) $(location {name}-{ver}-{rel}.amd64.deb) && \
+    cp $(location :moosync_appimage_raw) $(location {name}-{ver}-{rel}.x86_64.AppImage) && \
+    cp $(location :moosync_portable_raw) $(location {name}-{ver}-{rel}.x86_64-portable.zip)
     """.format(
         name = APP_NAME,
         rel = RELEASE,
@@ -99,14 +149,20 @@ genrule(
     srcs = [
         ":moosync_rpm_raw",
         ":moosync_deb_raw",
+        ":moosync_appimage_raw",
+        ":moosync_portable_raw",
     ],
     outs = [
         "{}-{}-{}.aarch64.rpm".format(APP_NAME, VERSION, RELEASE),
         "{}-{}-{}.arm64.deb".format(APP_NAME, VERSION, RELEASE),
+        "{}-{}-{}.aarch64.AppImage".format(APP_NAME, VERSION, RELEASE),
+        "{}-{}-{}.aarch64-portable.zip".format(APP_NAME, VERSION, RELEASE),
     ],
     cmd = """
     cp $(location :moosync_rpm_raw) $(location {name}-{ver}-{rel}.aarch64.rpm) && \
-    cp $(location :moosync_deb_raw) $(location {name}-{ver}-{rel}.arm64.deb)
+    cp $(location :moosync_deb_raw) $(location {name}-{ver}-{rel}.arm64.deb) && \
+    cp $(location :moosync_appimage_raw) $(location {name}-{ver}-{rel}.aarch64.AppImage) && \
+    cp $(location :moosync_portable_raw) $(location {name}-{ver}-{rel}.aarch64-portable.zip)
     """.format(
         name = APP_NAME,
         rel = RELEASE,

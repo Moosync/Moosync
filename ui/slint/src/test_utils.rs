@@ -98,8 +98,8 @@ pub mod integration {
         ExtensionsPreferenceProps, GenreContentPageProps, LogoutConfirmState, MainWindow,
         OAuthState, Pages, PlayerProps, PlaylistContentPageProps, PlaylistsPageProps,
         QueuePageProps, SavePlaylistState, SaveThemeState, SearchPageProps, SettingsPages,
-        SettingsState, SongModel, ThemesPageProps, WebviewLoginState, WindowInfo, setup_ui,
-        test_utils::state_manager_fixture,
+        SettingsState, SongModel, ThemesPageProps, UpdaterState, UpdaterUiStatus,
+        WebviewLoginState, WindowInfo, setup_ui, test_utils::state_manager_fixture,
     };
     pub use crate::{integration_test, parameterized_test};
 
@@ -314,6 +314,22 @@ pub mod integration {
         webview_login_state.set_is_running(false);
         webview_login_state.set_consent_checked(false);
         webview_login_state.set_session_id("".into());
+        let updater_state = main_window.global::<UpdaterState>();
+        updater_state.set_is_supported(false);
+        updater_state.set_install_source_label("Development build".into());
+        updater_state.set_status(UpdaterUiStatus::Unsupported);
+        updater_state.set_show_modal(false);
+        updater_state.set_has_update_badge(false);
+        updater_state.set_available_version("".into());
+        updater_state.set_release_notes("".into());
+        updater_state.set_release_url("".into());
+        updater_state.set_published_date("".into());
+        updater_state.set_is_prerelease(false);
+        updater_state.set_download_progress(0.0);
+        updater_state.set_download_progress_text("".into());
+        updater_state.set_error_message("".into());
+        updater_state.set_auto_check_enabled(true);
+        updater_state.set_include_prereleases(false);
         main_window
             .global::<SavePlaylistState>()
             .set_show_modal(false);

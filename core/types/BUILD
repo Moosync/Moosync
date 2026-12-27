@@ -1,4 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//:version.bzl", "VERSION")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -25,12 +26,14 @@ rust_library(
         "src/subscription_test.rs",
         "src/ui/mod.rs",
         "src/ui/player_details.rs",
-        "src/ui/updater.rs",
         "src/window.rs",
     ],
     proc_macro_deps = [
         "@crates//:async-trait",
     ],
+    rustc_env = {
+        "MOOSYNC_VERSION": VERSION,
+    },
     visibility = ["//visibility:public"],
     deps =
         [

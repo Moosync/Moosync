@@ -9,6 +9,7 @@ import { SearchBarMobile } from "search_bar_mobile.slint";
 import { SongSelectionState } from "../common/selection_props.slint";
 import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
 import { TopBarContextMenuMobile } from "top_bar_context_menu_mobile.slint";
+import { UpdaterState } from "../common/updater_props.slint";
 
 export component TopBarMobile inherits Rectangle {
     in-out property <bool> is_search_open <=> TopBarProps.is_search_open;
@@ -144,6 +145,22 @@ export component TopBarMobile inherits Rectangle {
         }
 
         // Accounts Action
+        if UpdaterState.has_update_badge: VerticalLayout {
+            alignment: center;
+
+            IconButton {
+                accessible-label: @tr("Update Available");
+                icon_source: @image-url("../icons/update.svg");
+                icon_size: Theme.iconSizeLg;
+                icon_color: Theme.accent;
+                width: Theme.mobileIconButtonSize;
+                height: Theme.mobileIconButtonSize;
+                clicked => {
+                    UpdaterState.show_modal = true;
+                }
+            }
+        }
+
         VerticalLayout {
             alignment: center;
 

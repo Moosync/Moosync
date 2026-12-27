@@ -55,6 +55,8 @@ SRC_LIST = [
     "src/settings/utils.rs",
     "src/settings/utils_test.rs",
     "src/test_utils.rs",
+    "src/updater.rs",
+    "src/updater_test.rs",
     "src/utils/android.rs",
     "src/utils/android_test.rs",
     "src/utils/autostart.rs",
@@ -280,6 +282,23 @@ rust_test(
     ],
 )
 
+rust_test(
+    name = "slint_updater_test",
+    size = "large",
+    srcs = ["src/integration_tests/updater_test.rs"],
+    env = {"MOOSYNC_ENABLE_DUMMY_PLAYER": "1"},
+    deps = [
+        ":slint_app_lib",
+        "//core/preferences",
+        "//core/state_manager",
+        "@crates//:i-slint-backend-testing",
+        "@crates//:slint",
+        "@crates//:tokio",
+        "@crates//:tracing",
+        "@crates//:tracing-test",
+    ],
+)
+
 test_suite(
     name = "slint_tests",
     tests = [
@@ -292,6 +311,7 @@ test_suite(
         ":slint_search_test",
         ":slint_settings_test",
         ":slint_unit_test",
+        ":slint_updater_test",
         ":slint_views_test",
     ],
 )
@@ -386,6 +406,7 @@ ICONS = [
     "src/icons/system.svg",
     "src/icons/themes.svg",
     "src/icons/tray.png",
+    "src/icons/update.svg",
     "src/icons/volume.svg",
     "src/icons/volume_mute.svg",
     "src/icons/warning.svg",
@@ -470,6 +491,9 @@ SLINT_SOURCES = [
     "src/common/spinner_mobile.slint",
     "src/common/status_tooltip.slint",
     "src/common/text_button.slint",
+    "src/common/update_modal.slint",
+    "src/common/update_modal_mobile.slint",
+    "src/common/updater_props.slint",
     "src/common/webview_login_modal.slint",
     "src/common/webview_login_modal_mobile.slint",
     "src/common/webview_login_modal_props.slint",
@@ -565,6 +589,8 @@ SLINT_SOURCES = [
     "src/settings/toggle.slint",
     "src/settings/toggle_base.slint",
     "src/settings/toggle_mobile.slint",
+    "src/settings/update_section.slint",
+    "src/settings/update_section_mobile.slint",
     "src/sidebar/sidebar.slint",
     "src/sidebar/sidebar_button.slint",
     "src/sidebar/sidebar_button_mobile.slint",
@@ -622,6 +648,7 @@ COMMON_DEPS = [
     "//core/state_manager",
     "//core/themes",
     "//core/types",
+    "//core/updater",
     "//core/types/protos:extensions_rs",
     "//core/types/protos:player_rs",
     "//core/types/protos:preferences_rs",

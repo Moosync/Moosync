@@ -444,8 +444,7 @@ impl ReplyHandler for StateReplyHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_app_version(&self, _package_name: &str) -> Result<String, ExtensionError> {
-        let version = option_env!("CARGO_PKG_VERSION").unwrap_or("").to_string();
-        Ok(version)
+        Ok(types::APP_VERSION.to_string())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -10,6 +10,7 @@ import { AppProps } from "../app_props.slint";
 import { SettingsState } from "../settings/settings_props.slint";
 import { SearchPageProps } from "../main_content/search_props.slint";
 import { TopBarProps } from "top_bar_props.slint";
+import { UpdaterState } from "../common/updater_props.slint";
 
 export component TopBar inherits Rectangle {
     height: Theme.topbarHeight;
@@ -62,6 +63,16 @@ export component TopBar inherits Rectangle {
             HorizontalLayout {
                 horizontal-stretch: 0;
                 spacing: Theme.spacingLg;
+
+                if UpdaterState.has_update_badge: IconButton {
+                    accessible-label: @tr("Update Available");
+                    icon_source: @image-url("../icons/update.svg");
+                    icon_size: Theme.iconSizeLg;
+                    icon_color: Theme.accent;
+                    clicked => {
+                        UpdaterState.show_modal = true;
+                    }
+                }
 
                 // Profile Action
                 Rectangle {

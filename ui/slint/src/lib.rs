@@ -53,6 +53,7 @@ mod pages;
 pub mod settings;
 #[cfg(not(target_os = "android"))]
 pub mod test_utils;
+pub mod updater;
 pub mod utils;
 mod window_info;
 
@@ -60,6 +61,8 @@ mod window_info;
 mod lib_test;
 #[cfg(test)]
 mod pages_test;
+#[cfg(test)]
+mod updater_test;
 #[cfg(test)]
 mod window_info_test;
 
@@ -1241,6 +1244,7 @@ fn setup_ui(main_window: &MainWindow, state_manager: &StateManager) {
     setup_song_cbs(main_window, state_manager, lifecycle);
     setup_player_events(main_window, state_manager);
     settings::setup_settings(main_window, state_manager);
+    updater::setup_updater(main_window, state_manager);
     accounts::AccountsHandler::setup(main_window, state_manager);
     accounts::AccountsHandler::setup_uri_scheme(main_window, state_manager);
 }

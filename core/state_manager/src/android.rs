@@ -11,6 +11,7 @@ pub fn register_all_natives(
     mpris::mpris_android::register_mpris_natives(env, &class)?;
     file_scanner::context::android::register_scanner_natives(env, &class)?;
     oauth::webview::context::android::register_oauth_natives(env, &class)?;
+    updater::context::android::register_updater_natives(env, &class)?;
     for registrar in extra_registrars {
         registrar(env, &class)?;
     }

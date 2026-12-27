@@ -121,6 +121,8 @@ import { ExtensionDetailsModal } from "common/extension_details_modal.slint";
 import {
     ExtensionDetailsState,
 } from "common/extension_details_modal_props.slint";
+import { UpdateModal } from "common/update_modal.slint";
+import { UpdaterState, UpdaterUiStatus } from "common/updater_props.slint";
 import { PlayerProps } from "bottombar/playback_props.slint";
 import { AppProps } from "app_props.slint";
 import { QueuePageProps } from "main_content/queue_props.slint";
@@ -208,6 +210,8 @@ export {
     ContextMenuItems,
     AccountsProps,
     LogoutConfirmState,
+    UpdaterState,
+    UpdaterUiStatus,
 }
 export { AppTray } from "tray.slint";
 export component MainWindow inherits Window {
@@ -424,6 +428,12 @@ export component MainWindow inherits Window {
                 account: LogoutConfirmState.account;
                 close => {
                     LogoutConfirmState.show_modal = false;
+                }
+            }
+
+            if UpdaterState.show_modal: UpdateModal {
+                close => {
+                    UpdaterState.remind_later();
                 }
             }
         }

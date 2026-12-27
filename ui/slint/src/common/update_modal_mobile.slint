@@ -1,0 +1,285 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../constants_mobile.slint";
+import { IconButtonMobile } from "icon_button_mobile.slint";
+import { PillButton } from "pill_button_mobile.slint";
+import { Spinner } from "spinner_mobile.slint";
+import { UpdaterState, UpdaterUiStatus } from "updater_props.slint";
+
+export component UpdateModalMobile inherits Rectangle {
+    callback close();
+
+    property <bool> is_busy: UpdaterState.status == UpdaterUiStatus.Downloading
+        || UpdaterState.status == UpdaterUiStatus.Verifying
+        || UpdaterState.status == UpdaterUiStatus.Installing;
+
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    Rectangle {
+        background: Theme.modalBackdrop;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+
+    dialog_card := Rectangle {
+        x: Theme.paddingLg;
+        width: parent.width - (Theme.paddingLg * 2);
+        height: Math.min(parent.height - Theme.paddingLg * 4, 520px);
+        y: (parent.height - self.height) / 2;
+        background: Theme.secondary;
+        border-radius: Theme.mobileBottomSheetRadius;
+        clip: true;
+
+        TouchArea { }
+
+        VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.spacingTiny;
+
+                    HorizontalLayout {
+                        spacing: Theme.spacingSm;
+                        alignment: start;
+
+                        Text {
+                            text: @tr("Update Available");
+                            font-size: Theme.modelTitle;
+                            font-weight: 700;
+                            color: Theme.textPrimary;
+                            vertical-alignment: center;
+                        }
+
+                        if UpdaterState.is_prerelease: Rectangle {
+                            background: Theme.accent.transparentize(0.8);
+                            border-radius: Theme.borderRadiusMd;
+                            border-width: Theme.borderWidth;
+                            border-color: Theme.accent;
+                            height: prerelease_label.preferred-height + Theme.spacingTiny * 2;
+                            width: prerelease_label.preferred-width + Theme.paddingSm * 2;
+
+                            prerelease_label := Text {
+                                text: @tr("Pre-release");
+                                font-size: Theme.extraSmall;
+                                font-weight: 600;
+                                color: Theme.accent;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "v" + UpdaterState.current_version + " → v" + UpdaterState.available_version;
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                    }
+                }
+
+                IconButtonMobile {
+                    accessible-label: @tr("Close");
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeSm;
+                    width: Theme.searchBarHeight;
+                    height: Theme.searchBarHeight;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+
+            if UpdaterState.status == UpdaterUiStatus.Error && UpdaterState.error_message != "": Rectangle {
+                background: Theme.danger.transparentize(0.85);
+                border-radius: Theme.borderRadiusMd;
+                border-width: Theme.borderWidth;
+                border-color: Theme.danger;
+
+                HorizontalLayout {
+                    padding: Theme.paddingSm;
+                    spacing: Theme.spacingSm;
+
+                    Image {
+                        width: Theme.iconSizeSm;
+                        height: Theme.iconSizeSm;
+                        source: @image-url("../icons/warning.svg");
+                        colorize: Theme.danger;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: UpdaterState.error_message;
+                        font-size: Theme.caption;
+                        color: Theme.textPrimary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if UpdaterState.status == UpdaterUiStatus.NeedsPermission: Rectangle {
+                background: Theme.accent.transparentize(0.85);
+                border-radius: Theme.borderRadiusMd;
+                border-width: Theme.borderWidth;
+                border-color: Theme.accent;
+
+                VerticalLayout {
+                    padding: Theme.paddingSm;
+                    spacing: Theme.spacingSm;
+
+                    Text {
+                        text: @tr("Allow Moosync to install unknown apps to complete the update.");
+                        font-size: Theme.caption;
+                        color: Theme.textPrimary;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+
+                        PillButton {
+                            text: @tr("Open Settings");
+                            accessible-label: @tr("Open Install Permission Settings");
+                            clicked => {
+                                UpdaterState.open_install_permission_settings();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.primary;
+                border-radius: Theme.borderRadiusXl;
+                clip: true;
+
+                ScrollView {
+                    VerticalLayout {
+                        padding: Theme.paddingMd;
+                        spacing: Theme.spacingSm;
+                        alignment: start;
+
+                        if UpdaterState.release_notes != "": StyledText {
+                            text: @markdown("\{UpdaterState.release_notes}");
+                            default-color: Theme.textPrimary;
+                            default-font-size: Theme.body;
+                            link-color: Theme.accent;
+                            link-clicked(url) => {
+                                if (url.starts-with("https://")) {
+                                    Platform.open-url(url);
+                                }
+                            }
+                        }
+
+                        if UpdaterState.release_notes == "": Text {
+                            text: @tr("A new version of Moosync is ready to download and install.");
+                            font-size: Theme.body;
+                            color: Theme.textSecondary;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            if root.is_busy: VerticalLayout {
+                spacing: Theme.spacingXs;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: Theme.spacingSm;
+
+                    Text {
+                        text: UpdaterState.status == UpdaterUiStatus.Downloading ? @tr("Downloading update...") :
+                            UpdaterState.status == UpdaterUiStatus.Verifying ? @tr("Verifying checksum...") :
+                            @tr("Installing update...");
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                    }
+
+                    if UpdaterState.status == UpdaterUiStatus.Downloading && UpdaterState.download_progress_text != "": Text {
+                        text: UpdaterState.download_progress_text;
+                        font-size: Theme.caption;
+                        color: Theme.textSecondary;
+                    }
+
+                    if UpdaterState.status != UpdaterUiStatus.Downloading: Spinner {
+                        accessible-role: progress-indicator;
+                        accessible-label: @tr("Updating");
+                        active: true;
+                    }
+                }
+
+                if UpdaterState.status == UpdaterUiStatus.Downloading: Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.tertiary;
+                    clip: true;
+
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        height: parent.height;
+                        width: parent.width * Math.max(0.0, Math.min(1.0, UpdaterState.download_progress));
+                        border-radius: 3px;
+                        background: Theme.accent;
+
+                        animate width { duration: Theme.durationFast; }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacingSm;
+
+                if UpdaterState.status == UpdaterUiStatus.Available || UpdaterState.status == UpdaterUiStatus.Error: PillButton {
+                    text: @tr("Skip Version");
+                    accessible-label: @tr("Skip Version");
+                    filled: false;
+                    is_neutral: true;
+                    clicked => {
+                        UpdaterState.skip_version();
+                    }
+                }
+
+                if UpdaterState.status == UpdaterUiStatus.Downloading: PillButton {
+                    text: @tr("Cancel");
+                    accessible-label: @tr("Cancel Update Download");
+                    is_destructive: true;
+                    clicked => {
+                        UpdaterState.cancel_download();
+                    }
+                }
+
+                if UpdaterState.status != UpdaterUiStatus.Downloading: PillButton {
+                    text: @tr("Later");
+                    accessible-label: @tr("Remind Later");
+                    filled: false;
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                if UpdaterState.status == UpdaterUiStatus.Available || UpdaterState.status == UpdaterUiStatus.Error: PillButton {
+                    text: UpdaterState.status == UpdaterUiStatus.Error ? @tr("Retry") : @tr("Download & Install");
+                    accessible-label: UpdaterState.status == UpdaterUiStatus.Error ? @tr("Retry Update") : @tr("Download & Install");
+                    clicked => {
+                        UpdaterState.download_and_install();
+                    }
+                }
+            }
+        }
+    }
+}

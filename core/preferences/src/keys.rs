@@ -796,4 +796,22 @@ define_preferences! {
             ("loud", "Loud"),
         ],
     };
+    AUTO_CHECK_UPDATES = "auto_check_updates" => {
+        type: ToggleGroup,
+        title: "Check for Updates on Startup",
+        subtitle: "Automatically check for new Moosync releases when the app starts",
+        default_bool: true,
+    };
+    UPDATE_INCLUDE_PRERELEASES = "update_include_prereleases" => {
+        type: ToggleGroup,
+        title: "Include Pre-releases",
+        subtitle: "Opt in to beta and pre-release Moosync versions",
+        default_bool: false,
+    };
+    SKIPPED_UPDATE_VERSION = "skipped_update_version" => {
+        type: TextInputGroup,
+        title: "Skipped Update Version",
+        subtitle: "Version skipped by the user",
+        default_string: "",
+    };
 }

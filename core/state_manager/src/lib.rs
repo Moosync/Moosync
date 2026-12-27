@@ -37,7 +37,8 @@ plugin_macro::generate_plugin_system!(
     themes::themes::ThemeHolder,
     mpris::MprisHolder,
     oauth::OauthManager,
-    logging::LogController
+    logging::LogController,
+    updater::UpdaterHandler
 );
 
 #[derive(Clone)]
@@ -144,6 +145,7 @@ impl StateManager {
             Arc::new(hooks::cover_art::CoverArtHook::new()),
             Arc::new(hooks::oauth::OauthHook::new()),
             Arc::new(hooks::extensions::ExtensionsHook::new()),
+            Arc::new(hooks::updater::UpdaterHook::new()),
         ];
         let hooks = Arc::new(tokio::sync::Mutex::new(hooks_vec));
 

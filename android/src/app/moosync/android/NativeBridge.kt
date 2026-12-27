@@ -23,6 +23,8 @@ object NativeBridge {
     external fun nativeOnFilePicked(path: String)
     external fun nativeOnWebviewLoginResult(resultJson: String)
     external fun nativeOnWindowInsetsChanged(topDp: Float, bottomDp: Float)
+    external fun nativeOnUpdateInstallResult(success: Boolean, status: Int, message: String)
+    external fun nativeOnInstallPermissionResult(granted: Boolean)
 
     external fun nativeOnPlay()
     external fun nativeOnPause()

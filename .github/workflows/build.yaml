@@ -19,6 +19,16 @@ on:
         type: boolean
         default: false
         required: true
+      release_notes:
+        description: "Release notes shown in the updater modal"
+        type: string
+        default: ""
+        required: false
+      prerelease:
+        description: "Mark release as pre-release?"
+        type: boolean
+        default: true
+        required: false
   push:
     branches: ["main", "release"]
   pull_request:
@@ -42,7 +52,7 @@ jobs:
             "os": "ubuntu-22.04",
             "target": "//package/linux:linux_release",
             "artifact_path_base": "bazel-bin/package/linux",
-            "artifact_patterns": "Moosync-*-*.x86_64.rpm\nMoosync-*-*.amd64.deb"
+            "artifact_patterns": "Moosync-*-*.x86_64.rpm\nMoosync-*-*.amd64.deb\nMoosync-*-*.x86_64.AppImage\nMoosync-*-*.x86_64-portable.zip"
           }'
 
           LINUX_ARM='{
@@ -50,7 +60,7 @@ jobs:
             "os": "ubuntu-22.04-arm",
             "target": "//package/linux:linux_release",
             "artifact_path_base": "bazel-bin/package/linux",
-            "artifact_patterns": "Moosync-*-*.aarch64.rpm\nMoosync-*-*.arm64.deb"
+            "artifact_patterns": "Moosync-*-*.aarch64.rpm\nMoosync-*-*.arm64.deb\nMoosync-*-*.aarch64.AppImage\nMoosync-*-*.aarch64-portable.zip"
           }'
 
           MAC_X64='{
@@ -274,65 +284,105 @@ jobs:
         with:
           path: ./artifacts
 
-      - name:
-          Prepare Release Assets
-          # Construct latest-android.json for Android releases
+      - name: Prepare Release Assets and Signed Manifest
         id: prepare-release
+        env:
+          UPDATER_PGP_PRIVATE_KEY: ${{ secrets.UPDATER_PGP_PRIVATE_KEY }}
+          UPDATER_PGP_PASSPHRASE: ${{ secrets.UPDATER_PGP_PASSPHRASE }}
+          RELEASE_NOTES_INPUT: ${{ github.event.inputs.release_notes }}
+          PRERELEASE_INPUT: ${{ github.event.inputs.prerelease }}
         run: |
           mkdir -p release-assets
           find ./artifacts -type f -exec cp {} ./release-assets/ \;
           ls -R release-assets/
 
-          if ls release-assets/*-android-*.apk 1>/dev/null 2>&1; then
-            echo "Generating latest-android.json..."
-            VERSION=$(grep -o 'VERSION = "[^"]*"' version.bzl | cut -d'"' -f2)
-            NOTES="See the assets to download this version and install."
-            PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%S.%3NZ")
+          VERSION=$(grep -o 'VERSION = "[^"]*"' version.bzl | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-            PLATFORMS_JSON="{"
-            SEP=""
+          python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
 
-            for apk in release-assets/*-android-*.apk; do
-              filename=$(basename "$apk")
-              target=$(echo "$filename" | sed -E 's/^.*-android-([a-z0-9_]+)\.apk$/\1/')
-              if [ "$target" = "arm64" ]; then
-                platform_key="android-aarch64"
-              elif [ "$target" = "x86_64" ]; then
-                platform_key="android-x86_64"
-              else
-                platform_key="$target"
-              fi
+          version = re.search(r'VERSION = "([^"]+)"', Path("version.bzl").read_text()).group(1)
+          notes = os.environ.get("RELEASE_NOTES_INPUT", "").strip() or "See the assets to download this version and install."
+          prerelease_raw = os.environ.get("PRERELEASE_INPUT", "true").strip().lower()
+          prerelease = prerelease_raw != "false"
+          pub_date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+          base_url = f"https://github.com/Moosync/Moosync/releases/download/Moosync-v{version}"
 
-              signature=$(sha256sum "$apk" | awk '{print $1}')
-              url="https://github.com/Moosync/Moosync/releases/download/Moosync-v${VERSION}/${filename}"
-              PLATFORMS_JSON="${PLATFORMS_JSON}${SEP}\"${platform_key}\": {\"signature\": \"${signature}\", \"url\": \"${url}\"}"
-              SEP=","
-            done
+          patterns = [
+              (re.compile(r"^Moosync-.+\.x86_64-setup\.exe$"), "windows-x86_64"),
+              (re.compile(r"^Moosync-.+\.x86_64\.exe$"), "windows-x86_64-portable"),
+              (re.compile(r"^Moosync-.+\.darwin-x64\.zip$"), "darwin-x86_64"),
+              (re.compile(r"^Moosync-.+\.darwin-arm64\.zip$"), "darwin-aarch64"),
+              (re.compile(r"^Moosync-.+\.x86_64\.AppImage$"), "linux-x86_64-appimage"),
+              (re.compile(r"^Moosync-.+\.aarch64\.AppImage$"), "linux-aarch64-appimage"),
+              (re.compile(r"^Moosync-.+\.x86_64-portable\.zip$"), "linux-x86_64-portable"),
+              (re.compile(r"^Moosync-.+\.aarch64-portable\.zip$"), "linux-aarch64-portable"),
+              (re.compile(r"^Moosync-android-arm64\.apk$"), "android-aarch64"),
+              (re.compile(r"^Moosync-android-x86_64\.apk$"), "android-x86_64"),
+          ]
 
-            PLATFORMS_JSON="${PLATFORMS_JSON}}"
+          platforms = {}
+          assets_dir = Path("release-assets")
+          for entry in sorted(assets_dir.iterdir()):
+              if not entry.is_file():
+                  continue
+              for regex, platform_key in patterns:
+                  if regex.match(entry.name):
+                      digest = hashlib.sha256(entry.read_bytes()).hexdigest()
+                      platforms[platform_key] = {
+                          "url": f"{base_url}/{entry.name}",
+                          "sha256": digest,
+                          "size": entry.stat().st_size,
+                      }
+                      break
 
-            cat > release-assets/latest-android.json <<EOF
-          {
-            "version": "${VERSION}",
-            "notes": "${NOTES}",
-            "pub_date": "${PUB_DATE}",
-            "platforms": ${PLATFORMS_JSON}
+          manifest = {
+              "version": version,
+              "notes": notes,
+              "pub_date": pub_date,
+              "prerelease": prerelease,
+              "platforms": platforms,
           }
-          EOF
-            echo "latest-android.json generated:"
-            cat release-assets/latest-android.json
+          manifest_path = assets_dir / "latest.json"
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+          print("Generated latest.json:")
+          print(manifest_path.read_text())
+          PY
+
+          if [ -z "$UPDATER_PGP_PRIVATE_KEY" ]; then
+            echo "Error: UPDATER_PGP_PRIVATE_KEY secret is required to sign latest.json" >&2
+            exit 1
           fi
 
-          VERSION=$(grep -o 'VERSION = "[^"]*"' version.bzl | cut -d'"' -f2)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          chmod 700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+
+          printf '%s' "$UPDATER_PGP_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          if [ -n "$UPDATER_PGP_PASSPHRASE" ]; then
+            printf '%s' "$UPDATER_PGP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+              --passphrase-fd 0 --armor --detach-sign \
+              -o release-assets/latest.json.asc release-assets/latest.json
+          else
+            gpg --batch --yes --armor --detach-sign \
+              -o release-assets/latest.json.asc release-assets/latest.json
+          fi
+          gpg --verify release-assets/latest.json.asc release-assets/latest.json
 
       - name: Publish Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: Moosync v${{ steps.prepare-release.outputs.version }}
           tag_name: Moosync-v${{ steps.prepare-release.outputs.version }}
-          body: "See the assets to download this version and install."
+          body: ${{ github.event.inputs.release_notes || 'See the assets to download this version and install.' }}
           draft: true
-          prerelease: true
+          prerelease: ${{ github.event.inputs.prerelease != 'false' }}
           files: |
             release-assets/*

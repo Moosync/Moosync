@@ -1,0 +1,121 @@
+import { Theme } from "../constants_mobile.slint";
+import { PillButton } from "../common/pill_button_mobile.slint";
+import { Spinner } from "../common/spinner_mobile.slint";
+import { UpdaterState, UpdaterUiStatus } from "../common/updater_props.slint";
+import { ToggleGroupMobile } from "toggle_mobile.slint";
+
+export component UpdateSectionMobile inherits Rectangle {
+    background: Theme.secondary;
+    border-radius: Theme.borderRadiusMd;
+    height: section_layout.preferred-height;
+
+    section_layout := VerticalLayout {
+        padding: Theme.paddingMd;
+        spacing: Theme.spacingMd;
+
+        VerticalLayout {
+            spacing: Theme.spacingXs;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: start;
+
+                Text {
+                    text: @tr("Updates");
+                    font-size: Theme.modelTitle;
+                    font-weight: 600;
+                    color: Theme.textPrimary;
+                }
+
+                if UpdaterState.current_version != "": Text {
+                    text: "v" + UpdaterState.current_version;
+                    font-size: Theme.body;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+
+            if !UpdaterState.is_supported: Text {
+                accessible-role: text;
+                accessible-label: @tr("Update Management Status");
+                text: UpdaterState.install_source_label != "" ?
+                    @tr("Updates are managed by {}", UpdaterState.install_source_label) :
+                    @tr("Automatic updates are unavailable for this build");
+                font-size: Theme.caption;
+                color: Theme.textSecondary;
+                wrap: word-wrap;
+            }
+
+            if UpdaterState.is_supported: Text {
+                text: UpdaterState.status == UpdaterUiStatus.Checking ? @tr("Checking for updates...") :
+                    UpdaterState.status == UpdaterUiStatus.UpToDate ? @tr("Moosync is up to date") :
+                    UpdaterState.status == UpdaterUiStatus.Available ? @tr("Update available: v{}", UpdaterState.available_version) :
+                    UpdaterState.status == UpdaterUiStatus.Downloading ? @tr("Downloading update...") :
+                    UpdaterState.status == UpdaterUiStatus.Verifying ? @tr("Verifying checksum...") :
+                    UpdaterState.status == UpdaterUiStatus.Installing ? @tr("Installing update...") :
+                    UpdaterState.status == UpdaterUiStatus.NeedsPermission ? @tr("Permission required to install update") :
+                    UpdaterState.status == UpdaterUiStatus.Error ? UpdaterState.error_message :
+                    @tr("Check for new Moosync releases");
+                font-size: Theme.caption;
+                color: UpdaterState.status == UpdaterUiStatus.Error ? Theme.danger : Theme.textSecondary;
+                wrap: word-wrap;
+            }
+        }
+
+        if UpdaterState.is_supported: HorizontalLayout {
+            spacing: Theme.spacingSm;
+            alignment: end;
+
+            if UpdaterState.status == UpdaterUiStatus.Checking: Spinner {
+                accessible-role: progress-indicator;
+                accessible-label: @tr("Checking for updates");
+                active: true;
+            }
+
+            if UpdaterState.status == UpdaterUiStatus.Available || UpdaterState.status == UpdaterUiStatus.NeedsPermission: PillButton {
+                text: @tr("View Update");
+                accessible-label: @tr("View Update");
+                clicked => {
+                    UpdaterState.show_modal = true;
+                }
+            }
+
+            if UpdaterState.status != UpdaterUiStatus.Checking && UpdaterState.status != UpdaterUiStatus.Downloading && UpdaterState.status != UpdaterUiStatus.Verifying && UpdaterState.status != UpdaterUiStatus.Installing: PillButton {
+                text: @tr("Check for Updates");
+                accessible-label: @tr("Check for Updates");
+                filled: UpdaterState.status != UpdaterUiStatus.Available;
+                clicked => {
+                    UpdaterState.check_for_updates();
+                }
+            }
+        }
+
+        if UpdaterState.is_supported: VerticalLayout {
+            spacing: Theme.spacingMd;
+
+            Rectangle {
+                height: Theme.borderWidth;
+                background: Theme.divider;
+            }
+
+            ToggleGroupMobile {
+                title: @tr("Check for updates on startup");
+                subtitle: @tr("Automatically check for new Moosync releases when the app starts");
+                checked: UpdaterState.auto_check_enabled;
+                toggled(enabled) => {
+                    UpdaterState.toggle_auto_check(enabled);
+                }
+            }
+
+            ToggleGroupMobile {
+                title: @tr("Include pre-releases");
+                subtitle: @tr("Opt in to beta and pre-release Moosync versions");
+                checked: UpdaterState.include_prereleases;
+                toggled(enabled) => {
+                    UpdaterState.toggle_include_prereleases(enabled);
+                }
+            }
+        }
+    }
+}

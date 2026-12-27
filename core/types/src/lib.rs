@@ -21,6 +21,8 @@ mod subscription_test;
 #[cfg(target_os = "android")]
 pub mod android;
 
+pub const APP_VERSION: &str = env!("MOOSYNC_VERSION");
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(non_camel_case_types)]
 pub enum ScanProgress {

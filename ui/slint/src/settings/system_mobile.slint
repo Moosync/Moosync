@@ -1,9 +1,12 @@
 import { AppPreferences } from "preferences.slint";
 import { PreferenceListMobile } from "preference_list_mobile.slint";
 import { SettingsPageLayoutMobile } from "settings_page_layout_mobile.slint";
+import { UpdateSectionMobile } from "update_section_mobile.slint";
 
 export component SystemPageMobile inherits SettingsPageLayoutMobile {
     title: @tr("System");
+
+    UpdateSectionMobile { }
 
     PreferenceListMobile {
         items: AppPreferences.system_items;

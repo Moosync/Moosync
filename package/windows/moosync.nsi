@@ -1,4 +1,5 @@
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 Name "Moosync"
 OutFile "MoosyncSetup.exe"
@@ -17,7 +18,18 @@ RequestExecutionLevel admin
 
 Section "Install"
     SetOutPath $INSTDIR
-    
+
+    IfFileExists "$INSTDIR\Moosync.exe" 0 +10
+    StrCpy $0 0
+    retry_delete_loop:
+        ClearErrors
+        Delete "$INSTDIR\Moosync.exe"
+        IfErrors 0 +5
+        IntOp $0 $0 + 1
+        IntCmp $0 40 +4 0 +4
+        Sleep 250
+        Goto retry_delete_loop
+
     ; The variable ${BINARY_PATH} is passed in from Bazel
     File "/oname=Moosync.exe" "${BINARY_PATH}"
     File "/oname=moosync_webview.dll" "${WEBVIEW_DLL_PATH}"
@@ -40,3 +52,12 @@ Section "Uninstall"
     RMDir "$SMPROGRAMS\Moosync"
     RMDir "$INSTDIR"
 SectionEnd
+
+Function .onInstSuccess
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/RELAUNCH" $R1
+    IfErrors skip_relaunch
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\Moosync.exe"'
+    skip_relaunch:
+FunctionEnd

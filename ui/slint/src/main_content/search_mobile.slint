@@ -33,6 +33,10 @@ component ProviderChipMobile inherits Rectangle {
     in property <bool> active: false;
     callback clicked();
 
+    accessible-role: button;
+    accessible-label: root.name;
+    horizontal-stretch: 0;
+    min-width: chip_layout.preferred-width;
     height: Theme.searchBarHeight;
     border-radius: Theme.mobileSearchFilterRadius;
     background: root.active ? Theme.accent.with-alpha(0.2) : Theme.secondary;
@@ -43,7 +47,7 @@ component ProviderChipMobile inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    HorizontalLayout {
+    chip_layout := HorizontalLayout {
         padding-left: Theme.paddingMd;
         padding-right: Theme.paddingMd;
         spacing: Theme.spacingSm;
@@ -62,6 +66,7 @@ component ProviderChipMobile inherits Rectangle {
         }
 
         Text {
+            accessible-role: none;
             text: root.name;
             font-size: Theme.caption;
             font-weight: 500;
@@ -90,18 +95,36 @@ export component SearchPageMobile inherits Rectangle {
         padding-top: Theme.spacingSm;
 
         // Provider chips (always visible when results/providers are available)
-        HorizontalLayout {
-            padding-left: Theme.paddingSm;
-            padding-right: Theme.paddingSm;
-            spacing: Theme.spacingSm;
-            alignment: start;
+        provider_container := Rectangle {
+            height: Theme.searchBarHeight;
+            vertical-stretch: 0;
+            clip: true;
 
-            for prov[idx] in SearchPageProps.provider_results: ProviderChipMobile {
-                name: prov.extension == "" ? @tr("Local") : (prov.extension_name != "" ? prov.extension_name : prov.extension);
-                icon: prov.extension != "" ? Utils.resolve_extension_icon(prov.extension) : @image-url("");
-                is_local: prov.extension == "";
-                active: root.selected_provider == idx;
-                clicked => { SearchPageProps.selected_provider = idx; }
+            provider_scroll := Flickable {
+                width: 100%;
+                height: 100%;
+                content-width: provider_row.width;
+                content-height: provider_container.height;
+                mouse-drag-pan-enabled: true;
+
+                provider_row := HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: Math.max(provider_container.width, self.preferred-width);
+                    height: provider_container.height;
+                    padding-left: Theme.paddingSm;
+                    padding-right: Theme.paddingSm;
+                    spacing: Theme.spacingSm;
+                    alignment: start;
+
+                    for prov[idx] in SearchPageProps.provider_results: ProviderChipMobile {
+                        name: prov.extension == "" ? @tr("Local") : (prov.extension_name != "" ? prov.extension_name : prov.extension);
+                        icon: prov.extension != "" ? Utils.resolve_extension_icon(prov.extension) : @image-url("");
+                        is_local: prov.extension == "";
+                        active: root.selected_provider == idx;
+                        clicked => { SearchPageProps.selected_provider = idx; }
+                    }
+                }
             }
         }
 

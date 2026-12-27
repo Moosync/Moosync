@@ -1,14 +1,18 @@
 use std::{sync::Arc, time::Duration};
 
 use i_slint_backend_testing::ElementHandle;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{
+    ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, VecModel,
+    platform::{PointerEventButton, WindowEvent},
+};
 use slint_app::{
     AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ColorPickerModalState,
     ExtensionDetailsState, ExtensionPreferenceGroup, ExtensionsPreferenceProps, LogoutConfirmState,
     LyricLineModel, MainWindow, OAuthState, Pages, PlayerProps, PlaylistContentPageProps,
     PlaylistModel, PlaylistsPageProps, PreferenceItem, PreferenceType, QueuePageProps, RgbaColor,
-    SavePlaylistState, SaveThemeState, SettingsPages, SettingsState, SongModel, SongSelectionState,
-    StatusDotColor, StatusDotItem, Theme, ThemeConstant, ThemesPageProps, TopBarProps,
+    SavePlaylistState, SaveThemeState, SearchPageProps, SearchResult, SettingsPages, SettingsState,
+    SongModel, SongSelectionState, StatusDotColor, StatusDotItem, Theme, ThemeConstant,
+    ThemesPageProps, TopBarProps,
     test_utils::integration::{
         ExtensionFixture, click_element, create_test_song, integration_test, parameterized_test,
         wait_until, wait_until_async, wait_until_timeout,
@@ -3967,7 +3971,129 @@ integration_test!(
     test_mobile_now_playing_cache_status_subtitle => do_mobile_now_playing_cache_status_subtitle,
     test_mobile_extension_settings_status_group_no_overflow => do_mobile_extension_settings_status_group_no_overflow,
     test_mobile_has_no_custom_titlebar => do_mobile_has_no_custom_titlebar,
+    test_mobile_search_extensions_horizontal_scroll => do_mobile_search_extensions_horizontal_scroll,
 );
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_search_extensions_horizontal_scroll(
+    main_window: MainWindow,
+    _state_manager: StateManager,
+) {
+    let window = main_window.window();
+    window.set_size(LogicalSize::new(400.0, 760.0));
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::Search);
+    let navigated = wait_until(|| {
+        main_window.global::<AppProps>().get_active_page() == Pages::Search
+            && main_window
+                .global::<SearchPageProps>()
+                .get_provider_results()
+                .row_count()
+                >= 1
+    })
+    .await;
+    assert!(navigated);
+    let mut providers = vec![SearchResult::default()];
+    for i in 1..=4 {
+        providers.push(SearchResult {
+            extension: format!("app.moosync.service.{i}").into(),
+            extension_name: format!("Music Service {i}").into(),
+            ..Default::default()
+        });
+    }
+    main_window
+        .global::<SearchPageProps>()
+        .set_provider_results(ModelRc::new(VecModel::from(providers)));
+    let settled = wait_until_timeout(Duration::from_secs(2), || {
+        let first_handles: Vec<ElementHandle> =
+            ElementHandle::find_by_accessible_label(&main_window, "Local").collect();
+        let last_handles: Vec<ElementHandle> =
+            ElementHandle::find_by_accessible_label(&main_window, "Music Service 4").collect();
+        first_handles.len() == 1
+            && last_handles.is_empty()
+            && (0.0..80.0).contains(&first_handles[0].absolute_position().x)
+    })
+    .await;
+    assert!(settled);
+    let win_logical_w = window.size().width as f32 / window.scale_factor();
+    let first_chip = ElementHandle::find_by_accessible_label(&main_window, "Local")
+        .next()
+        .unwrap();
+    let initial_first_x = first_chip.absolute_position().x;
+    let drag_y = first_chip.absolute_position().y + first_chip.size().height * 0.5;
+    let start_x = win_logical_w - 40.0;
+    let end_x = 40.0;
+
+    for _ in 0..2 {
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(start_x, drag_y),
+            button: PointerEventButton::Left,
+        });
+        for step in 1..=10 {
+            let t = step as f32 / 10.0;
+            let x = start_x + (end_x - start_x) * t;
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(x, drag_y),
+            });
+        }
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(end_x, drag_y),
+            button: PointerEventButton::Left,
+        });
+    }
+    let scrolled = wait_until_timeout(Duration::from_secs(2), || {
+        let Some(handle) =
+            ElementHandle::find_by_accessible_label(&main_window, "Music Service 4").next()
+        else {
+            return false;
+        };
+        let pos = handle.absolute_position();
+        let size = handle.size();
+        pos.x >= 0.0 && pos.x + size.width <= win_logical_w
+    })
+    .await;
+    let selected_before_click = main_window
+        .global::<SearchPageProps>()
+        .get_selected_provider();
+    let local_scrolled_away = ElementHandle::find_by_accessible_label(&main_window, "Local")
+        .next()
+        .is_none_or(|h| h.absolute_position().x < initial_first_x - 100.0);
+    let after_last =
+        ElementHandle::find_by_accessible_label(&main_window, "Music Service 4").next();
+    let selected_after_click = if scrolled {
+        if let Some(last_handle) = after_last.as_ref() {
+            click_element(last_handle).await;
+            wait_until_timeout(Duration::from_secs(2), || {
+                main_window
+                    .global::<SearchPageProps>()
+                    .get_selected_provider()
+                    == 4
+            })
+            .await
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    assert!(scrolled);
+    assert!(local_scrolled_away);
+    assert!(after_last.is_some());
+    let after_last = after_last.unwrap();
+    let after_last_pos = after_last.absolute_position();
+    let after_last_size = after_last.size();
+    assert!(after_last_pos.x >= 0.0 && after_last_pos.x + after_last_size.width <= win_logical_w);
+    assert_eq!(selected_before_click, 0);
+    assert!(selected_after_click);
+    assert_eq!(
+        main_window
+            .global::<SearchPageProps>()
+            .get_selected_provider(),
+        4
+    );
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_mobile_has_no_custom_titlebar(main_window: MainWindow, _state_manager: StateManager) {

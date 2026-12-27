@@ -31,7 +31,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -176,6 +176,8 @@ impl PrequeueState {
     }
 }
 
+const MAX_CONSECUTIVE_LOAD_FAILURES: u32 = 3;
+
 pub struct PlayerHandler {
     pub player_data: PlayerDataState,
     pub(crate) player: Arc<MuxPlayer>,
@@ -192,6 +194,7 @@ pub struct PlayerHandler {
     fallback_state: FallbackState,
     pub(crate) prefetch: PrefetchHandler,
     transition_seq: AtomicU64,
+    consecutive_load_failures: AtomicU32,
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -266,6 +269,7 @@ impl PlayerHandler {
             fallback_state: FallbackState::default(),
             prefetch,
             transition_seq: AtomicU64::new(0),
+            consecutive_load_failures: AtomicU32::new(0),
         });
 
         let ph_queue = ph.clone();
@@ -449,6 +453,7 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn clear_and_play(&self, songs: Vec<Song>) {
+        self.reset_consecutive_load_failures();
         self.cancel_prequeued_next().await;
         self.player_data.clear_and_set(Vec::new());
         self.play_now(songs).await;
@@ -461,11 +466,12 @@ impl PlayerHandler {
         }
 
         debug!("Playing songs now: {:?}", songs);
+        self.reset_consecutive_load_failures();
         self.player.invalidate_pending_ended();
         if self.player_data.current_song().is_none() {
+            let seq = self.next_transition_seq();
             self.player_data.clear_and_set(songs);
-            self.trigger_song_changed().await;
-            if let Err(e) = self.play().await {
+            if let Err(e) = self.load_and_play_current_with_skip(seq).await {
                 tracing::error!("Failed to play song: {:?}", e);
             }
             return;
@@ -531,30 +537,21 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn play(&self) -> Result<(), PlayerError> {
-        if self.player.get_player_state().await == PlayerState::Stopped
-            && let Some(song) = self.player_data.current_song()
-        {
-            let resume_pos = self.player.get_current_pos().unwrap_or(Duration::ZERO);
-            let restore_pos = Self::should_restore_position(&song, resume_pos);
-            self.player_data
-                .emit_player_event(Event::Loading(LoadingEvent {}));
-            if let Err(e) = self.set_song_src(&song).await {
-                self.player_data.set_is_playing(false);
-                self.player_data.emit_player_event(Event::Pause(true));
-                return Err(PlayerError::PlaybackUrlResolutionFailed(format!(
-                    "Failed to load song on play: {:?}",
-                    e
-                )));
-            }
-            if restore_pos && let Err(e) = self.player.seek(resume_pos).await {
-                tracing::warn!(
-                    "Failed to restore playback position {:?} after reload: {:?}",
-                    resume_pos,
-                    e
-                );
-            }
+    fn reset_consecutive_load_failures(&self) {
+        self.consecutive_load_failures.store(0, Ordering::SeqCst);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn stop_and_pause_state(&self) {
+        if let Err(e) = self.player.stop().await {
+            tracing::error!("Failed to stop player: {:?}", e);
         }
+        self.player_data.set_is_playing(false);
+        self.player_data.emit_player_event(Event::Pause(true));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn start_loaded_playback(&self) -> Result<(), PlayerError> {
         if let Err(e) = self.player.play().await {
             self.player_data.set_is_playing(false);
             self.player_data.emit_player_event(Event::Pause(true));
@@ -564,6 +561,121 @@ impl PlayerHandler {
         self.player_data.emit_player_event(Event::Play(true));
         let _ = self.resolve_next_tx.send(());
         Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn advance_to_next_on_failure(&self) -> bool {
+        if self.player_data.is_queue_empty() {
+            return false;
+        }
+        let at_queue_end = self.player_data.get_current_idx() + 1 >= self.player_data.queue_len();
+        if let Some(song) = self
+            .autoplay
+            .take_next(at_queue_end, self.player_data.queue_song_ids())
+        {
+            self.player_data.promote_next_song(song);
+            return true;
+        }
+        if at_queue_end {
+            return false;
+        }
+        self.player_data.advance_index();
+        true
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn handle_song_load_failure(&self, seq: u64) -> bool {
+        if !self.is_transition_current(seq) {
+            return false;
+        }
+        let failures = self
+            .consecutive_load_failures
+            .fetch_add(1, Ordering::SeqCst)
+            + 1;
+        if failures > MAX_CONSECUTIVE_LOAD_FAILURES {
+            tracing::warn!("Pausing after {} consecutive song load failures", failures);
+            self.stop_and_pause_state().await;
+            return false;
+        }
+        if !self.advance_to_next_on_failure() {
+            tracing::warn!("No next song available after load failure; stopping playback");
+            self.stop_and_pause_state().await;
+            return false;
+        }
+        tracing::warn!(
+            "Skipping failed song to next track (consecutive failure {}/{})",
+            failures,
+            MAX_CONSECUTIVE_LOAD_FAILURES
+        );
+        true
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn load_and_play_current_with_skip(&self, seq: u64) -> Result<(), PlayerError> {
+        loop {
+            if !self.is_transition_current(seq) {
+                return Ok(());
+            }
+            let load_result = self.trigger_song_changed().await;
+            if !self.is_transition_current(seq) {
+                return Ok(());
+            }
+            match load_result {
+                Ok(true) => match self.start_loaded_playback().await {
+                    Ok(()) => {
+                        self.reset_consecutive_load_failures();
+                        return Ok(());
+                    }
+                    Err(err) => {
+                        tracing::error!("Failed to play loaded song: {:?}", err);
+                        if !self.handle_song_load_failure(seq).await {
+                            return Err(err);
+                        }
+                    }
+                },
+                Ok(false) => return Ok(()),
+                Err(err) => {
+                    tracing::error!("Failed to load song: {:?}", err);
+                    if !self.handle_song_load_failure(seq).await {
+                        return Err(err);
+                    }
+                }
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn play(&self) -> Result<(), PlayerError> {
+        self.reset_consecutive_load_failures();
+        let seq = self.next_transition_seq();
+        if self.player.get_player_state().await == PlayerState::Stopped
+            && let Some(song) = self.player_data.current_song()
+        {
+            let resume_pos = self.player.get_current_pos().unwrap_or(Duration::ZERO);
+            let restore_pos = Self::should_restore_position(&song, resume_pos);
+            self.player_data
+                .emit_player_event(Event::Loading(LoadingEvent {}));
+            if let Err(e) = self.set_song_src(&song).await {
+                if self.handle_song_load_failure(seq).await {
+                    return self.load_and_play_current_with_skip(seq).await;
+                }
+                return Err(PlayerError::PlaybackUrlResolutionFailed(format!(
+                    "Failed to load song on play: {:?}",
+                    e
+                )));
+            }
+            if !self.is_transition_current(seq) {
+                return Ok(());
+            }
+            if restore_pos && let Err(e) = self.player.seek(resume_pos).await {
+                tracing::warn!(
+                    "Failed to restore playback position {:?} after reload: {:?}",
+                    resume_pos,
+                    e
+                );
+            }
+        }
+        self.start_loaded_playback().await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -588,6 +700,7 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) -> Result<(), PlayerError> {
+        self.reset_consecutive_load_failures();
         self.next_transition_seq();
         self.cancel_prequeued_next().await;
         self.player.stop().await?;
@@ -625,6 +738,37 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    async fn finish_hard_switch_after_crossfade(&self, song: &Song, seq: u64) {
+        if !self.is_transition_current(seq) {
+            return;
+        }
+        let load_result = self.load_current_song_without_metadata(song).await;
+        if !self.is_transition_current(seq) {
+            return;
+        }
+        if let Err(err) = load_result {
+            tracing::error!("Failed to load song after crossfade fallback: {:?}", err);
+            if self.handle_song_load_failure(seq).await
+                && let Err(skip_err) = self.load_and_play_current_with_skip(seq).await
+            {
+                tracing::error!("Failed to skip to next song: {:?}", skip_err);
+            }
+            return;
+        }
+        match self.start_loaded_playback().await {
+            Ok(()) => self.reset_consecutive_load_failures(),
+            Err(err) => {
+                tracing::error!("Failed to play song after crossfade fallback: {:?}", err);
+                if self.handle_song_load_failure(seq).await
+                    && let Err(skip_err) = self.load_and_play_current_with_skip(seq).await
+                {
+                    tracing::error!("Failed to skip to next song: {:?}", skip_err);
+                }
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn transition_to_current_song(&self, try_crossfade: bool) {
         let seq = self.next_transition_seq();
         self.prequeue.invalidate();
@@ -641,6 +785,7 @@ impl PlayerHandler {
                     if !self.is_transition_current(seq) {
                         return;
                     }
+                    self.reset_consecutive_load_failures();
                     self.prefetch.reset_for_song(&song);
                     self.player_data.set_is_playing(true);
                     self.player_data.emit_player_event(Event::Play(true));
@@ -648,16 +793,7 @@ impl PlayerHandler {
                     return;
                 }
                 Ok(false) => {
-                    if !self.is_transition_current(seq) {
-                        return;
-                    }
-                    self.load_current_song_without_metadata(&song).await;
-                    if !self.is_transition_current(seq) {
-                        return;
-                    }
-                    if let Err(e) = self.play().await {
-                        tracing::error!("Failed to play song: {:?}", e);
-                    }
+                    self.finish_hard_switch_after_crossfade(&song, seq).await;
                     return;
                 }
                 Err(e) => {
@@ -665,41 +801,20 @@ impl PlayerHandler {
                         "Crossfade on skip failed, falling back to hard switch: {:?}",
                         e
                     );
-                    if !self.is_transition_current(seq) {
-                        return;
-                    }
-                    self.load_current_song_without_metadata(&song).await;
-                    if !self.is_transition_current(seq) {
-                        return;
-                    }
-                    if let Err(e) = self.play().await {
-                        tracing::error!("Failed to play song: {:?}", e);
-                    }
+                    self.finish_hard_switch_after_crossfade(&song, seq).await;
                     return;
                 }
             }
         }
 
-        self.trigger_song_changed().await;
-        if !self.is_transition_current(seq) {
-            return;
-        }
-        if let Err(e) = self.play().await {
+        if let Err(e) = self.load_and_play_current_with_skip(seq).await {
             tracing::error!("Failed to play song: {:?}", e);
         }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn load_current_song_without_metadata(&self, song: &Song) {
-        match self.player.set_src(song).await {
-            Ok(()) => self.prefetch.reset_for_song(song),
-            Err(e) => {
-                tracing::error!("Failed to load song: {:?}", e);
-                let _ = self.player.stop().await;
-                self.player_data.set_is_playing(false);
-                self.player_data.emit_player_event(Event::Pause(true));
-            }
-        }
+    async fn load_current_song_without_metadata(&self, song: &Song) -> Result<(), PlayerError> {
+        self.set_song_src(song).await
     }
 
     /// Consumes a valid non-repeat prequeued track so manual `next` can
@@ -730,6 +845,7 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
+        self.reset_consecutive_load_failures();
         let should_crossfade = self.should_crossfade_on_skip().await;
         if should_crossfade && self.try_advance_prequeued_for_crossfade() {
             self.transition_to_current_song(true).await;
@@ -762,6 +878,7 @@ impl PlayerHandler {
         if self.player_data.is_queue_empty() {
             return;
         }
+        self.reset_consecutive_load_failures();
         if self.player_data.get_current_idx() > 0 {
             self.cancel_prequeued_next().await;
             let should_crossfade = self.should_crossfade_on_skip().await;
@@ -820,6 +937,7 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play_index(&self, idx: usize) {
+        self.reset_consecutive_load_failures();
         self.cancel_prequeued_next().await;
         let should_crossfade = self.should_crossfade_on_skip().await;
         if self.player_data.set_index(idx) {
@@ -846,27 +964,41 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn handle_current_removed(&self, was_playing: bool) {
-        self.trigger_song_changed().await;
         if self.player_data.current_song().is_none() {
+            let _ = self.trigger_song_changed().await;
             return;
         }
 
         if was_playing {
-            if let Err(e) = self.play().await {
+            let seq = self.next_transition_seq();
+            if let Err(e) = self.load_and_play_current_with_skip(seq).await {
                 tracing::error!("Failed to play song: {:?}", e);
             }
             return;
         }
 
-        let _ = self.pause().await;
+        match self.trigger_song_changed().await {
+            Ok(true) => {
+                if let Err(e) = self.pause().await {
+                    tracing::error!("Failed to pause song: {:?}", e);
+                }
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!("Failed to load song: {:?}", e);
+                self.stop_and_pause_state().await;
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn clear_queue(&self) {
+        self.reset_consecutive_load_failures();
         self.cancel_prequeued_next().await;
         let is_single = self.player_data.clear_except_current();
-        if is_single {
-            self.trigger_song_changed().await;
+        if is_single && let Err(e) = self.trigger_song_changed().await {
+            tracing::error!("Failed to reload song after clearing queue: {:?}", e);
+            self.stop_and_pause_state().await;
         }
     }
 
@@ -881,16 +1013,16 @@ impl PlayerHandler {
             RepeatMode::RepeatOnce => {
                 self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
                 if self.player_data.get_current_idx() < self.player_data.queue_len() {
-                    self.trigger_song_changed().await;
-                    if let Err(e) = self.play().await {
+                    let seq = self.next_transition_seq();
+                    if let Err(e) = self.load_and_play_current_with_skip(seq).await {
                         tracing::error!("Failed to play song: {:?}", e);
                     }
                 }
             }
             RepeatMode::RepeatInfinite => {
                 if self.player_data.get_current_idx() < self.player_data.queue_len() {
-                    self.trigger_song_changed().await;
-                    if let Err(e) = self.play().await {
+                    let seq = self.next_transition_seq();
+                    if let Err(e) = self.load_and_play_current_with_skip(seq).await {
                         tracing::error!("Failed to play song: {:?}", e);
                     }
                 }
@@ -913,6 +1045,7 @@ impl PlayerHandler {
     /// started playing.
     #[tracing::instrument(level = "debug", skip_all)]
     fn apply_prequeued_transition(&self, target: Option<PrequeuedTrack>) {
+        self.reset_consecutive_load_failures();
         self.next_transition_seq();
         self.player.promote_prequeued_cache_status();
         self.player_data
@@ -1016,7 +1149,7 @@ impl PlayerHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn trigger_song_changed(&self) {
+    async fn trigger_song_changed(&self) -> Result<bool, PlayerError> {
         let current = self.player_data.current_song();
         if let Some(ref song) = current {
             self.autoplay
@@ -1028,20 +1161,14 @@ impl PlayerHandler {
         self.player.set_playback_source(String::new());
         self.player.clear_cache_status();
 
-        if let Some(song) = current.as_ref() {
-            self.player_data
-                .emit_player_event(Event::Loading(LoadingEvent {}));
-            if let Err(e) = self.set_song_src(song).await {
-                tracing::error!("Failed to load song: {:?}", e);
-                let _ = self.player.stop().await;
-                self.player_data.set_is_playing(false);
-                self.player_data.emit_player_event(Event::Pause(true));
-            }
-        } else {
-            let _ = self.player.stop().await;
-            self.player_data.set_is_playing(false);
-            self.player_data.emit_player_event(Event::Pause(true));
-        }
+        let Some(song) = current.as_ref() else {
+            self.stop_and_pause_state().await;
+            return Ok(false);
+        };
+        self.player_data
+            .emit_player_event(Event::Loading(LoadingEvent {}));
+        self.set_song_src(song).await?;
+        Ok(true)
     }
 }
 

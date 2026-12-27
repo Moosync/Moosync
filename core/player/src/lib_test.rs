@@ -3151,3 +3151,255 @@ fn test_should_enable_dummy_player() {
 
     assert!(enabled);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_failure_skips_to_next_playable_song(player_handler: Arc<PlayerHandler>) {
+    let song1 = create_unplayable_mock_song("1", "Bad One");
+    let song2 = create_mock_song("2", "Good Two");
+
+    player_handler.play_now(vec![song1, song2]).await;
+
+    assert_eq!(player_handler.player_data.get_current_idx(), 1);
+    assert_some_eq_x!(
+        player_handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "2"
+    );
+    assert_eq!(
+        player_handler.get_player_state().await,
+        PlayerState::Playing as i32
+    );
+    assert!(player_handler.player_data.is_playing());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_three_consecutive_resolve_failures_plays_fourth_song(
+    player_handler: Arc<PlayerHandler>,
+) {
+    let songs = vec![
+        create_unplayable_mock_song("1", "Bad One"),
+        create_unplayable_mock_song("2", "Bad Two"),
+        create_unplayable_mock_song("3", "Bad Three"),
+        create_mock_song("4", "Good Four"),
+    ];
+
+    player_handler.play_now(songs).await;
+
+    assert_eq!(player_handler.player_data.get_current_idx(), 3);
+    assert_some_eq_x!(
+        player_handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "4"
+    );
+    assert_eq!(
+        player_handler.get_player_state().await,
+        PlayerState::Playing as i32
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_four_consecutive_resolve_failures_pauses_fourth_failed_song(
+    player_handler: Arc<PlayerHandler>,
+) {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let events_clone = Arc::clone(&events);
+    player_handler
+        .player_data
+        .on_player_event
+        .listen(move |ev| {
+            if let Some(event) = ev.event {
+                events_clone.lock().unwrap().push(event);
+            }
+        });
+    let songs = vec![
+        create_unplayable_mock_song("1", "Bad One"),
+        create_unplayable_mock_song("2", "Bad Two"),
+        create_unplayable_mock_song("3", "Bad Three"),
+        create_unplayable_mock_song("4", "Bad Four"),
+        create_mock_song("5", "Good Five"),
+    ];
+
+    player_handler.play_now(songs).await;
+
+    assert_eq!(player_handler.player_data.get_current_idx(), 3);
+    assert_some_eq_x!(
+        player_handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "4"
+    );
+    assert_eq!(
+        player_handler.get_player_state().await,
+        PlayerState::Stopped as i32
+    );
+    assert!(!player_handler.player_data.is_playing());
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event, Event::Pause(true)))
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_failure_counter_resets_after_successful_song(
+    player_handler: Arc<PlayerHandler>,
+) {
+    let songs = vec![
+        create_unplayable_mock_song("1", "Bad One"),
+        create_unplayable_mock_song("2", "Bad Two"),
+        create_unplayable_mock_song("3", "Bad Three"),
+        create_mock_song("4", "Good Four"),
+        create_unplayable_mock_song("5", "Bad Five"),
+        create_unplayable_mock_song("6", "Bad Six"),
+        create_unplayable_mock_song("7", "Bad Seven"),
+        create_unplayable_mock_song("8", "Bad Eight"),
+        create_mock_song("9", "Good Nine"),
+    ];
+    player_handler.play_now(songs).await;
+
+    player_handler.on_song_ended().await;
+
+    assert_eq!(player_handler.player_data.get_current_idx(), 7);
+    assert_some_eq_x!(
+        player_handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "8"
+    );
+    assert_eq!(
+        player_handler.get_player_state().await,
+        PlayerState::Stopped as i32
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_failure_skips_into_autoplay_at_queue_end() {
+    let handler = PlayerHandler::new_with_contexts(
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                autoplay_queue: vec![create_mock_song("auto_1", "Autoplay One")],
+                ..Default::default()
+            },
+        }),
+    );
+
+    handler
+        .play_now(vec![create_unplayable_mock_song("1", "Bad One")])
+        .await;
+
+    assert_eq!(handler.player_data.get_current_idx(), 1);
+    assert_some_eq_x!(
+        handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "auto_1"
+    );
+    assert_eq!(
+        handler.get_player_state().await,
+        PlayerState::Playing as i32
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_play_on_stopped_failed_song_skips_to_next() {
+    let handler = PlayerHandler::new_with_contexts(
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+        Box::new(MockPersistContext {
+            data: PlayerData {
+                song_queue: vec![
+                    create_unplayable_mock_song("1", "Bad One"),
+                    create_mock_song("2", "Good Two"),
+                ],
+                current_idx: 0,
+                ..Default::default()
+            },
+        }),
+    );
+
+    let result = handler.play().await;
+
+    assert!(result.is_ok());
+    assert_eq!(handler.player_data.get_current_idx(), 1);
+    assert_some_eq_x!(
+        handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "2"
+    );
+    assert_eq!(
+        handler.get_player_state().await,
+        PlayerState::Playing as i32
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_manual_next_after_four_failures_resets_counter(player_handler: Arc<PlayerHandler>) {
+    let songs = vec![
+        create_unplayable_mock_song("1", "Bad One"),
+        create_unplayable_mock_song("2", "Bad Two"),
+        create_unplayable_mock_song("3", "Bad Three"),
+        create_unplayable_mock_song("4", "Bad Four"),
+        create_unplayable_mock_song("5", "Bad Five"),
+        create_mock_song("6", "Good Six"),
+    ];
+    player_handler.play_now(songs).await;
+
+    player_handler.next().await;
+
+    assert_eq!(player_handler.player_data.get_current_idx(), 5);
+    assert_some_eq_x!(
+        player_handler
+            .player_data
+            .current_song()
+            .as_ref()
+            .and_then(|s| s.song.as_ref())
+            .and_then(|s| s.id.as_deref()),
+        "6"
+    );
+    assert_eq!(
+        player_handler.get_player_state().await,
+        PlayerState::Playing as i32
+    );
+}

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io::Write,
     sync::{Arc, Mutex},
@@ -6,7 +7,7 @@ use std::{
 
 use assertables::{assert_err, assert_matches, assert_not_empty, assert_ok};
 use rstest::{fixture, rstest};
-use songs_proto::moosync::types::Playlist;
+use songs_proto::moosync::types::{InnerSong, Playlist, Song};
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
@@ -213,4 +214,168 @@ async fn test_scanner_holder_forwards_min_song_duration_to_context(temp_dir_fixt
 
     assert_ok!(res);
     assert_eq!(*seen_duration.lock().unwrap(), Some(45));
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_scanner_holder_on_scan_complete_receives_scanned_paths_and_runs_before_stopped(
+    temp_dir_fixture: TempDir,
+) {
+    let event_order = Arc::new(Mutex::new(Vec::<String>::new()));
+    let captured_paths = Arc::new(Mutex::new(HashSet::new()));
+    let event_order_complete = Arc::clone(&event_order);
+    let captured_paths_complete = Arc::clone(&captured_paths);
+    let mut mock_context = crate::context::MockScannerContext::new();
+    mock_context
+        .expect_scan()
+        .times(1)
+        .returning(|_, on_song, _, on_progress| {
+            let on_song = Arc::clone(on_song);
+            on_progress(ScanProgress::STOPPED);
+            Box::pin(async move {
+                let songs = vec![
+                    Song {
+                        song: Some(InnerSong {
+                            path: Some("/storage/emulated/0/Music/a.mp3".to_string()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                    Song {
+                        song: Some(InnerSong {
+                            path: Some("content://tree/doc/b.mp3".to_string()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                ];
+                on_song(None, songs).await;
+                Ok(())
+            })
+        });
+    let scanner = ScannerHolder::new_with_context(Box::new(mock_context));
+    scanner.set_scan_dirs(vec![temp_dir_fixture.path().to_path_buf()]);
+    scanner.set_thumbnail_dir(temp_dir_fixture.path().to_path_buf());
+    scanner.set_on_song(|_pl, _songs| async {});
+    scanner.set_on_playlist(|_pls| async {});
+    let progress_rx = Arc::new(Mutex::new(scanner.add_subscriber()));
+    let event_order_progress = Arc::clone(&event_order);
+    scanner.set_on_scan_complete(move |paths| {
+        let event_order_inner = Arc::clone(&event_order_complete);
+        let captured_inner = Arc::clone(&captured_paths_complete);
+        let progress_seen = progress_rx.lock().unwrap().try_recv();
+        async move {
+            if matches!(progress_seen, Ok(ScanProgress::STOPPED)) {
+                event_order_inner
+                    .lock()
+                    .unwrap()
+                    .push("stopped_before_complete".to_string());
+            }
+            event_order_inner
+                .lock()
+                .unwrap()
+                .push("complete".to_string());
+            *captured_inner.lock().unwrap() = paths;
+        }
+    });
+    let mut post_rx = scanner.add_subscriber();
+
+    let res = scanner.start_scan().await;
+    if let Ok(ScanProgress::STOPPED) = post_rx.try_recv() {
+        event_order_progress
+            .lock()
+            .unwrap()
+            .push("stopped".to_string());
+    }
+
+    assert_ok!(res);
+    assert_eq!(*event_order.lock().unwrap(), vec!["complete", "stopped"]);
+    assert_eq!(
+        *captured_paths.lock().unwrap(),
+        HashSet::from([
+            "/storage/emulated/0/Music/a.mp3".to_string(),
+            "content://tree/doc/b.mp3".to_string(),
+        ])
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_scanner_holder_on_scan_complete_called_with_empty_set_when_no_songs_found(
+    temp_dir_fixture: TempDir,
+) {
+    let called = Arc::new(Mutex::new(false));
+    let captured_paths = Arc::new(Mutex::new(HashSet::from(["stale".to_string()])));
+    let called_clone = Arc::clone(&called);
+    let captured_clone = Arc::clone(&captured_paths);
+    let mut mock_context = crate::context::MockScannerContext::new();
+    mock_context
+        .expect_scan()
+        .times(1)
+        .returning(|_, _, _, on_progress| {
+            on_progress(ScanProgress::PROGRESS(100));
+            Box::pin(async { Ok(()) })
+        });
+    let scanner = ScannerHolder::new_with_context(Box::new(mock_context));
+    scanner.set_scan_dirs(vec![temp_dir_fixture.path().to_path_buf()]);
+    scanner.set_thumbnail_dir(temp_dir_fixture.path().to_path_buf());
+    scanner.set_on_song(|_pl, _songs| async {});
+    scanner.set_on_playlist(|_pls| async {});
+    scanner.set_on_scan_complete(move |paths| {
+        let called_inner = Arc::clone(&called_clone);
+        let captured_inner = Arc::clone(&captured_clone);
+        async move {
+            *called_inner.lock().unwrap() = true;
+            *captured_inner.lock().unwrap() = paths;
+        }
+    });
+
+    let res = scanner.start_scan().await;
+
+    assert_ok!(res);
+    assert!(*called.lock().unwrap());
+    assert!(captured_paths.lock().unwrap().is_empty());
+}
+
+#[rstest]
+#[case(ScannerError::PermissionDenied)]
+#[case(ScannerError::Jni("query failed".to_string()))]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_scanner_holder_on_scan_complete_not_called_on_scan_error(
+    temp_dir_fixture: TempDir,
+    #[case] scan_error: ScannerError,
+) {
+    let error_slot = Arc::new(Mutex::new(Some(scan_error)));
+    let called = Arc::new(Mutex::new(false));
+    let called_clone = Arc::clone(&called);
+    let mut mock_context = crate::context::MockScannerContext::new();
+    mock_context
+        .expect_scan()
+        .times(1)
+        .returning(move |_, _, _, _| {
+            let err = error_slot.lock().unwrap().take().unwrap();
+            Box::pin(async move { Err(err) })
+        });
+    let scanner = ScannerHolder::new_with_context(Box::new(mock_context));
+    scanner.set_scan_dirs(vec![temp_dir_fixture.path().to_path_buf()]);
+    scanner.set_thumbnail_dir(temp_dir_fixture.path().to_path_buf());
+    scanner.set_on_song(|_pl, _songs| async {});
+    scanner.set_on_playlist(|_pls| async {});
+    scanner.set_on_scan_complete(move |_paths| {
+        let called_inner = Arc::clone(&called_clone);
+        async move {
+            *called_inner.lock().unwrap() = true;
+        }
+    });
+
+    let res = scanner.start_scan().await;
+
+    assert_err!(res);
+    assert!(!*called.lock().unwrap());
 }

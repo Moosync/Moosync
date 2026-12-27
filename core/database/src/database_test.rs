@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -6,8 +7,8 @@ use std::{
 use assertables::{assert_err, assert_len_eq_x, assert_ok, assert_some, assert_some_eq_x};
 use rstest::rstest;
 use songs_proto::moosync::types::{
-    Album, Artist, Genre, GetSongOptions, InnerSong, LyricLine, Lyrics, Playlist, SearchableSong,
-    Song, SongType,
+    Album, Artist, Genre, GetSongOptions, InnerSong, LyricLine, Lyrics, PlaybackUrl, Playlist,
+    SearchableSong, Song, SongType,
 };
 use tempdir::TempDir;
 use tracing_test::traced_test;
@@ -2101,4 +2102,175 @@ async fn test_analytics_v2_record_and_paged_queries() {
     assert!(history.entries[0].completed);
     assert!(history.entries[0].song.is_some());
     assert_eq!(history.next_page_token.as_deref(), Some("1"));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_remove_songs_not_in_paths_removes_missing_and_preserves_present_and_remote() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let present_fs = create_test_song("Present FS", "/storage/emulated/0/Music/present.mp3");
+    let deleted_fs = create_test_song("Deleted FS", "/storage/emulated/0/Music/deleted.mp3");
+    let present_content = create_test_song(
+        "Present Content",
+        "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/a.mp3",
+    );
+    let deleted_content = create_test_song(
+        "Deleted Content",
+        "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/b.mp3",
+    );
+    let mut remote = create_test_song("Remote", "");
+    if let Some(ref mut inner) = remote.song {
+        inner.path = None;
+        inner.playback_url = Some(PlaybackUrl {
+            url: "https://example.com/stream.mp3".to_string(),
+            ..Default::default()
+        });
+    }
+    let inserted = db
+        .insert_songs(vec![
+            present_fs,
+            deleted_fs,
+            present_content,
+            deleted_content,
+            remote,
+        ])
+        .await
+        .unwrap();
+    let deleted_ids: HashSet<String> = inserted
+        .iter()
+        .filter_map(|s| {
+            let inner = s.song.as_ref()?;
+            let title = inner.title.as_deref()?;
+            if title == "Deleted FS" || title == "Deleted Content" {
+                inner.id.clone()
+            } else {
+                None
+            }
+        })
+        .collect();
+    let removed_events = Arc::new(Mutex::new(Vec::new()));
+    let removed_events_clone = Arc::clone(&removed_events);
+    db.on_songs_removed.listen(move |ids| {
+        removed_events_clone.lock().unwrap().extend(ids);
+    });
+    let scanned_paths = HashSet::from([
+        "/storage/emulated/0/Music/present.mp3".to_string(),
+        "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/a.mp3"
+            .to_string(),
+    ]);
+
+    let result = db.remove_songs_not_in_paths(&scanned_paths).await;
+
+    assert_ok!(result);
+    let remaining = db
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let titles: HashSet<String> = remaining
+        .iter()
+        .filter_map(|s| s.song.as_ref()?.title.clone())
+        .collect();
+    assert_eq!(remaining.len(), 3);
+    assert!(titles.contains("Present FS"));
+    assert!(titles.contains("Present Content"));
+    assert!(titles.contains("Remote"));
+    assert!(!titles.contains("Deleted FS"));
+    assert!(!titles.contains("Deleted Content"));
+    let emitted_set: HashSet<String> = removed_events.lock().unwrap().iter().cloned().collect();
+    assert_eq!(emitted_set, deleted_ids);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_remove_songs_not_in_paths_empty_set_removes_all_local_preserves_remote() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let local_fs = create_test_song("Local FS", "/music/local.mp3");
+    let local_content = create_test_song("Local Content", "content://tree/doc/local.mp3");
+    let mut remote = create_test_song("Remote", "");
+    if let Some(ref mut inner) = remote.song {
+        inner.path = None;
+        inner.playback_url = Some(PlaybackUrl {
+            url: "https://example.com/live.ogg".to_string(),
+            ..Default::default()
+        });
+    }
+    db.insert_songs(vec![local_fs, local_content, remote])
+        .await
+        .unwrap();
+    let empty_paths = HashSet::new();
+
+    let result = db.remove_songs_not_in_paths(&empty_paths).await;
+
+    assert_ok!(result);
+    let remaining = db
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        remaining[0].song.as_ref().and_then(|s| s.title.as_deref()),
+        Some("Remote")
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_on_songs_removed_emitted_on_remove_songs() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let song = create_test_song("Removable", "/music/removable.mp3");
+    let inserted = db.insert_songs(vec![song]).await.unwrap();
+    let song_id = inserted[0].song.as_ref().unwrap().id.clone().unwrap();
+    let events = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let events_clone = Arc::clone(&events);
+    db.on_songs_removed.listen(move |ids| {
+        events_clone.lock().unwrap().push(ids);
+    });
+
+    db.remove_songs::<&str>(&[]).await.unwrap();
+    db.remove_songs(&[song_id.as_str()]).await.unwrap();
+
+    let captured = events.lock().unwrap();
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0], vec![song_id]);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_on_songs_removed_emitted_on_remove_songs_outside_directories() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let inside = create_test_song("Inside", "/music/keep/a.mp3");
+    let outside = create_test_song("Outside", "/downloads/drop/b.mp3");
+    let inserted = db.insert_songs(vec![inside, outside]).await.unwrap();
+    let outside_id = inserted
+        .iter()
+        .find_map(|s| {
+            let inner = s.song.as_ref()?;
+            (inner.title.as_deref() == Some("Outside")).then(|| inner.id.clone())
+        })
+        .flatten()
+        .unwrap();
+    let events = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let events_clone = Arc::clone(&events);
+    db.on_songs_removed.listen(move |ids| {
+        events_clone.lock().unwrap().push(ids);
+    });
+
+    let result = db
+        .remove_songs_outside_directories(&[PathBuf::from("/music/keep")])
+        .await;
+
+    assert_ok!(result);
+    let captured = events.lock().unwrap();
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0], vec![outside_id]);
 }

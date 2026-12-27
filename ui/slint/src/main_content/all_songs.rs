@@ -85,17 +85,7 @@ impl AllSongsPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn refresh_songs(main_window_weak: Weak<MainWindow>, state_manager: StateManager) {
-        let is_active = main_window_weak
-            .upgrade()
-            .map(|main_window| {
-                main_window.global::<AppProps>().get_active_page() == Pages::AllSongs
-            })
-            .unwrap_or(false);
-        if !is_active {
-            return;
-        }
-
+    fn spawn_fetch_and_set(main_window_weak: Weak<MainWindow>, state_manager: StateManager) {
         tokio::spawn(
             async move {
                 match Self::fetch_songs(&state_manager).await {
@@ -116,6 +106,45 @@ impl AllSongsPageHandler {
             .in_current_span(),
         );
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn schedule_debounced_refresh(
+        main_window_weak: Weak<MainWindow>,
+        state_manager: StateManager,
+        debounce: &DebounceHandle,
+    ) {
+        debounce.debounce(
+            Duration::from_millis(150),
+            async move {
+                Self::refresh_songs(main_window_weak, state_manager);
+            }
+            .in_current_span(),
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn refresh_songs(main_window_weak: Weak<MainWindow>, state_manager: StateManager) {
+        match main_window_weak.upgrade() {
+            Some(main_window) => {
+                if main_window.global::<AppProps>().get_active_page() == Pages::AllSongs {
+                    Self::spawn_fetch_and_set(main_window_weak, state_manager);
+                }
+            }
+            None => {
+                let weak_for_fetch = main_window_weak.clone();
+                if let Err(err) = main_window_weak.upgrade_in_event_loop(move |main_window| {
+                    if main_window.global::<AppProps>().get_active_page() == Pages::AllSongs {
+                        Self::spawn_fetch_and_set(weak_for_fetch, state_manager);
+                    }
+                }) {
+                    tracing::debug!(
+                        "AllSongsPage: skipping refresh because event loop is unavailable: {:?}",
+                        err
+                    );
+                }
+            }
+        }
+    }
 }
 
 impl PageHandler for AllSongsPageHandler {
@@ -123,24 +152,29 @@ impl PageHandler for AllSongsPageHandler {
     fn initialize(&self) {
         self.register_context_menu_callbacks();
 
-        let main_window_weak = self.main_window.as_weak();
-        let state_manager = self.state_manager.clone();
+        let database = self.state_manager.get_database();
         let debounce = DebounceHandle::new();
 
-        self.state_manager
-            .get_database()
-            .on_songs_added
-            .listen(move |_| {
-                let main_window_weak = main_window_weak.clone();
-                let sm = state_manager.clone();
-                debounce.debounce(
-                    Duration::from_millis(150),
-                    async move {
-                        Self::refresh_songs(main_window_weak, sm);
-                    }
-                    .in_current_span(),
-                );
-            });
+        let main_window_weak = self.main_window.as_weak();
+        let state_manager = self.state_manager.clone();
+        let debounce_added = debounce.clone();
+        database.on_songs_added.listen(move |_| {
+            Self::schedule_debounced_refresh(
+                main_window_weak.clone(),
+                state_manager.clone(),
+                &debounce_added,
+            );
+        });
+
+        let main_window_weak = self.main_window.as_weak();
+        let state_manager = self.state_manager.clone();
+        database.on_songs_removed.listen(move |_| {
+            Self::schedule_debounced_refresh(
+                main_window_weak.clone(),
+                state_manager.clone(),
+                &debounce,
+            );
+        });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -18,7 +18,7 @@ use slint_app::{
         wait_until, wait_until_async, wait_until_timeout,
     },
 };
-use songs_proto::moosync::types::Playlist;
+use songs_proto::moosync::types::{GetSongOptions, Playlist, SearchableSong};
 use state_manager::StateManager;
 use types::{
     player::{AudioCacheContext, AudioCacheStatus, CachedStream},
@@ -3972,6 +3972,7 @@ integration_test!(
     test_mobile_extension_settings_status_group_no_overflow => do_mobile_extension_settings_status_group_no_overflow,
     test_mobile_has_no_custom_titlebar => do_mobile_has_no_custom_titlebar,
     test_mobile_search_extensions_horizontal_scroll => do_mobile_search_extensions_horizontal_scroll,
+    test_mobile_all_songs_refreshes_on_song_removal => do_mobile_all_songs_refreshes_on_song_removal,
 );
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -4129,4 +4130,76 @@ async fn do_mobile_has_no_custom_titlebar(main_window: MainWindow, _state_manage
     assert_eq!(maximize_count, 0);
     assert_eq!(close_count, 0);
     assert_eq!(toggle_count, 0);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_all_songs_refreshes_on_song_removal(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let database = state_manager.get_database();
+    let keep_song = create_test_song("mob_keep", "Keep Mobile Song", "Album", "Artist");
+    let deleted_song = create_test_song("mob_del", "Deleted Mobile Song", "Album", "Artist");
+    database
+        .insert_songs(vec![keep_song, deleted_song])
+        .await
+        .unwrap();
+    if main_window.global::<AppProps>().get_active_page() == Pages::AllSongs {
+        main_window
+            .global::<AppCallbacks>()
+            .invoke_active_page_changed(Pages::Search);
+        let _ = wait_until(|| main_window.global::<AppProps>().get_active_page() == Pages::Search)
+            .await;
+    }
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::AllSongs);
+    let loaded = wait_until(|| {
+        main_window
+            .global::<AllSongsPageProps>()
+            .get_songs()
+            .row_count()
+            == 2
+            && ElementHandle::find_by_accessible_label(&main_window, "Deleted Mobile Song").count()
+                > 0
+    })
+    .await;
+    assert!(loaded);
+
+    database.remove_songs(&["mob_del"]).await.unwrap();
+    let refreshed = wait_until(|| {
+        main_window
+            .global::<AllSongsPageProps>()
+            .get_songs()
+            .row_count()
+            == 1
+            && ElementHandle::find_by_accessible_label(&main_window, "Deleted Mobile Song").count()
+                == 0
+    })
+    .await;
+
+    assert!(refreshed);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Deleted Mobile Song").count(),
+        0
+    );
+    assert!(ElementHandle::find_by_accessible_label(&main_window, "Keep Mobile Song").count() > 0);
+    let props_songs = main_window.global::<AllSongsPageProps>().get_songs();
+    assert_eq!(props_songs.row_count(), 1);
+    assert_eq!(
+        props_songs.row_data(0).unwrap().title.as_str(),
+        "Keep Mobile Song"
+    );
+    let db_songs = database
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(db_songs.len(), 1);
+    assert_eq!(
+        db_songs[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("mob_keep")
+    );
 }

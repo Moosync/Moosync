@@ -1,5 +1,7 @@
 use std::{
+    collections::HashSet,
     future::Future,
+    mem::take,
     path::PathBuf,
     pin::Pin,
     sync::{
@@ -9,6 +11,7 @@ use std::{
 };
 
 use songs_proto::moosync::types::{Playlist, Song};
+use tokio::sync::Mutex as AsyncMutex;
 pub use types::ScanProgress;
 use types::plugin::{Plugin, PluginContext};
 
@@ -48,6 +51,8 @@ pub type OnPlaylistScanned = Arc<
         + Send
         + Sync,
 >;
+pub type OnScanComplete =
+    Arc<dyn Fn(HashSet<String>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 pub type OnProgressUpdated = Box<dyn Fn(ScanProgress) + Send + Sync>;
 
 #[derive(Default)]
@@ -60,6 +65,7 @@ struct ScannerConfig {
     min_song_duration_secs: Option<i64>,
     on_song: Option<OnSongScanned>,
     on_playlist: Option<OnPlaylistScanned>,
+    on_scan_complete: Option<OnScanComplete>,
 }
 
 pub struct ScannerHolder {
@@ -67,6 +73,7 @@ pub struct ScannerHolder {
     config: Mutex<ScannerConfig>,
     subscribers: Mutex<Vec<tokio::sync::mpsc::UnboundedSender<ScanProgress>>>,
     is_scanning: Arc<AtomicBool>,
+    scan_lock: AsyncMutex<()>,
 }
 
 #[plugin_macro::generate]
@@ -89,6 +96,7 @@ impl ScannerHolder {
             config: Mutex::new(ScannerConfig::default()),
             subscribers: Mutex::new(Vec::new()),
             is_scanning: Arc::new(AtomicBool::new(false)),
+            scan_lock: AsyncMutex::new(()),
         }
     }
 
@@ -166,6 +174,16 @@ impl ScannerHolder {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_on_scan_complete<F, Fut>(&self, cb: F)
+    where
+        F: Fn(HashSet<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.config.lock().unwrap().on_scan_complete =
+            Some(Arc::new(move |paths| Box::pin(cb(paths))));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn add_subscriber(&self) -> ScanProgressReceiver {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         if let Ok(mut subs) = self.subscribers.lock() {
@@ -176,6 +194,7 @@ impl ScannerHolder {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn start_scan(&self) -> Result<(), ScannerError> {
+        let _scan_guard = self.scan_lock.lock().await;
         let (
             scan_dirs,
             thumbnail_dir,
@@ -185,6 +204,7 @@ impl ScannerHolder {
             min_song_duration_secs,
             on_song,
             on_playlist,
+            on_scan_complete,
         ) = {
             let config = self.config.lock().unwrap();
             #[cfg(not(target_os = "android"))]
@@ -210,6 +230,7 @@ impl ScannerHolder {
                 .on_playlist
                 .clone()
                 .ok_or(ScannerError::PlaylistCallbackNotConfigured)?;
+            let on_scan_complete = config.on_scan_complete.clone();
             (
                 config.scan_dirs.clone(),
                 thumbnail_dir,
@@ -219,6 +240,7 @@ impl ScannerHolder {
                 min_song_duration_secs,
                 on_song,
                 on_playlist,
+                on_scan_complete,
             )
         };
 
@@ -228,12 +250,16 @@ impl ScannerHolder {
             Vec::new()
         };
 
-        let is_scanning_progress = Arc::clone(&self.is_scanning);
-        is_scanning_progress.store(true, Ordering::Release);
+        self.is_scanning.store(true, Ordering::Release);
+
+        let scanned_paths = Arc::new(Mutex::new(HashSet::new()));
+        let tracked_on_song = wrap_song_callback(on_song, Arc::clone(&scanned_paths));
 
         let subscribers_cb = subscribers.clone();
         let on_progress: OnProgressUpdated = Box::new(move |progress| {
-            is_scanning_progress.store(progress != ScanProgress::STOPPED, Ordering::Release);
+            if progress == ScanProgress::STOPPED {
+                return;
+            }
             for tx in &subscribers_cb {
                 let _ = tx.send(progress);
             }
@@ -250,8 +276,15 @@ impl ScannerHolder {
 
         let res = self
             .context
-            .scan(params, &on_song, &on_playlist, &on_progress)
+            .scan(params, &tracked_on_song, &on_playlist, &on_progress)
             .await;
+
+        if res.is_ok()
+            && let Some(on_scan_complete) = on_scan_complete
+        {
+            let paths = take(&mut *scanned_paths.lock().unwrap());
+            on_scan_complete(paths).await;
+        }
 
         if self.is_scanning.swap(false, Ordering::Release) {
             for tx in &subscribers {
@@ -260,6 +293,26 @@ impl ScannerHolder {
         }
         res
     }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn wrap_song_callback(
+    on_song: OnSongScanned,
+    scanned_paths: Arc<Mutex<HashSet<String>>>,
+) -> OnSongScanned {
+    Arc::new(move |playlist_id, songs| {
+        {
+            let mut paths = scanned_paths.lock().unwrap();
+            for song in &songs {
+                if let Some(path) = song.song.as_ref().and_then(|inner| inner.path.as_deref())
+                    && !path.is_empty()
+                {
+                    paths.insert(path.to_string());
+                }
+            }
+        }
+        on_song(playlist_id, songs)
+    })
 }
 
 #[cfg(not(target_os = "android"))]

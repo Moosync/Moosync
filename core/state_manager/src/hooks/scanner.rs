@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     error::Error,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -86,6 +87,13 @@ async fn save_scanned_songs(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+async fn remove_missing_scanned_songs(database: Arc<Database>, scanned_paths: HashSet<String>) {
+    if let Err(e) = database.remove_songs_not_in_paths(&scanned_paths).await {
+        tracing::error!("Failed to remove missing scanned songs: {:?}", e);
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 fn load_artist_splitter(preferences: &PreferenceConfig) -> String {
     preferences
         .load(&ARTIST_SPLITTER)
@@ -141,17 +149,17 @@ async fn sync_music_paths(
     scanner.set_artist_split(load_artist_splitter(&preferences));
     scanner.set_min_song_duration(load_min_song_duration(&preferences));
 
-    if key == MUSIC_PATHS.id {
-        if !scan_dirs.is_empty()
-            && let Err(e) = database.remove_songs_outside_directories(&scan_dirs).await
-        {
-            tracing::error!("Failed to clean up songs: {:?}", e);
-        }
-        if (!scan_dirs.is_empty() || cfg!(target_os = "android"))
-            && let Err(e) = scanner.start_scan().await
-        {
-            tracing::error!("Scan failed: {:?}", e);
-        }
+    if key == MUSIC_PATHS.id
+        && !scan_dirs.is_empty()
+        && let Err(e) = database.remove_songs_outside_directories(&scan_dirs).await
+    {
+        tracing::error!("Failed to clean up songs: {:?}", e);
+    }
+    if (key == MUSIC_PATHS.id || key == EXCLUDE_MUSIC_PATHS.id)
+        && (!scan_dirs.is_empty() || cfg!(target_os = "android"))
+        && let Err(e) = scanner.start_scan().await
+    {
+        tracing::error!("Scan failed: {:?}", e);
     }
 }
 
@@ -209,6 +217,11 @@ impl Hook for ScannerHook {
             save_scanned_songs(db.clone(), playlist_id, songs).in_current_span()
         });
 
+        let db = database.clone();
+        scanner.set_on_scan_complete(move |scanned_paths| {
+            remove_missing_scanned_songs(db.clone(), scanned_paths).in_current_span()
+        });
+
         preferences.on_preference_changed.listen_filtered_immediate(
             {
                 let database = database.clone();
@@ -226,11 +239,27 @@ impl Hook for ScannerHook {
                     );
                 }
             },
-            vec![
-                MUSIC_PATHS.id.clone(),
-                EXCLUDE_MUSIC_PATHS.id.clone(),
-                SCAN_THREADS.id.clone(),
-            ],
+            vec![MUSIC_PATHS.id.clone()],
+        );
+
+        preferences.on_preference_changed.listen_filtered(
+            {
+                let database = database.clone();
+                let scanner = scanner.clone();
+                let preferences = preferences.clone();
+                move |key| {
+                    tokio::spawn(
+                        sync_music_paths(
+                            key,
+                            scanner.clone(),
+                            preferences.clone(),
+                            database.clone(),
+                        )
+                        .in_current_span(),
+                    );
+                }
+            },
+            vec![EXCLUDE_MUSIC_PATHS.id.clone(), SCAN_THREADS.id.clone()],
         );
 
         preferences.on_preference_changed.listen_filtered(

@@ -1,5 +1,6 @@
 package app.moosync.android.scanner
 
+import android.provider.MediaStore
 import java.io.File
 import java.nio.file.Files
 import moosync.types.AndroidScanner.ScanRequest
@@ -210,4 +211,47 @@ class ScannerTest {
     checkTrue(decoded.hasMinSongDurationSecs(), "min_song_duration_secs should be present")
     checkEqual(15L, decoded.minSongDurationSecs, "min_song_duration_secs round-trip")
 }
+
+    @Test
+    fun testSongScannerMediaStoreAccessibilityAndSelection() {
+        val root = Files.createTempDirectory("moosync_mediastore_test").toFile()
+        try {
+            val songFile = File(root, "track.mp3").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            checkTrue(
+                SongScanner.isMediaStoreEntryAccessible(songFile.absolutePath, null, -1L, 30),
+                "Existing file should be accessible"
+            )
+            songFile.delete()
+            checkTrue(
+                !SongScanner.isMediaStoreEntryAccessible(songFile.absolutePath, null, -1L, 30),
+                "Deleted file should not be accessible"
+            )
+            checkTrue(
+                !SongScanner.isMediaStoreEntryAccessible("   ", null, -1L, 30),
+                "Blank path should not be accessible"
+            )
+            checkTrue(
+                !SongScanner.isMediaStoreEntryAccessible(root.absolutePath, null, -1L, 30),
+                "Directory path should not be accessible"
+            )
+
+            val api30Selection = SongScanner.buildMediaStoreSelection(30)
+            checkTrue(
+                api30Selection.contains("${MediaStore.Audio.Media.IS_TRASHED} = 0"),
+                "API 30+ selection must exclude trashed entries"
+            )
+            checkTrue(
+                api30Selection.contains("${MediaStore.Audio.Media.IS_PENDING} = 0"),
+                "API 30+ selection must exclude pending entries"
+            )
+            val api29Selection = SongScanner.buildMediaStoreSelection(29)
+            checkEqual(
+                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                api29Selection,
+                "API 29 selection should only filter IS_MUSIC"
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package app.moosync.android.scanner
 
+import android.content.ContentUris
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -24,6 +25,39 @@ object SongScanner {
 
     fun isTooShort(durationMs: Long?, minDurationMs: Long): Boolean {
         return minDurationMs > 0L && durationMs != null && durationMs < minDurationMs
+    }
+
+    fun buildMediaStoreSelection(sdkInt: Int = Build.VERSION.SDK_INT): String {
+        return if (sdkInt >= Build.VERSION_CODES.R) {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.IS_TRASHED} = 0 AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
+        } else {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        }
+    }
+
+    fun isMediaStoreEntryAccessible(
+        rawPath: String,
+        context: Context? = null,
+        mediaId: Long = -1L,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean {
+        if (rawPath.isBlank()) return false
+        val file = File(rawPath)
+        if (file.isFile) {
+            return true
+        }
+        if (sdkInt == Build.VERSION_CODES.Q && context != null && mediaId >= 0L) {
+            return try {
+                val uri = ContentUris.withAppendedId(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    mediaId
+                )
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        return false
     }
 
     private val AUDIO_EXTENSIONS = setOf(
@@ -120,15 +154,17 @@ object SongScanner {
             projection.add(MediaStore.Audio.Media.BITRATE)
         }
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selection = buildMediaStoreSelection()
         try {
-            context.contentResolver.query(
+            val cursor = context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection.toTypedArray(),
                 selection,
                 null,
                 null
-            )?.use { cursor ->
+            ) ?: throw IllegalStateException("MediaStore query returned null cursor")
+            cursor.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
                 val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
                 val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
@@ -148,8 +184,10 @@ object SongScanner {
                 } else -1
 
                 while (cursor.moveToNext()) {
+                    val mediaId = if (idCol >= 0) cursor.getLong(idCol) else -1L
                     val rawPath = if (dataCol >= 0) cursor.getString(dataCol) else null
                     if (rawPath.isNullOrBlank()) continue
+                    if (!isMediaStoreEntryAccessible(rawPath, context, mediaId)) continue
                     val canonicalPath = canonicalOrAbsolute(File(rawPath))
                     if (!filter.isAllowed(canonicalPath)) continue
 
@@ -198,7 +236,9 @@ object SongScanner {
                     )
                 }
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "queryMediaStore failed", t)
+            throw t
         }
         return songs
     }
@@ -385,6 +425,9 @@ object SongScanner {
                     }
                 }
             }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "collectContentDocuments permission denied for $childrenUri", e)
+            throw e
         } catch (t: Throwable) {
             Log.e(TAG, "collectContentDocuments query failed for $childrenUri", t)
         }

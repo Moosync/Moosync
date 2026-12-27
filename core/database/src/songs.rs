@@ -2,7 +2,7 @@ use std::{
     cmp::min,
     collections::{HashMap, HashSet},
     fmt::Debug,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use prost::Message;
@@ -158,28 +158,36 @@ impl SongRepository {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn remove_songs_outside_directories(
-        &self,
-        scan_dirs: &[PathBuf],
-    ) -> Result<(), DatabaseError> {
-        if scan_dirs.is_empty() {
-            return Ok(());
-        }
-
+    async fn fetch_local_song_paths(&self) -> Result<Vec<(String, String)>, DatabaseError> {
         let rows =
             sqlx::query!("SELECT _id, path FROM allsongs WHERE path IS NOT NULL AND path != ''")
                 .fetch_all(&self.pools.read)
                 .await
                 .map_err(DatabaseError::Query)?;
 
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| row.path.map(|path| (row._id, path)))
+            .collect())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn remove_songs_outside_directories(
+        &self,
+        scan_dirs: &[PathBuf],
+    ) -> Result<Vec<String>, DatabaseError> {
+        if scan_dirs.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let rows = self.fetch_local_song_paths().await?;
+
         let mut ids_to_remove = Vec::new();
-        for row in rows {
-            if let Some(path_str) = row.path {
-                let song_path = std::path::Path::new(&path_str);
-                let matches = scan_dirs.iter().any(|dir| song_path.starts_with(dir));
-                if !matches {
-                    ids_to_remove.push(row._id);
-                }
+        for (id, path_str) in rows {
+            let song_path = Path::new(&path_str);
+            let matches = scan_dirs.iter().any(|dir| song_path.starts_with(dir));
+            if !matches {
+                ids_to_remove.push(id);
             }
         }
 
@@ -190,7 +198,30 @@ impl SongRepository {
             );
             self.remove_songs(&ids_to_remove).await?;
         }
-        Ok(())
+        Ok(ids_to_remove)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn remove_songs_not_in_paths(
+        &self,
+        scanned_paths: &HashSet<String>,
+    ) -> Result<Vec<String>, DatabaseError> {
+        let rows = self.fetch_local_song_paths().await?;
+
+        let ids_to_remove: Vec<String> = rows
+            .into_iter()
+            .filter(|(_, path_str)| !scanned_paths.contains(path_str))
+            .map(|(id, _)| id)
+            .collect();
+
+        if !ids_to_remove.is_empty() {
+            info!(
+                "Removing {} local songs missing from scan",
+                ids_to_remove.len()
+            );
+            self.remove_songs(&ids_to_remove).await?;
+        }
+        Ok(ids_to_remove)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

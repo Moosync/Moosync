@@ -1,10 +1,13 @@
+use std::time::Duration;
+
 use rstest::rstest;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use songs_proto::moosync::types::{InnerSong, Song};
 use tracing_test::traced_test;
 
 use crate::{
-    AllSongsPageProps, ContextMenuCallbacks, ContextMenuItem, MainWindow, SongModel,
+    AllSongsPageProps, AppProps, ContextMenuCallbacks, ContextMenuItem, MainWindow, Pages,
+    SongModel,
     main_content::all_songs::AllSongsPageHandler,
     pages::PageHandler,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
@@ -224,4 +227,57 @@ async fn test_all_songs_refresh_debounces_rapid_additions(
         .await
         .unwrap();
     assert_eq!(fetched.len(), 5);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_all_songs_refresh_on_songs_removed(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext {
+        sm: state_manager, ..
+    } = state_manager_fixture;
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::AllSongs);
+    let handler = AllSongsPageHandler::new(&main_window, &state_manager);
+    handler.initialize();
+    let keep_song = Song {
+        song: Some(InnerSong {
+            id: Some("keep_song_1".into()),
+            title: Some("Keep Song".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let remove_song = Song {
+        song: Some(InnerSong {
+            id: Some("remove_song_1".into()),
+            title: Some("Remove Song".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let database = state_manager.get_database();
+    database
+        .insert_songs(vec![keep_song.clone(), remove_song.clone()])
+        .await
+        .unwrap();
+    AllSongsPageHandler::set_songs(&main_window, &state_manager, vec![keep_song, remove_song]);
+
+    database.remove_songs(&["remove_song_1"]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    let fetched = AllSongsPageHandler::fetch_songs(&state_manager)
+        .await
+        .unwrap();
+    assert_eq!(fetched.len(), 1);
+    assert_eq!(
+        fetched[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("keep_song_1")
+    );
+    assert!(logs_contain("AllSongsPage: fetched 1 songs"));
 }

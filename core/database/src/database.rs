@@ -1,4 +1,4 @@
-use std::{fmt::Debug, fs, path::PathBuf, sync::Arc};
+use std::{collections::HashSet, fmt::Debug, fs, path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use cache::{CacheBackend, CacheError, DiskCacheFilter, DiskCacheRecord, ExtensionCacheStats};
@@ -35,6 +35,7 @@ pub struct Database {
     analytics: AnalyticsRepository,
     cache: CacheRepository,
     pub on_songs_added: SubscriberList<Vec<Song>>,
+    pub on_songs_removed: SubscriberList<Vec<String>>,
     pub on_song_updated: SubscriberList<Song>,
     pub on_album_updated: SubscriberList<Album>,
     pub on_artist_updated: SubscriberList<Artist>,
@@ -64,6 +65,7 @@ impl Database {
             analytics: AnalyticsRepository::new(pools.clone()),
             cache: CacheRepository::new(pools),
             on_songs_added: SubscriberList::new(),
+            on_songs_removed: SubscriberList::new(),
             on_song_updated: SubscriberList::new(),
             on_album_updated: SubscriberList::new(),
             on_artist_updated: SubscriberList::new(),
@@ -119,7 +121,12 @@ impl Database {
     where
         T: AsRef<str> + Debug + Sync,
     {
-        self.songs.remove_songs(ids).await
+        self.songs.remove_songs(ids).await?;
+        if !ids.is_empty() {
+            let removed_ids = ids.iter().map(|id| id.as_ref().to_string()).collect();
+            self.on_songs_removed.emit(removed_ids);
+        }
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -127,7 +134,26 @@ impl Database {
         &self,
         scan_dirs: &[PathBuf],
     ) -> Result<(), DatabaseError> {
-        self.songs.remove_songs_outside_directories(scan_dirs).await
+        let removed = self
+            .songs
+            .remove_songs_outside_directories(scan_dirs)
+            .await?;
+        if !removed.is_empty() {
+            self.on_songs_removed.emit(removed);
+        }
+        Ok(())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn remove_songs_not_in_paths(
+        &self,
+        scanned_paths: &HashSet<String>,
+    ) -> Result<(), DatabaseError> {
+        let removed = self.songs.remove_songs_not_in_paths(scanned_paths).await?;
+        if !removed.is_empty() {
+            self.on_songs_removed.emit(removed);
+        }
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

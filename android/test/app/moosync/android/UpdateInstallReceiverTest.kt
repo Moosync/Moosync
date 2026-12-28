@@ -38,6 +38,7 @@ class UpdateInstallReceiverTest {
         val packageManager = Mockito.mock(PackageManager::class.java)
         Mockito.`when`(context.packageName).thenReturn("app.moosync.android")
         Mockito.`when`(context.packageManager).thenReturn(packageManager)
+        @Suppress("DEPRECATION")
         Mockito.`when`(packageManager.getInstallerPackageName("app.moosync.android"))
             .thenThrow(RuntimeException("boom"))
 
@@ -122,6 +123,7 @@ class UpdateInstallReceiverTest {
         Mockito.`when`(
             intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE),
         ).thenReturn(PackageInstaller.STATUS_PENDING_USER_ACTION)
+        @Suppress("DEPRECATION")
         Mockito.`when`(intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
             .thenReturn(confirmIntent)
 

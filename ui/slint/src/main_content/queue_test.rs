@@ -4,7 +4,7 @@ use assertables::{assert_len_eq_x, assert_ok};
 use i_slint_backend_testing::ElementHandle;
 use rstest::rstest;
 use slint::{ComponentHandle, Model};
-use songs_proto::moosync::types::{InnerSong, LyricLine, Lyrics, Playlist, Song};
+use songs_proto::moosync::types::{InnerSong, LyricLine, Lyrics, PlaybackUrl, Playlist, Song};
 use tracing_test::traced_test;
 use types::{
     player::{AudioCacheContext, AudioCacheStatus, CachedStream},
@@ -139,6 +139,10 @@ async fn test_queue_remove_currently_playing_song(
             id: Some("q_song_1".into()),
             title: Some("Queue Song 1".into()),
             path: Some("/music/q1.mp3".into()),
+            playback_url: Some(PlaybackUrl {
+                url: "https://example.com/q1.mp3".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         }),
         ..Default::default()
@@ -148,6 +152,10 @@ async fn test_queue_remove_currently_playing_song(
             id: Some("q_song_2".into()),
             title: Some("Queue Song 2".into()),
             path: Some("/music/q2.mp3".into()),
+            playback_url: Some(PlaybackUrl {
+                url: "https://example.com/q2.mp3".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         }),
         ..Default::default()

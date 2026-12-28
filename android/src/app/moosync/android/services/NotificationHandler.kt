@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.view.KeyEvent
@@ -93,6 +94,13 @@ class NotificationHandler(
         )
     }
 
+    private fun buildAction(iconRes: Int, title: String, intent: PendingIntent): Notification.Action =
+        Notification.Action.Builder(
+            Icon.createWithResource(mContext, iconRes),
+            title,
+            intent
+        ).build()
+
     private fun createNotification() {
         val mediaStyle = Notification.MediaStyle()
             .setMediaSession(mToken)
@@ -139,31 +147,23 @@ class NotificationHandler(
             .setContentTitle(if (!title.isNullOrEmpty()) title else "Moosync")
             .setContentText(artistName ?: "")
             .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous, "Previous", prevIntent
-                ).build()
+                buildAction(android.R.drawable.ic_media_previous, "Previous", prevIntent)
             )
             .addAction(
-                Notification.Action.Builder(
-                    playPauseIcon, playPauseLabel, playPauseIntent
-                ).build()
+                buildAction(playPauseIcon, playPauseLabel, playPauseIntent)
             )
             .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_next, "Next", nextIntent
-                ).build()
+                buildAction(android.R.drawable.ic_media_next, "Next", nextIntent)
             )
             .addAction(
-                Notification.Action.Builder(
-                    R.drawable.ic_shuffle, "Shuffle", shuffleIntent
-                ).build()
+                buildAction(R.drawable.ic_shuffle, "Shuffle", shuffleIntent)
             )
             .addAction(
-                Notification.Action.Builder(
+                buildAction(
                     MediaSessionHandler.repeatIconRes(repeatMode),
                     MediaSessionHandler.repeatLabel(repeatMode),
                     repeatIntent
-                ).build()
+                )
             )
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setSmallIcon(R.drawable.ic_notification)

@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Build
 import android.util.Log
 import app.moosync.android.R
 import java.io.File
@@ -44,20 +45,24 @@ class MediaSessionHandler(private val mContext: Context) {
             MediaButtonIntentReceiver::class.java
         )
 
-        val mediaButtonIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
-            component = mediaButtonReceiverComponentName
-        }
-        val mediaButtonReceiverPendingIntent = PendingIntent.getBroadcast(
-            context.applicationContext, 0, mediaButtonIntent,
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
         val mediaSession = MediaSession(
             context,
             "app.moosync.android"
         ).apply {
             isActive = true
-            setMediaButtonReceiver(mediaButtonReceiverPendingIntent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setMediaButtonBroadcastReceiver(mediaButtonReceiverComponentName)
+            } else {
+                val mediaButtonIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    component = mediaButtonReceiverComponentName
+                }
+                val mediaButtonReceiverPendingIntent = PendingIntent.getBroadcast(
+                    context.applicationContext, 0, mediaButtonIntent,
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+                @Suppress("DEPRECATION")
+                setMediaButtonReceiver(mediaButtonReceiverPendingIntent)
+            }
         }
 
         return mediaSession

@@ -27,6 +27,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -133,6 +134,13 @@ class WebViewLoginActivity : Activity() {
         root.addView(toolbarLayout)
         setContentView(root)
         applyBottomInsets(toolbarLayout)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            ) {
+                handleBackPress()
+            }
+        }
 
         clearEphemeralData()
         updateToolbar()
@@ -498,14 +506,18 @@ class WebViewLoginActivity : Activity() {
         super.onPause()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun handleBackPress() {
         if (::webView.isInitialized && webView.canGoBack()) {
             webView.goBack()
             return
         }
         deliverResult(cancelledJson())
-        super.onBackPressed()
+        finish()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        handleBackPress()
     }
 
     override fun onDestroy() {

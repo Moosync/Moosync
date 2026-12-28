@@ -23,6 +23,30 @@ object SongScanner {
     const val DEFAULT_MIN_SONG_DURATION_SECS = 30L
     const val DEFAULT_MIN_SONG_DURATION_MS = DEFAULT_MIN_SONG_DURATION_SECS * 1000L
 
+    private fun logError(message: String, throwable: Throwable) {
+        try {
+            Log.e(TAG, message, throwable)
+        } catch (_: RuntimeException) {
+            // android.util.Log is stubbed in host JVM unit tests.
+        }
+    }
+
+    private fun logDebug(message: String) {
+        try {
+            Log.d(TAG, message)
+        } catch (_: RuntimeException) {
+            // android.util.Log is stubbed in host JVM unit tests.
+        }
+    }
+
+    private fun logInfo(message: String) {
+        try {
+            Log.i(TAG, message)
+        } catch (_: RuntimeException) {
+            // android.util.Log is stubbed in host JVM unit tests.
+        }
+    }
+
     fun isTooShort(durationMs: Long?, minDurationMs: Long): Boolean {
         return minDurationMs > 0L && durationMs != null && durationMs < minDurationMs
     }
@@ -237,7 +261,7 @@ object SongScanner {
                 }
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "queryMediaStore failed", t)
+            logError("queryMediaStore failed", t)
             throw t
         }
         return songs
@@ -289,11 +313,11 @@ object SongScanner {
                 retriever.release()
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "MediaMetadataRetriever failed for file $canonicalPath", t)
+            logError("MediaMetadataRetriever failed for file $canonicalPath", t)
         }
 
         if (isTooShort(durationMs, minDurationMs)) {
-            Log.d(TAG, "Skipping short file song (${durationMs}ms < ${minDurationMs}ms): $canonicalPath")
+            logDebug("Skipping short file song (${durationMs}ms < ${minDurationMs}ms): $canonicalPath")
             return null
         }
 
@@ -339,10 +363,10 @@ object SongScanner {
         val rootDocId = try {
             DocumentsContract.getTreeDocumentId(treeUri)
         } catch (t: Throwable) {
-            Log.e(TAG, "getTreeDocumentId failed for $treeUri", t)
+            logError("getTreeDocumentId failed for $treeUri", t)
             return
         }
-        Log.i(TAG, "scanContentTree: treeUri=$treeUri, rootDocId=$rootDocId")
+        logInfo("scanContentTree: treeUri=$treeUri, rootDocId=$rootDocId")
         collectContentDocuments(
             context = context,
             treeUri = treeUri,
@@ -426,10 +450,10 @@ object SongScanner {
                 }
             }
         } catch (e: SecurityException) {
-            Log.e(TAG, "collectContentDocuments permission denied for $childrenUri", e)
+            logError("collectContentDocuments permission denied for $childrenUri", e)
             throw e
         } catch (t: Throwable) {
-            Log.e(TAG, "collectContentDocuments query failed for $childrenUri", t)
+            logError("collectContentDocuments query failed for $childrenUri", t)
         }
     }
 
@@ -483,11 +507,11 @@ object SongScanner {
                 retriever.release()
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "MediaMetadataRetriever failed for content URI $docUri", t)
+            logError("MediaMetadataRetriever failed for content URI $docUri", t)
         }
 
         if (isTooShort(durationMs, minDurationMs)) {
-            Log.d(TAG, "Skipping short content song (${durationMs}ms < ${minDurationMs}ms): $uriStr")
+            logDebug("Skipping short content song (${durationMs}ms < ${minDurationMs}ms): $uriStr")
             return null
         }
 

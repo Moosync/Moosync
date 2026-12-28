@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::{ComponentHandle, Model};
 use slint_app::{
     AllSongsPageProps, AppCallbacks, BottomBarCallbacks, MainWindow, Pages, PlayerProps, SongModel,
@@ -38,7 +38,9 @@ async fn do_playback_play_song(main_window: MainWindow, state_manager: StateMana
     );
 
     let song_handles: Vec<ElementHandle> =
-        ElementHandle::find_by_accessible_label(&main_window, "Playback Track").collect();
+        ElementHandle::find_by_accessible_label(&main_window, "Playback Track")
+            .filter(|h| h.accessible_role() == Some(AccessibleRole::Text))
+            .collect();
     assert_eq!(song_handles.len(), 1);
     assert!(song_handles[0].is_valid());
 }

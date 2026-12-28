@@ -25,27 +25,29 @@ impl CacheRepository {
             .unwrap_or_default()
             .as_secs() as i64;
 
-        let row = sqlx::query!(
+        let row = sqlx::query(
             "SELECT data, expiry_timestamp FROM extension_cache WHERE package_name = ?1 AND key = ?2",
-            package_name,
-            key,
         )
+        .bind(package_name)
+        .bind(key)
         .fetch_optional(&self.pools.read)
         .await
         .map_err(DatabaseError::Query)?;
 
         if let Some(record) = row {
-            if now >= record.expiry_timestamp {
-                let _ = sqlx::query!(
-                    "DELETE FROM extension_cache WHERE package_name = ?1 AND key = ?2",
-                    package_name,
-                    key,
-                )
-                .execute(&self.pools.write)
-                .await;
+            let expiry_timestamp: Option<i64> = record.get("expiry_timestamp");
+            if let Some(expiry) = expiry_timestamp
+                && now >= expiry
+            {
+                let _ =
+                    sqlx::query("DELETE FROM extension_cache WHERE package_name = ?1 AND key = ?2")
+                        .bind(package_name)
+                        .bind(key)
+                        .execute(&self.pools.write)
+                        .await;
                 return Ok(None);
             }
-            return Ok(Some(record.data));
+            return Ok(Some(record.get("data")));
         }
 
         Ok(None)
@@ -57,28 +59,31 @@ impl CacheRepository {
         package_name: &str,
         key: &str,
         data: &[u8],
-        ttl_seconds: u64,
+        ttl_seconds: Option<u64>,
     ) -> Result<(), DatabaseError> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let expiry = now.saturating_add(ttl_seconds).min(i64::MAX as u64) as i64;
+        let expiry: Option<i64> = ttl_seconds.and_then(|ttl| {
+            let secs = now.checked_add(ttl)?;
+            i64::try_from(secs).ok()
+        });
         let size = (key.len() + data.len()) as i64;
 
-        sqlx::query!(
+        sqlx::query(
             "INSERT INTO extension_cache (package_name, key, data, size, expiry_timestamp)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(package_name, key) DO UPDATE SET
                  data = excluded.data,
                  size = excluded.size,
                  expiry_timestamp = excluded.expiry_timestamp",
-            package_name,
-            key,
-            data,
-            size,
-            expiry,
         )
+        .bind(package_name)
+        .bind(key)
+        .bind(data)
+        .bind(size)
+        .bind(expiry)
         .execute(&self.pools.write)
         .await
         .map_err(DatabaseError::Query)?;

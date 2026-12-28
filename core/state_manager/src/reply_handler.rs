@@ -489,7 +489,7 @@ impl ReplyHandler for StateReplyHandler {
         package_name: &str,
         key: &str,
         data: Vec<u8>,
-        ttl_seconds: u64,
+        ttl_seconds: Option<u64>,
     ) -> Result<bool, ExtensionError> {
         let db = self.state_manager.get_database();
         block_on_async(db.set_extension_cache(package_name, key, &data, ttl_seconds))

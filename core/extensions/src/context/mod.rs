@@ -148,7 +148,7 @@ pub trait ReplyHandler: Send + Sync + 'static {
         package_name: &str,
         key: &str,
         data: Vec<u8>,
-        ttl_seconds: u64,
+        ttl_seconds: Option<u64>,
     ) -> Result<bool, ExtensionError>;
     fn spawn_process(
         &self,
@@ -519,10 +519,11 @@ impl DispatchCommand for main_command::Command {
 
                 match reply_handler.get_cache(package_name, &req.key) {
                     Ok(Some(data)) => {
-                        memory_cache
-                            .lock()
-                            .unwrap()
-                            .put(req.key, data.clone(), 7 * 24 * 3600);
+                        memory_cache.lock().unwrap().put(
+                            req.key,
+                            data.clone(),
+                            Some(7 * 24 * 3600),
+                        );
                         Ok(main_command_response::Response::GetCache(
                             GetCacheResponse { data: Some(data) },
                         ))
@@ -534,16 +535,13 @@ impl DispatchCommand for main_command::Command {
                 }
             }
             main_command::Command::SetCache(req) => {
-                let ttl_seconds = match req.ttl_seconds {
-                    Some(0) | None => 7 * 24 * 3600,
-                    Some(t) => t,
-                };
-                memory_cache
-                    .lock()
-                    .unwrap()
-                    .put(req.key.clone(), req.data.clone(), ttl_seconds);
+                memory_cache.lock().unwrap().put(
+                    req.key.clone(),
+                    req.data.clone(),
+                    req.ttl_seconds,
+                );
                 reply_handler
-                    .set_cache(package_name, &req.key, req.data, ttl_seconds)
+                    .set_cache(package_name, &req.key, req.data, req.ttl_seconds)
                     .map(|success| {
                         main_command_response::Response::SetCache(SetCacheResponse { success })
                     })

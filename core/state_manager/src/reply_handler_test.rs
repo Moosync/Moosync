@@ -558,7 +558,7 @@ async fn test_reply_handler_set_and_get_cache(reply_context: TestReplyContext) {
 
     let set_res = tokio::task::spawn_blocking({
         let handler = handler.clone();
-        move || handler.set_cache("test_ext", "key1", b"cache_val".to_vec(), expiry)
+        move || handler.set_cache("test_ext", "key1", b"cache_val".to_vec(), Some(expiry))
     })
     .await
     .unwrap();
@@ -591,7 +591,7 @@ async fn test_reply_handler_cache_expiry(reply_context: TestReplyContext) {
 
     let set_res = tokio::task::spawn_blocking({
         let handler = handler.clone();
-        move || handler.set_cache("test_ext", "expired_key", b"old_val".to_vec(), 0)
+        move || handler.set_cache("test_ext", "expired_key", b"old_val".to_vec(), Some(0))
     })
     .await
     .unwrap();

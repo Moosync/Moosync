@@ -19,7 +19,7 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(migration_count, 3);
+    assert_eq!(migration_count, 4);
 
     let tables: Vec<String> =
         sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table'")
@@ -55,5 +55,5 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(migration_count_second_run, 3);
+    assert_eq!(migration_count_second_run, 4);
 }

@@ -518,7 +518,7 @@ impl ReplyHandler for TestReplyRouter {
         _package_name: &str,
         _key: &str,
         _data: Vec<u8>,
-        _ttl_seconds: u64,
+        _ttl_seconds: Option<u64>,
     ) -> Result<bool, ExtensionError> {
         Ok(true)
     }

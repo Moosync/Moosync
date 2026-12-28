@@ -2,7 +2,7 @@ use cache::{CacheBackend, DiskCacheFilter, DiskCacheRecord};
 use songs_proto::moosync::types::{LyricLine, Lyrics};
 use tempdir::TempDir;
 
-use crate::Database;
+use crate::{Database, pool::create_pools};
 
 async fn create_test_db() -> (Database, TempDir) {
     let tmp = TempDir::new("db_cache_test").expect("Failed to create tempdir");
@@ -17,7 +17,9 @@ async fn test_cache_set_and_get() {
     let key = "my_key";
     let data = b"sample_proto_bytes";
 
-    let set_res = db.set_extension_cache(package_name, key, data, 3600).await;
+    let set_res = db
+        .set_extension_cache(package_name, key, data, Some(3600))
+        .await;
     assert!(set_res.is_ok());
 
     let get_res = db.get_extension_cache(package_name, key).await;
@@ -40,10 +42,10 @@ async fn test_cache_overwrite() {
     let package_name = "test.pkg";
     let key = "key1";
 
-    db.set_extension_cache(package_name, key, b"first_data", 3600)
+    db.set_extension_cache(package_name, key, b"first_data", Some(3600))
         .await
         .unwrap();
-    db.set_extension_cache(package_name, key, b"second_data", 3600)
+    db.set_extension_cache(package_name, key, b"second_data", Some(3600))
         .await
         .unwrap();
 
@@ -58,7 +60,7 @@ async fn test_cache_ttl_expiry() {
     let key = "expired_key";
     let data = b"will_expire";
 
-    db.set_extension_cache(package_name, key, data, 0)
+    db.set_extension_cache(package_name, key, data, Some(0))
         .await
         .unwrap();
 
@@ -72,18 +74,28 @@ async fn test_cache_ttl_expiry() {
 #[tokio::test]
 #[tracing::instrument(level = "debug", skip_all)]
 async fn test_cache_infinite_ttl_does_not_expire() {
-    let (db, _tmp) = create_test_db().await;
+    let (db, tmp) = create_test_db().await;
     let package_name = "test.pkg";
     let key = "infinite_key";
     let data = b"persisted_forever";
 
-    db.set_extension_cache(package_name, key, data, u64::MAX)
+    db.set_extension_cache(package_name, key, data, None)
         .await
         .unwrap();
 
+    let pools = create_pools(&tmp.path().join("songs.db")).await.unwrap();
+    let expiry: Option<i64> = sqlx::query_scalar(
+        "SELECT expiry_timestamp FROM extension_cache WHERE package_name = ?1 AND key = ?2",
+    )
+    .bind(package_name)
+    .bind(key)
+    .fetch_one(&pools.read)
+    .await
+    .unwrap();
     let res = db.get_extension_cache(package_name, key).await.unwrap();
     let cleared = db.clear_expired_extension_cache().await.unwrap();
 
+    assert_eq!(expiry, None);
     assert_eq!(res, Some(data.to_vec()));
     assert_eq!(cleared, 0);
 }
@@ -95,10 +107,10 @@ async fn test_cache_cross_extension_isolation() {
     let data_a = b"data_from_extension_a";
     let data_b = b"data_from_extension_b";
 
-    db.set_extension_cache("ext.a", key, data_a, 3600)
+    db.set_extension_cache("ext.a", key, data_a, Some(3600))
         .await
         .unwrap();
-    db.set_extension_cache("ext.b", key, data_b, 3600)
+    db.set_extension_cache("ext.b", key, data_b, Some(3600))
         .await
         .unwrap();
 
@@ -117,13 +129,13 @@ async fn test_cache_remove_extension() {
     let (db, _tmp) = create_test_db().await;
     let pkg = "ext.to_remove";
 
-    db.set_extension_cache(pkg, "k1", b"v1", 3600)
+    db.set_extension_cache(pkg, "k1", b"v1", Some(3600))
         .await
         .unwrap();
-    db.set_extension_cache(pkg, "k2", b"v2", 3600)
+    db.set_extension_cache(pkg, "k2", b"v2", Some(3600))
         .await
         .unwrap();
-    db.set_extension_cache("ext.keep", "k1", b"keep_v1", 3600)
+    db.set_extension_cache("ext.keep", "k1", b"keep_v1", Some(3600))
         .await
         .unwrap();
 
@@ -173,10 +185,10 @@ async fn test_disk_cache_crud_and_filters() {
 #[tokio::test]
 async fn test_extension_cache_stats_and_expired_cleanup() {
     let (db, _tmp) = create_test_db().await;
-    db.set_extension_cache("ext.one", "fresh", b"1234", 3600)
+    db.set_extension_cache("ext.one", "fresh", b"1234", Some(3600))
         .await
         .unwrap();
-    db.set_extension_cache("ext.one", "stale", b"56789", 0)
+    db.set_extension_cache("ext.one", "stale", b"56789", Some(0))
         .await
         .unwrap();
 

@@ -142,7 +142,13 @@ impl ReplyHandler for DummyReply {
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_cache(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>, ExtensionError> { Ok(None) }
     #[tracing::instrument(level = "debug", skip_all)]
-    fn set_cache(&self, _: &str, _: &str, _: Vec<u8>, _: u64) -> Result<bool, ExtensionError> {
+    fn set_cache(
+        &self,
+        _: &str,
+        _: &str,
+        _: Vec<u8>,
+        _: Option<u64>,
+    ) -> Result<bool, ExtensionError> {
         Ok(true)
     }
 }

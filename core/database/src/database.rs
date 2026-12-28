@@ -448,7 +448,7 @@ impl Database {
         package_name: &str,
         key: &str,
         data: &[u8],
-        ttl_seconds: u64,
+        ttl_seconds: Option<u64>,
     ) -> Result<(), DatabaseError> {
         self.cache
             .set_extension_cache(package_name, key, data, ttl_seconds)

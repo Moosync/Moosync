@@ -168,7 +168,7 @@ impl ReplyHandler for MockReply {
         package_name: &str,
         key: &str,
         data: Vec<u8>,
-        _ttl_seconds: u64,
+        _ttl_seconds: Option<u64>,
     ) -> Result<bool, ExtensionError> {
         let scoped = format!("{package_name}:{key}");
         self.cache.lock().unwrap().insert(scoped, data);
@@ -572,7 +572,7 @@ fn test_dispatch_set_account_logout_clears_memory_cache() {
     memory_cache.lock().unwrap().put(
         "user_playlists".to_string(),
         b"cached_playlists".to_vec(),
-        3600,
+        Some(3600),
     );
     let cmd = main_command::Command::SetAccount(SetAccountRequest {
         account: Some(ExtensionAccountDetail {
@@ -596,7 +596,7 @@ fn test_dispatch_cache_hit_avoids_reply_handler() {
     memory_cache
         .lock()
         .unwrap()
-        .put("cached_key".to_string(), b"fast_data".to_vec(), 3600);
+        .put("cached_key".to_string(), b"fast_data".to_vec(), Some(3600));
 
     let cmd_get = main_command::Command::GetCache(GetCacheRequest {
         key: "cached_key".to_string(),

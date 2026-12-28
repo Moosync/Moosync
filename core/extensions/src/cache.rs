@@ -7,7 +7,7 @@ pub const MAX_EXTENSION_CACHE_SIZE_BYTES: usize = 1024 * 1024; // 1 MB
 #[derive(Debug, Clone)]
 pub struct CacheEntry {
     pub data: Vec<u8>,
-    pub expiry_timestamp: u64,
+    pub expiry_timestamp: Option<u64>,
 }
 
 pub struct ExtensionMemoryCache {
@@ -38,7 +38,9 @@ impl ExtensionMemoryCache {
             .as_secs();
 
         let entry = self.cache.peek(key)?;
-        if now_unix >= entry.expiry_timestamp {
+        if let Some(expiry) = entry.expiry_timestamp
+            && now_unix >= expiry
+        {
             self.remove(key);
             return None;
         }
@@ -47,7 +49,7 @@ impl ExtensionMemoryCache {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn put(&mut self, key: String, data: Vec<u8>, ttl_seconds: u64) {
+    pub fn put(&mut self, key: String, data: Vec<u8>, ttl_seconds: Option<u64>) {
         let entry_size = key.len() + data.len();
 
         if entry_size > self.max_size_bytes {
@@ -63,7 +65,7 @@ impl ExtensionMemoryCache {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let expiry_timestamp = now_unix.saturating_add(ttl_seconds);
+        let expiry_timestamp = ttl_seconds.and_then(|ttl| now_unix.checked_add(ttl));
 
         self.cache.put(
             key,

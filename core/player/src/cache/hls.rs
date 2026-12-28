@@ -7,6 +7,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use m3u8_rs::{ByteRange, KeyMethod, MediaSegment, Playlist, parse_playlist_res};
 use reqwest::{
@@ -24,6 +25,11 @@ use super::downloader::{
 };
 
 const CRITICAL_UNKNOWN_TAGS: &[&str] = &["X-KEY", "X-MAP", "X-STREAM-INF", "X-BYTERANGE"];
+const HLS_DATA_URI_PREFIXES: &[&str] = &[
+    "data:application/vnd.apple.mpegurl;base64,",
+    "data:application/x-mpegurl;base64,",
+    "data:audio/mpegurl;base64,",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HlsByteRange {
@@ -37,7 +43,28 @@ pub(crate) struct HlsSegment {
     pub(crate) byte_range: Option<HlsByteRange>,
 }
 
-/// Returns `true` when `url` points to an HLS `.m3u8` playlist path.
+/// Decodes an inline base64 HLS `.m3u8` data URI.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn decode_base64_hls_manifest(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    for prefix in HLS_DATA_URI_PREFIXES {
+        if trimmed.len() > prefix.len() {
+            let (head, encoded) = trimmed.split_at(prefix.len());
+            if head.eq_ignore_ascii_case(prefix) {
+                let cleaned: String = encoded
+                    .chars()
+                    .filter(|c| !c.is_ascii_whitespace())
+                    .collect();
+                let bytes = STANDARD.decode(cleaned).ok()?;
+                return String::from_utf8(bytes).ok();
+            }
+        }
+    }
+    None
+}
+
+/// Returns `true` when `url` points to an HLS `.m3u8` playlist path or an
+/// inline base64 HLS data URI.
 ///
 /// # Example
 /// ```ignore
@@ -46,6 +73,9 @@ pub(crate) struct HlsSegment {
 /// ```
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn is_hls_url(url: &str) -> bool {
+    if decode_base64_hls_manifest(url).is_some() {
+        return true;
+    }
     let Ok(parsed) = Url::parse(url) else {
         return false;
     };
@@ -143,13 +173,33 @@ fn parse_media_playlist(body: &str) -> Option<m3u8_rs::MediaPlaylist> {
     Some(playlist)
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
+fn resolve_segment_uri(base_url: Option<&Url>, uri: &str) -> Option<String> {
+    if let Some(base) = base_url {
+        return base.join(uri).ok().map(Into::into);
+    }
+    let parsed = Url::parse(uri).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(parsed.into())
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn parse_vod_playlist(
     playlist_url: &str,
     body: &str,
     allow_cenc_ctr: bool,
 ) -> Option<Vec<HlsSegment>> {
-    let base_url = Url::parse(playlist_url).ok()?;
+    let is_data_uri = playlist_url
+        .trim_start()
+        .to_ascii_lowercase()
+        .starts_with("data:");
+    let base_url = if is_data_uri {
+        None
+    } else {
+        Some(Url::parse(playlist_url).ok()?)
+    };
     let playlist = parse_media_playlist(body)?;
 
     let mut init_segment: Option<HlsSegment> = None;
@@ -173,7 +223,7 @@ pub(crate) fn parse_vod_playlist(
             if init_segment.is_some() {
                 return None;
             }
-            let init_url: String = base_url.join(&map.uri).ok()?.into();
+            let init_url = resolve_segment_uri(base_url.as_ref(), &map.uri)?;
             let byte_range = match map.byte_range {
                 Some(ref raw) => {
                     let resolved = resolve_byte_range(raw, Some(0))?;
@@ -188,7 +238,7 @@ pub(crate) fn parse_vod_playlist(
             });
         }
 
-        let seg_url: String = base_url.join(&segment.uri).ok()?.into();
+        let seg_url = resolve_segment_uri(base_url.as_ref(), &segment.uri)?;
         let byte_range = match segment.byte_range {
             Some(ref raw) => {
                 let implicit_offset = last_end_by_url
@@ -331,6 +381,10 @@ async fn fetch_vod_segments(
     url: &str,
     allow_cenc_ctr: bool,
 ) -> Option<Vec<HlsSegment>> {
+    if let Some(inline_body) = decode_base64_hls_manifest(url) {
+        return parse_vod_playlist(url, &inline_body, allow_cenc_ctr);
+    }
+
     let response = match client
         .get(url)
         .header(USER_AGENT, DEFAULT_USER_AGENT)
@@ -477,6 +531,14 @@ async fn try_run_hls_downloader(
         .decryption_key_hash
         .is_some();
     let Some(segments) = fetch_vod_segments(&client, url, allow_cenc_ctr).await else {
+        if url.trim_start().to_ascii_lowercase().starts_with("data:") {
+            record_fatal_error(
+                shared,
+                url,
+                &IoError::other("Invalid or unsupported inline base64 HLS manifest"),
+            );
+            return true;
+        }
         return false;
     };
 

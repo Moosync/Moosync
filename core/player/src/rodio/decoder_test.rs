@@ -22,7 +22,7 @@ use tokio::fs;
 use tracing_test::traced_test;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::method};
 
-use crate::rodio::decoder::FFMPEGDecoder;
+use crate::rodio::decoder::{FFMPEGDecoder, is_remote_stream_url, resolve_decryption_key};
 
 const CAPTURE_DURATION_SECS: u64 = 5;
 const PATH_48K: &str = "core/player/src/rodio/test_data/LRMonoPhase4.mp3";
@@ -556,4 +556,41 @@ async fn test_decoder_sabr_live_subsecond_open_and_time_seek() {
     assert!(saw_seek_90s.load(Ordering::SeqCst));
     assert_len_eq_x!(&seek_chunk, 48_000);
     assert!(seek_chunk.iter().any(|&s| s != 0.0));
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_remote_stream_url_recognizes_base64_dash_and_hls_data_uris() {
+    let dash_uri = "data:application/dash+xml;base64,PE1QRD48L01QRD4=";
+    let hls_uri = "data:application/vnd.apple.mpegurl;base64,I0VYVE0zVQo=";
+    let file_uri = "file:///tmp/song.flac";
+    let local_path = "/tmp/song.flac";
+
+    let dash_ok = is_remote_stream_url(dash_uri);
+    let hls_ok = is_remote_stream_url(hls_uri);
+    let file_ok = is_remote_stream_url(file_uri);
+    let local_ok = is_remote_stream_url(local_path);
+
+    assert!(dash_ok);
+    assert!(hls_ok);
+    assert!(!file_ok);
+    assert!(!local_ok);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_resolve_decryption_key_supports_raw_single_and_multikey_kid_map() {
+    let raw_key = "0123456789abcdef0123456789abcdef";
+    let single_pair = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:11111111111111111111111111111111";
+    let multi_map = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:11111111111111111111111111111111,bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb:22222222222222222222222222222222";
+
+    let raw_res = resolve_decryption_key(raw_key, None);
+    let single_res = resolve_decryption_key(single_pair, None);
+    let matched_res = resolve_decryption_key(multi_map, Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+    let fallback_res = resolve_decryption_key(multi_map, Some("cccccccccccccccccccccccccccccccc"));
+
+    assert_eq!(raw_res, raw_key);
+    assert_eq!(single_res, "11111111111111111111111111111111");
+    assert_eq!(matched_res, "22222222222222222222222222222222");
+    assert_eq!(fallback_res, "11111111111111111111111111111111");
 }

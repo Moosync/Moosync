@@ -96,6 +96,7 @@ sysuri = "0.4.0"
 zip-extensions = "0.14.1"
 
 # Git dependencies
+playdash = { git = "https://github.com/phayes/playdash", rev = "a95d21e02cf8938139b949eccde5c1b3260702d5", default-features = false }
 rodio = { git = "https://github.com/RustAudio/rodio", rev = "685e05765c2aff8fbb51e32cda5b18428d09ffbe", default-features = false, features = ["playback"] }
 rsmpeg = { git = "https://github.com/aegroto/rsmpeg", rev = "a1f06d4c2c87e938bb6f84d66bb9c5afe4a006ed", default-features = false, features = ["ffmpeg8"] }
 tracing-tracy = { git = "https://github.com/nagisa/rust_tracy_client", rev = "991ac0cc8f9f63f3c3196d930dac088f47309f75", default-features = false, features = ["enable"] }

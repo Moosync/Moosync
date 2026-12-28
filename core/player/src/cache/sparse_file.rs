@@ -204,13 +204,18 @@ impl Debug for SparseCacheFile {
 impl SparseCacheFile {
     /// Creates an ephemeral in-memory chunk store with zero disk I/O.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn in_memory() -> Self {
+    pub(crate) fn in_memory() -> Self { Self::in_memory_with_key(None) }
+
+    /// Creates an ephemeral in-memory chunk store bound to
+    /// `decryption_key_hash`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn in_memory_with_key(decryption_key_hash: Option<String>) -> Self {
         Self {
             backing: ChunkBacking::Memory {
                 chunks: HashMap::new(),
                 byte_len: 0,
             },
-            meta: ChunkMeta::new(DEFAULT_CHUNK_SIZE as u32, None),
+            meta: ChunkMeta::new(DEFAULT_CHUNK_SIZE as u32, decryption_key_hash),
         }
     }
 

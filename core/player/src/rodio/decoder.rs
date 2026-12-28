@@ -26,7 +26,11 @@ use thiserror::Error;
 use tracing::{error, info, trace, warn};
 use types::player::{AudioCacheContext, CachedStream};
 
-use crate::cache::open_in_memory_stream;
+use crate::cache::{
+    dash::{decode_base64_dash_manifest, extract_default_kid, is_dash_url},
+    hls::is_hls_url,
+    open_in_memory_stream,
+};
 
 const DEFAULT_CONVERSION_FORMAT: AVSampleFormat = AV_SAMPLE_FMT_FLT;
 const DEFAULT_FALLBACK_SAMPLE_RATE: u32 = 44100;
@@ -200,7 +204,48 @@ pub struct FFMPEGDecoder {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-fn is_remote_stream_url(path: &str) -> bool { path.contains("://") && !path.starts_with("file://") }
+pub(crate) fn is_remote_stream_url(path: &str) -> bool {
+    (path.contains("://") && !path.starts_with("file://")) || is_dash_url(path) || is_hls_url(path)
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn normalize_hex_id(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Resolves a raw hex key, `kid:key` pair, or comma-separated `kid:key` map
+/// into a single decryption key for FFmpeg.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn resolve_decryption_key(raw: &str, preferred_kid: Option<&str>) -> String {
+    let target_kid = preferred_kid.map(normalize_hex_id);
+    let mut first_key: Option<String> = None;
+
+    for entry in raw.split(',') {
+        let trimmed = entry.trim();
+        if !trimmed.is_empty() {
+            if let Some((kid_part, key_part)) = trimmed.split_once(':') {
+                let candidate_key = key_part.trim();
+                if first_key.is_none() && !candidate_key.is_empty() {
+                    first_key = Some(candidate_key.to_string());
+                }
+                if let Some(ref target) = target_kid
+                    && !target.is_empty()
+                    && normalize_hex_id(kid_part) == *target
+                    && !candidate_key.is_empty()
+                {
+                    return candidate_key.to_string();
+                }
+            } else if first_key.is_none() {
+                first_key = Some(trimmed.to_string());
+            }
+        }
+    }
+
+    first_key.unwrap_or_else(|| raw.trim().to_string())
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn open_remote_stream(
@@ -216,7 +261,8 @@ fn open_remote_stream(
             }
         }
     }
-    open_in_memory_stream(path, 0).map_err(|err| DecoderError::Stream(err.to_string()))
+    open_in_memory_stream(path, 0, decryption_key)
+        .map_err(|err| DecoderError::Stream(err.to_string()))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -290,8 +336,10 @@ impl FFMPEGDecoder {
         }
 
         if let Some(key) = decryption_key {
-            let key = key.split(':').next_back().unwrap_or(key).trim();
-            set_opt("decryption_key", key);
+            let preferred_kid =
+                decode_base64_dash_manifest(path).and_then(|xml| extract_default_kid(&xml));
+            let resolved_key = resolve_decryption_key(key, preferred_kid.as_deref());
+            set_opt("decryption_key", &resolved_key);
         }
 
         tracing::debug!(
@@ -448,7 +496,7 @@ impl FFMPEGDecoder {
     fn reopen_stream_at(&mut self, url: &str, pos: Duration) -> Result<(), SeekError> {
         let start_ms = u64::try_from(pos.as_millis()).unwrap_or(u64::MAX);
         info!("reopen_stream_at start_ms={}", start_ms);
-        let stream = open_in_memory_stream(url, start_ms)
+        let stream = open_in_memory_stream(url, start_ms, None)
             .map_err(|err| SeekError::from(DecoderError::Stream(err.to_string())))?;
         let (avio, _) = build_avio_from_stream(stream);
         let mut options = None;

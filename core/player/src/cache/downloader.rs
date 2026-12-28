@@ -16,8 +16,8 @@ use tracing::{Instrument, debug, error, info, trace};
 use types::{player::AudioCacheStatus, subscription::SubscriberList};
 
 use super::{
-    hls::HlsCacheDownloader, http::HttpCacheDownloader, sabr::SabrCacheDownloader,
-    sparse_file::SparseCacheFile,
+    dash::DashCacheDownloader, hls::HlsCacheDownloader, http::HttpCacheDownloader,
+    sabr::SabrCacheDownloader, sparse_file::SparseCacheFile,
 };
 
 const GRACE_PERIOD_ON_DROP: Duration = Duration::from_secs(5);
@@ -67,8 +67,9 @@ pub(crate) trait CacheDownloader: Send + Sync {
     ) -> bool;
 }
 
-const DOWNLOADERS: [&dyn CacheDownloader; 3] = [
+const DOWNLOADERS: [&dyn CacheDownloader; 4] = [
     &SabrCacheDownloader,
+    &DashCacheDownloader,
     &HlsCacheDownloader,
     &HttpCacheDownloader,
 ];
@@ -168,9 +169,13 @@ impl ChunkCacheSession {
     /// Opens an ephemeral in-memory session (zero disk I/O) starting at
     /// `start_ms`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn open_in_memory(url: String, start_ms: u64) -> IoResult<Self> {
+    pub(crate) fn open_in_memory(
+        url: String,
+        start_ms: u64,
+        decryption_key_hash: Option<String>,
+    ) -> IoResult<Self> {
         validate_download_url(&url)?;
-        let store = SparseCacheFile::in_memory();
+        let store = SparseCacheFile::in_memory_with_key(decryption_key_hash);
         let seekable_while_downloading = is_seekable_while_downloading(&url);
         let shared = Arc::new(SessionShared {
             state: Mutex::new(CacheState {

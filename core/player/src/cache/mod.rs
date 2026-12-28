@@ -1,3 +1,4 @@
+pub(crate) mod dash;
 pub mod downloader;
 pub(crate) mod hls;
 pub(crate) mod http;
@@ -7,6 +8,8 @@ pub mod sparse_file;
 
 #[cfg(test)]
 mod cache_test;
+#[cfg(test)]
+mod dash_test;
 #[cfg(test)]
 mod hls_test;
 #[cfg(test)]
@@ -34,8 +37,14 @@ use self::{
 /// Opens an ephemeral in-memory stream (zero disk I/O) backed by the registered
 /// [`CacheDownloader`](downloader::CacheDownloader) pipeline.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn open_in_memory_stream(url: &str, start_ms: u64) -> IoResult<Box<dyn CachedStream>> {
-    let session = ChunkCacheSession::open_in_memory(url.to_string(), start_ms)?;
+pub(crate) fn open_in_memory_stream(
+    url: &str,
+    start_ms: u64,
+    decryption_key: Option<&str>,
+) -> IoResult<Box<dyn CachedStream>> {
+    let decryption_key_hash = decryption_key.map(hash_key);
+    let session =
+        ChunkCacheSession::open_in_memory(url.to_string(), start_ms, decryption_key_hash)?;
     Ok(Box::new(CachedHttpReader::new(session)))
 }
 

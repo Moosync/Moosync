@@ -1,5 +1,6 @@
 use std::{io::Read, sync::Arc};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use cache::CacheManager;
 use tempdir::TempDir;
 use tokio::runtime::Runtime;
@@ -545,4 +546,78 @@ fn test_hls_cache_downloader_caches_iso_23001_7_byterange_fmp4() {
 
     assert!(HlsCacheDownloader.can_download(&url));
     assert_eq!(output, full_bytes);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_hls_url_matches_inline_base64_data_uris() {
+    let encoded = STANDARD.encode("#EXTM3U\n#EXT-X-ENDLIST\n");
+    let apple = format!("data:application/vnd.apple.mpegurl;base64,{encoded}");
+    let x_mpeg = format!("data:application/x-mpegurl;base64,{encoded}");
+    let audio = format!("data:audio/mpegurl;base64,{encoded}");
+    let bad = "data:application/vnd.apple.mpegurl;base64,!!!";
+
+    let apple_ok = is_hls_url(&apple);
+    let x_mpeg_ok = is_hls_url(&x_mpeg);
+    let audio_ok = is_hls_url(&audio);
+    let bad_ok = is_hls_url(bad);
+
+    assert!(apple_ok);
+    assert!(x_mpeg_ok);
+    assert!(audio_ok);
+    assert!(!bad_ok);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_hls_cache_downloader_caches_inline_base64_cenc_ctr_playlist() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let cache_dir = TempDir::new("hls_cache_inline_b64").unwrap();
+    let init_bytes = b"B64-INIT!";
+    let seg0_bytes = b"B64-SEG-0";
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/init.mp4"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(init_bytes.to_vec()))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/seg0.m4s"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(seg0_bytes.to_vec()))
+            .mount(&server)
+            .await;
+        server
+    });
+    let playlist = format!(
+        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI=\"data:;base64,AAAA\"\n#EXT-X-MAP:URI=\"{}/init.mp4\"\n#EXTINF:5.0,\n{}/seg0.m4s\n#EXT-X-ENDLIST\n",
+        server.uri(),
+        server.uri()
+    );
+    let data_url = format!(
+        "data:application/vnd.apple.mpegurl;base64,{}",
+        STANDARD.encode(playlist)
+    );
+    let manager = Arc::new(CacheManager::new(cache_dir.path().to_path_buf()));
+    let key_hash = Some(hash_key("00112233445566778899aabbccddeeff"));
+
+    let session = ChunkCacheSession::open(
+        data_url.clone(),
+        manager,
+        "hls-inline-b64".to_string(),
+        key_hash,
+    )
+    .expect("open session");
+    let mut reader = CachedHttpReader::new(session);
+    let mut output = Vec::new();
+    reader
+        .read_to_end(&mut output)
+        .expect("read cached inline base64 HLS");
+
+    assert!(HlsCacheDownloader.can_download(&data_url));
+    assert_eq!(
+        output,
+        [init_bytes.as_slice(), seg0_bytes.as_slice()].concat()
+    );
 }

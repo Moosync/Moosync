@@ -593,7 +593,7 @@ fn test_open_in_memory_stream_downloads_without_disk() {
     });
     let url = format!("{}/mem.mp3", server.uri());
 
-    let mut stream = open_in_memory_stream(&url, 0).expect("open_in_memory_stream failed");
+    let mut stream = open_in_memory_stream(&url, 0, None).expect("open_in_memory_stream failed");
     let mut out = Vec::new();
     assert_ok!(stream.read_to_end(&mut out));
 

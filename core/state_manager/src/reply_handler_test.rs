@@ -12,7 +12,8 @@ use tracing_test::traced_test;
 use types::{plugin::PluginContext, prelude::SongsExt};
 
 use crate::{
-    StateManager, hooks::registries::PrefsRegistryKeyStorage, reply_handler::StateReplyHandler,
+    StateManager, hooks::registries::PrefsRegistryKeyStorage, network::NetworkStatusProvider,
+    reply_handler::StateReplyHandler,
 };
 
 struct TestReplyContext {
@@ -749,4 +750,32 @@ async fn test_reply_handler_notify_player_event_ignores_inactive_extension(
         res,
         Err(extensions::ExtensionError::NoExtensionFound)
     ));
+}
+
+struct StubNetworkStatus(bool);
+
+impl NetworkStatusProvider for StubNetworkStatus {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_online(&self) -> bool { self.0 }
+}
+
+#[rstest]
+#[case(true)]
+#[case(false)]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_get_network_status(
+    reply_context: TestReplyContext,
+    #[case] expected: bool,
+) {
+    let TestReplyContext { sm, .. } = reply_context;
+    let handler = StateReplyHandler::with_network_status(sm, Arc::new(StubNetworkStatus(expected)));
+
+    let result = tokio::task::spawn_blocking(move || handler.get_network_status("pkg"))
+        .await
+        .unwrap();
+
+    assert_ok!(result.as_ref());
+    assert_eq!(result.unwrap().is_online, expected);
 }

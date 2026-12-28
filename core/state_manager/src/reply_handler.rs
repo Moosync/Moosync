@@ -1,18 +1,22 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use extensions::{ExtensionError, ReplyHandler};
 use extensions_proto::{
     moosync::types::{
         BatchHttpRequest, BatchHttpResponse, ExtensionProviderScope, GetAnalyticsRequest,
         GetAnalyticsResponse, GetListeningHistoryRequest, GetListeningHistoryResponse,
-        GetProcessStatusRequest, GetProcessStatusResponse, GetTopArtistsRequest,
-        GetTopArtistsResponse, GetTopGenresRequest, GetTopGenresResponse, KillProcessRequest,
-        KillProcessResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse,
-        OpenClientFdRequest, OpenClientFdResponse, ReadProcessStdoutRequest,
-        ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, SpawnProcessRequest,
-        SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse, WriteProcessStdinRequest,
-        WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse, WsCloseRequest,
-        WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest, WsSendResponse,
+        GetNetworkStatusResponse, GetProcessStatusRequest, GetProcessStatusResponse,
+        GetTopArtistsRequest, GetTopArtistsResponse, GetTopGenresRequest, GetTopGenresResponse,
+        KillProcessRequest, KillProcessResponse, NotifyPlayerEventRequest,
+        NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
+        ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
+        SpawnProcessRequest, SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse,
+        WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
+        WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest,
+        WsSendResponse,
     },
     struct_proto::google::protobuf::{Value as StructValue, value::Kind as StructValueKind},
 };
@@ -26,20 +30,45 @@ use tokio::runtime::Handle;
 use tracing::Instrument;
 use types::prelude::{ScopeListExt, SongsExt};
 
-use crate::StateManager;
+use crate::{
+    StateManager,
+    network::{NetworkStatusProvider, SystemNetworkStatusProvider},
+};
 
 pub struct StateReplyHandler {
     state_manager: StateManager,
     runtime: Handle,
+    network_status: Arc<dyn NetworkStatusProvider>,
 }
 
 impl StateReplyHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(state_manager: StateManager) -> Self {
         let runtime = state_manager.runtime.clone();
+        #[cfg(target_os = "android")]
+        let network_status = Arc::new(SystemNetworkStatusProvider::new(
+            state_manager.get_android_context(),
+        ));
+        #[cfg(not(target_os = "android"))]
+        let network_status = Arc::new(SystemNetworkStatusProvider::new());
         Self {
             state_manager,
             runtime,
+            network_status,
+        }
+    }
+
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn with_network_status(
+        state_manager: StateManager,
+        network_status: Arc<dyn NetworkStatusProvider>,
+    ) -> Self {
+        let runtime = state_manager.runtime.clone();
+        Self {
+            state_manager,
+            runtime,
+            network_status,
         }
     }
 
@@ -704,6 +733,16 @@ impl ReplyHandler for StateReplyHandler {
             entries: paged.entries,
             next_page_token: paged.next_page_token,
             total_count: paged.total_count,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_network_status(
+        &self,
+        _package_name: &str,
+    ) -> Result<GetNetworkStatusResponse, ExtensionError> {
+        Ok(GetNetworkStatusResponse {
+            is_online: self.network_status.is_online(),
         })
     }
 

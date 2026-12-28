@@ -48,6 +48,8 @@ rust_library(
         "src/interceptors/mod.rs",
         "src/lib.rs",
         "src/lib_test.rs",
+        "src/network.rs",
+        "src/network_test.rs",
         "src/oauth_handler.rs",
         "src/oauth_markdown.rs",
         "src/oauth_test.rs",

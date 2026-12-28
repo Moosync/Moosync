@@ -4,17 +4,18 @@ use assertables::{assert_err, assert_none, assert_ok};
 use extensions_proto::moosync::types::{
     AddPlaylistRequest, AddSongsRequest, AddToPlaylistRequest, BatchHttpRequest, BatchHttpResponse,
     ExtensionAccountDetail, ExtensionsUpdatedRequest, GetAlbumsRequest, GetAppVersionRequest,
-    GetCacheRequest, GetCurrentSongRequest, GetPlayerStateRequest, GetPreferenceRequest,
-    GetProcessStatusRequest, GetProcessStatusResponse, GetQueueRequest, GetSecureRequest,
-    GetSongRequest, GetTimeRequest, GetVolumeRequest, KillProcessRequest, KillProcessResponse,
-    NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
-    OpenExternalUrlRequest, PlayerEvent as ProtoPlayerEvent, PlayerState, PreferenceData,
-    ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
-    RegisterOauthRequest, RegisterUserPreferenceRequest, RemoveSongRequest, SetAccountRequest,
-    SetCacheRequest, SetPreferenceRequest, SetSecureRequest, SpawnProcessRequest,
-    SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceRequest,
-    UpdateSongRequest, WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest,
-    WriteSockResponse, main_command, main_command_response, player_event::Event as PlayerEvent,
+    GetCacheRequest, GetCurrentSongRequest, GetNetworkStatusRequest, GetNetworkStatusResponse,
+    GetPlayerStateRequest, GetPreferenceRequest, GetProcessStatusRequest, GetProcessStatusResponse,
+    GetQueueRequest, GetSecureRequest, GetSongRequest, GetTimeRequest, GetVolumeRequest,
+    KillProcessRequest, KillProcessResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse,
+    OpenClientFdRequest, OpenClientFdResponse, OpenExternalUrlRequest,
+    PlayerEvent as ProtoPlayerEvent, PlayerState, PreferenceData, ReadProcessStdoutRequest,
+    ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, RegisterOauthRequest,
+    RegisterUserPreferenceRequest, RemoveSongRequest, SetAccountRequest, SetCacheRequest,
+    SetPreferenceRequest, SetSecureRequest, SpawnProcessRequest, SpawnProcessResponse,
+    SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceRequest, UpdateSongRequest,
+    WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
+    main_command, main_command_response, player_event::Event as PlayerEvent,
 };
 use preferences_proto::moosync::types::PreferenceItem;
 use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
@@ -34,6 +35,7 @@ pub(super) struct MockReply {
     pub proc_mgr: Option<ExtensionProcessManager>,
     pub player_state: Arc<RwLock<PlayerState>>,
     pub events_tx: Arc<RwLock<Option<mpsc::UnboundedSender<PlayerEvent>>>>,
+    pub is_online: Option<bool>,
 }
 impl ReplyHandler for MockReply {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -68,6 +70,13 @@ impl ReplyHandler for MockReply {
     fn get_volume(&self, _: &str) -> Result<f64, ExtensionError> { Ok(0.8) }
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_time(&self, _: &str) -> Result<f64, ExtensionError> { Ok(42.0) }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_network_status(&self, _: &str) -> Result<GetNetworkStatusResponse, ExtensionError> {
+        match self.is_online {
+            Some(is_online) => Ok(GetNetworkStatusResponse { is_online }),
+            None => Err(ExtensionError::NoContext),
+        }
+    }
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_queue(&self, _: &str) -> Result<(Vec<Song>, usize), ExtensionError> {
         Ok((vec![Song::default()], 2))
@@ -697,6 +706,7 @@ fn test_dispatch_process_and_playback_ended_lifecycle() {
         proc_mgr: Some(proc_mgr),
         player_state: player_state.clone(),
         events_tx: events_tx_holder,
+        is_online: None,
     };
     let memory_cache = Mutex::new(ExtensionMemoryCache::default());
 
@@ -835,5 +845,43 @@ fn test_dispatch_command_analytics_returns_no_context_by_default() {
     assert!(matches!(
         main_command::Command::GetListeningHistory(Default::default()).dispatch(&ctx),
         Err(ExtensionError::NoContext)
+    ));
+    assert!(matches!(
+        main_command::Command::GetNetworkStatus(GetNetworkStatusRequest {}).dispatch(&ctx),
+        Err(ExtensionError::NoContext)
+    ));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_dispatch_get_network_status_online_and_offline() {
+    let memory_cache = Mutex::new(ExtensionMemoryCache::default());
+    let online_mock = MockReply {
+        is_online: Some(true),
+        ..Default::default()
+    };
+    let offline_mock = MockReply {
+        is_online: Some(false),
+        ..Default::default()
+    };
+
+    let online_res = main_command::Command::GetNetworkStatus(GetNetworkStatusRequest {})
+        .dispatch(&HostCommandContext::new(&online_mock, "pkg", &memory_cache));
+    let offline_res = main_command::Command::GetNetworkStatus(GetNetworkStatusRequest {}).dispatch(
+        &HostCommandContext::new(&offline_mock, "pkg", &memory_cache),
+    );
+
+    assert!(matches!(
+        online_res,
+        Ok(main_command_response::Response::GetNetworkStatus(
+            GetNetworkStatusResponse { is_online: true }
+        ))
+    ));
+    assert!(matches!(
+        offline_res,
+        Ok(main_command_response::Response::GetNetworkStatus(
+            GetNetworkStatusResponse { is_online: false }
+        ))
     ));
 }

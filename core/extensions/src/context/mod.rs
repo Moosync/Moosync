@@ -6,19 +6,19 @@ use extensions_proto::moosync::types::{
     ExtensionsUpdatedResponse, GetAlbumsResponse, GetAnalyticsRequest, GetAnalyticsResponse,
     GetAppVersionResponse, GetArtistsResponse, GetCacheResponse, GetCurrentSongResponse,
     GetGenresResponse, GetListeningHistoryRequest, GetListeningHistoryResponse,
-    GetPlayerStateResponse, GetPlaylistsResponse, GetPreferenceResponse, GetProcessStatusRequest,
-    GetProcessStatusResponse, GetQueueResponse, GetSecureResponse, GetSongResponse,
-    GetTimeResponse, GetTopArtistsRequest, GetTopArtistsResponse, GetTopGenresRequest,
-    GetTopGenresResponse, GetVolumeResponse, KillProcessRequest, KillProcessResponse,
-    NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
-    OpenExternalUrlResponse, PreferenceData, QueueState, ReadProcessStdoutRequest,
-    ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, RegisterOauthResponse,
-    RegisterUserPreferenceResponse, RemoveSongResponse, SetAccountResponse, SetCacheResponse,
-    SetPreferenceResponse, SetSecureResponse, SpawnProcessRequest, SpawnProcessResponse,
-    SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceResponse, UpdateSongResponse,
-    WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
-    WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest,
-    WsSendResponse, main_command, main_command_response,
+    GetNetworkStatusResponse, GetPlayerStateResponse, GetPlaylistsResponse, GetPreferenceResponse,
+    GetProcessStatusRequest, GetProcessStatusResponse, GetQueueResponse, GetSecureResponse,
+    GetSongResponse, GetTimeResponse, GetTopArtistsRequest, GetTopArtistsResponse,
+    GetTopGenresRequest, GetTopGenresResponse, GetVolumeResponse, KillProcessRequest,
+    KillProcessResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest,
+    OpenClientFdResponse, OpenExternalUrlResponse, PreferenceData, QueueState,
+    ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
+    RegisterOauthResponse, RegisterUserPreferenceResponse, RemoveSongResponse, SetAccountResponse,
+    SetCacheResponse, SetPreferenceResponse, SetSecureResponse, SpawnProcessRequest,
+    SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceResponse,
+    UpdateSongResponse, WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest,
+    WriteSockResponse, WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse,
+    WsSendRequest, WsSendResponse, main_command, main_command_response,
 };
 pub use extism_context::ExtismContext;
 use preferences_proto::moosync::types::PreferenceItem;
@@ -274,6 +274,12 @@ pub trait ReplyHandler: Send + Sync + 'static {
         _package_name: &str,
         _req: GetListeningHistoryRequest,
     ) -> Result<GetListeningHistoryResponse, ExtensionError> {
+        Err(ExtensionError::NoContext)
+    }
+    fn get_network_status(
+        &self,
+        _package_name: &str,
+    ) -> Result<GetNetworkStatusResponse, ExtensionError> {
         Err(ExtensionError::NoContext)
     }
     fn get_runtime_handle(&self) -> Option<tokio::runtime::Handle> { None }
@@ -596,6 +602,9 @@ impl DispatchCommand for main_command::Command {
             main_command::Command::GetListeningHistory(req) => reply_handler
                 .get_listening_history(package_name, req)
                 .map(main_command_response::Response::GetListeningHistory),
+            main_command::Command::GetNetworkStatus(_) => reply_handler
+                .get_network_status(package_name)
+                .map(main_command_response::Response::GetNetworkStatus),
         }
     }
 }

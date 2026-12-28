@@ -387,6 +387,7 @@ message MainCommand {
     GetTopArtistsRequest get_top_artists = 46;
     GetTopGenresRequest get_top_genres = 47;
     GetListeningHistoryRequest get_listening_history = 48;
+    GetNetworkStatusRequest get_network_status = 49;
   }
   reserved 2;
 }
@@ -440,6 +441,7 @@ message MainCommandResponse {
     GetTopArtistsResponse get_top_artists = 47;
     GetTopGenresResponse get_top_genres = 48;
     GetListeningHistoryResponse get_listening_history = 49;
+    GetNetworkStatusResponse get_network_status = 50;
   }
   reserved 2;
 }
@@ -1144,4 +1146,10 @@ message GetListeningHistoryResponse {
   repeated ListeningHistoryEntry entries = 1;
   optional string next_page_token = 2;
   uint64 total_count = 3;
+}
+
+message GetNetworkStatusRequest {}
+
+message GetNetworkStatusResponse {
+  bool is_online = 1;
 }

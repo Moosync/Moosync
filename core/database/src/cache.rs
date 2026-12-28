@@ -63,7 +63,7 @@ impl CacheRepository {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let expiry = now.saturating_add(ttl_seconds) as i64;
+        let expiry = now.saturating_add(ttl_seconds).min(i64::MAX as u64) as i64;
         let size = (key.len() + data.len()) as i64;
 
         sqlx::query!(

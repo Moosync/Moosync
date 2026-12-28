@@ -520,28 +520,6 @@ impl PlayerHook {
     }
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
-fn sync_secure_decryption_key(
-    state_manager: &StateManager,
-    resp: &mut PlaybackDetailsRequestedResponse,
-) {
-    let Some(ref cache_key) = resp.cache_key else {
-        return;
-    };
-    let secure_key = format!("audio_cache_key:{cache_key}");
-    let preferences = state_manager.get_preference_config();
-    if let Some(ref key) = resp.decryption_key {
-        if let Err(err) = preferences.set_secure(secure_key, Some(key.clone())) {
-            error!(
-                "Failed to cache decryption key in secure storage: {:?}",
-                err
-            );
-        }
-    } else if let Ok(cached_key) = preferences.get_secure::<String>(secure_key) {
-        resp.decryption_key = Some(cached_key);
-    }
-}
-
 struct ExtensionSourceResolver {
     state_manager: StateManager,
 }
@@ -563,7 +541,7 @@ impl SourceResolver for ExtensionSourceResolver {
                 .await
                 .get(ext)
                 .await
-            && let Ok(mut resp) = extension
+            && let Ok(resp) = extension
                 .playback_details_requested(PlaybackDetailsRequestedRequest {
                     song: Some(song.clone()),
                     is_prefetch,
@@ -571,7 +549,6 @@ impl SourceResolver for ExtensionSourceResolver {
                 .await
             && !resp.url.is_empty()
         {
-            sync_secure_decryption_key(&self.state_manager, &mut resp);
             return Ok(resp);
         }
         Err(Box::new(PlayerError::NoSrcFound(Box::new(song.clone()))))
@@ -631,8 +608,7 @@ impl SourceResolver for ExtensionSourceResolver {
             .in_current_span()
         });
         while let Some(res) = stream.next().await {
-            if let Some((pkg, mut response)) = res {
-                sync_secure_decryption_key(&self.state_manager, &mut response);
+            if let Some((pkg, response)) = res {
                 return Ok(FallbackResolution {
                     extension: Some(pkg),
                     response,

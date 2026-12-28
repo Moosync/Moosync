@@ -70,6 +70,25 @@ async fn test_cache_ttl_expiry() {
 }
 
 #[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_infinite_ttl_does_not_expire() {
+    let (db, _tmp) = create_test_db().await;
+    let package_name = "test.pkg";
+    let key = "infinite_key";
+    let data = b"persisted_forever";
+
+    db.set_extension_cache(package_name, key, data, u64::MAX)
+        .await
+        .unwrap();
+
+    let res = db.get_extension_cache(package_name, key).await.unwrap();
+    let cleared = db.clear_expired_extension_cache().await.unwrap();
+
+    assert_eq!(res, Some(data.to_vec()));
+    assert_eq!(cleared, 0);
+}
+
+#[tokio::test]
 async fn test_cache_cross_extension_isolation() {
     let (db, _tmp) = create_test_db().await;
     let key = "common_key";

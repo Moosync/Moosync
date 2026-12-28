@@ -18,11 +18,14 @@ pub mod android;
 
 pub mod hooks;
 pub mod interceptors;
+mod network;
 pub mod oauth_handler;
 mod reply_handler;
 
 #[cfg(test)]
 mod lib_test;
+#[cfg(test)]
+mod network_test;
 #[cfg(test)]
 mod oauth_test;
 #[cfg(test)]

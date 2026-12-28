@@ -112,17 +112,10 @@ impl NetworkStatusProvider for SystemNetworkStatusProvider {
     #[cfg(target_os = "android")]
     #[tracing::instrument(level = "debug", skip_all)]
     fn is_online(&self) -> bool {
-        let activity = match self.android_context.activity.read() {
-            Ok(guard) => guard,
-            Err(err) => {
-                error!("Failed to acquire Android activity lock: {:?}", err);
-                return true;
-            }
-        };
         let result: Result<bool, _> = self.android_context.call_static(
             "app.moosync.android.NetworkStatusHelper",
             "isOnline",
-            (&*activity,),
+            &self.android_context.activity,
         );
         match result {
             Ok(online) => online,

@@ -680,6 +680,7 @@ files-total-size-soft-limit = "1Gi"
                     let compile_slot = CompileSlotGuard::acquire();
                     let plugin_builder = PluginBuilder::new(plugin_manifest)
                         .with_wasi(true)
+                        .with_http_response_headers(true)
                         .with_cache_config(config_path)
                         .with_function(
                             "send_main_command",

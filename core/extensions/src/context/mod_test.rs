@@ -29,7 +29,7 @@ use crate::{
 };
 
 #[derive(Default)]
-struct MockReply {
+pub(super) struct MockReply {
     pub cache: Mutex<std::collections::HashMap<String, Vec<u8>>>,
     pub proc_mgr: Option<ExtensionProcessManager>,
     pub player_state: Arc<RwLock<PlayerState>>,

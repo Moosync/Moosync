@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fs};
+use std::{collections::HashMap, fs, path::PathBuf};
 
 use extensions::ExtensionInfo;
 use extensions_proto::moosync::types::ExtensionManifest;
@@ -12,7 +12,7 @@ use crate::{
     AppCallbacks, ExtensionDetailsState, ExtensionItem, ExtensionsPageProps, MainWindow,
     pages::PageHandler,
     settings::{
-        extensions::{ExtensionsPageHandler, PendingExtensionPrompt},
+        extensions::{ExtensionsPageHandler, PendingExtensionPrompt, PromptQueue},
         handle_preference_change,
     },
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
@@ -551,4 +551,60 @@ async fn test_apply_extension_loading_updates_vec_model_row(
     assert!(row.loading);
     assert!(row.is_installed);
     assert!((row.download_progress - 0.42).abs() < 1e-5);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_or_apply_prompt_deduplicates_active_and_queued_prompts(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let prompt_queue: PromptQueue = Default::default();
+    let prompt_a = PendingExtensionPrompt {
+        manifest: Box::new(ExtensionManifest {
+            display_name: "Dup A".to_string(),
+            package_name: "app.test.dup_a".to_string(),
+            version: "1.0.0".to_string(),
+            ..Default::default()
+        }),
+        local_package_path: String::new(),
+        is_unsigned: true,
+        unsigned_manifest_path: Some(PathBuf::from("/ext/dup_a/manifest.pb")),
+    };
+    let prompt_b = PendingExtensionPrompt {
+        manifest: Box::new(ExtensionManifest {
+            display_name: "Dup B".to_string(),
+            package_name: "app.test.dup_b".to_string(),
+            version: "1.0.0".to_string(),
+            ..Default::default()
+        }),
+        local_package_path: String::new(),
+        is_unsigned: true,
+        unsigned_manifest_path: Some(PathBuf::from("/ext/dup_b/manifest.pb")),
+    };
+
+    ExtensionsPageHandler::queue_or_apply_prompt(
+        &main_window,
+        &sm,
+        &prompt_queue,
+        prompt_a.clone(),
+    );
+    ExtensionsPageHandler::queue_or_apply_prompt(&main_window, &sm, &prompt_queue, prompt_a);
+    ExtensionsPageHandler::queue_or_apply_prompt(
+        &main_window,
+        &sm,
+        &prompt_queue,
+        prompt_b.clone(),
+    );
+    ExtensionsPageHandler::queue_or_apply_prompt(&main_window, &sm, &prompt_queue, prompt_b);
+
+    let details_state = main_window.global::<ExtensionDetailsState>();
+    assert!(details_state.get_show_modal());
+    assert_eq!(details_state.get_item().package_name, "app.test.dup_a");
+    let queue = prompt_queue.lock().unwrap();
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0].manifest.package_name, "app.test.dup_b");
 }

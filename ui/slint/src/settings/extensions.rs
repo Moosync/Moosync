@@ -34,7 +34,7 @@ pub(crate) struct PendingExtensionPrompt {
     pub(crate) unsigned_manifest_path: Option<PathBuf>,
 }
 
-type PromptQueue = Arc<Mutex<VecDeque<PendingExtensionPrompt>>>;
+pub(crate) type PromptQueue = Arc<Mutex<VecDeque<PendingExtensionPrompt>>>;
 
 pub struct ExtensionsPageHandler {
     main_window: MainWindow,
@@ -451,6 +451,34 @@ impl ExtensionsPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn queue_or_apply_prompt(
+        main_window: &MainWindow,
+        state_manager: &StateManager,
+        prompt_queue: &PromptQueue,
+        prompt: PendingExtensionPrompt,
+    ) {
+        let details_state = main_window.global::<ExtensionDetailsState>();
+        if !details_state.get_show_modal() {
+            Self::apply_prompt(main_window, state_manager, prompt);
+            return;
+        }
+        if details_state.get_show_install_prompt()
+            && details_state.get_item().package_name.as_str()
+                == prompt.manifest.package_name.as_str()
+        {
+            return;
+        }
+        let mut queue = prompt_queue.lock().unwrap();
+        if queue
+            .iter()
+            .any(|queued| queued.manifest.package_name == prompt.manifest.package_name)
+        {
+            return;
+        }
+        queue.push_back(prompt);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn enqueue_or_show_prompt(
         main_window_weak: slint::Weak<MainWindow>,
         state_manager: StateManager,
@@ -461,12 +489,7 @@ impl ExtensionsPageHandler {
             let Some(main_window) = main_window_weak.upgrade() else {
                 return;
             };
-            let details_state = main_window.global::<ExtensionDetailsState>();
-            if details_state.get_show_modal() {
-                prompt_queue.lock().unwrap().push_back(prompt);
-            } else {
-                Self::apply_prompt(&main_window, &state_manager, prompt);
-            }
+            Self::queue_or_apply_prompt(&main_window, &state_manager, &prompt_queue, prompt);
         });
     }
 

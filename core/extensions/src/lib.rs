@@ -722,7 +722,29 @@ impl ExtensionHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reject_unsigned_extension(&self, package_name: &str) {
-        self.inner.remove_pending_by_package(package_name);
+        let removed = self.inner.remove_pending_by_package(package_name);
+        let ext_path = removed
+            .as_ref()
+            .and_then(|unsigned| unsigned.manifest_path.parent())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.extensions_dir.join(package_name));
+        if ext_path != self.extensions_dir
+            && ext_path.starts_with(&self.extensions_dir)
+            && ext_path.exists()
+            && let Err(err) = fs::remove_dir_all(&ext_path)
+        {
+            tracing::error!(
+                "Failed to remove rejected unsigned extension directory {:?}: {:?}",
+                ext_path,
+                err
+            );
+        }
+        self.config
+            .lock()
+            .unwrap()
+            .inspected_icons
+            .remove(package_name);
+        self.trigger_extensions_updated();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

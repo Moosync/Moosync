@@ -1535,3 +1535,33 @@ fn test_panic_payload_message(#[case] payload: Box<dyn Any + Send>, #[case] expe
 
     assert_eq!(message, expected);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reject_unsigned_extension_uninstalls_and_prevents_rediscovery(
+    handler_context: TestHandlerContext,
+) {
+    let handler = &handler_context.handler;
+    let ext_dir = handler.extensions_dir.join("app.test.unsigned_reject");
+    fs::create_dir_all(&ext_dir).unwrap();
+    let manifest_path = ext_dir.join("manifest.pb");
+    let manifest = extensions_proto::moosync::types::ExtensionManifest {
+        moosync_extension: true,
+        package_name: "app.test.unsigned_reject".to_string(),
+        display_name: "Rejected Unsigned Ext".to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        ..Default::default()
+    };
+    fs::write(&manifest_path, prost::Message::encode_to_vec(&manifest)).unwrap();
+    fs::write(ext_dir.join("main.wasm"), b"wasm bytes").unwrap();
+    handler.find_new_extensions().await.unwrap();
+
+    handler.reject_unsigned_extension("app.test.unsigned_reject");
+    handler.find_new_extensions().await.unwrap();
+
+    assert!(!ext_dir.exists());
+    assert!(handler.get_pending_unsigned_extensions().is_empty());
+}

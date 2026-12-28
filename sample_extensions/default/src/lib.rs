@@ -17,13 +17,12 @@ use moosync_edk::{
         AddPlaylistRequest, AddSongsRequest, AddToPlaylistRequest, Album, Artist,
         ContextMenuActionRequest, ContextMenuActionResponse, ContextMenuReturnType, CustomRequest,
         CustomRequestResponse, Duration, ExtensionAccountDetail, GetCurrentSongRequest,
-        GetPlayerStateRequest, GetPreferenceRequest, GetQueueRequest, GetSecureRequest,
-        GetTimeRequest, GetVolumeRequest, InnerSong, LyricLine, Lyrics, OauthCallbackRequest,
-        OauthCallbackResponse, OpenExternalUrlRequest, PerformAccountLoginRequest,
-        PerformAccountLoginResponse, PlaybackDetailsRequestedRequest,
+        GetPlayerStateRequest, GetQueueRequest, GetTimeRequest, GetVolumeRequest, InnerSong,
+        LyricLine, Lyrics, OauthCallbackRequest, OauthCallbackResponse, OpenExternalUrlRequest,
+        PerformAccountLoginRequest, PerformAccountLoginResponse, PlaybackDetailsRequestedRequest,
         PlaybackDetailsRequestedResponse, PlayerStateChangedRequest, Playlist,
-        PlaylistAddedRequest, PlaylistRemovedRequest, PreferenceChangedRequest, PreferenceData,
-        PreferenceItem, PreferenceType, RegisterOauthRequest, RegisterUserPreferenceRequest,
+        PlaylistAddedRequest, PlaylistRemovedRequest, PreferenceChangedRequest, PreferenceItem,
+        PreferenceType, RegisterOauthRequest, RegisterUserPreferenceRequest,
         RequestedAlbumSongsRequest, RequestedAlbumSongsResponse, RequestedArtistSongsRequest,
         RequestedArtistSongsResponse, RequestedCoverArtRequest, RequestedCoverArtResponse,
         RequestedLyricsRequest, RequestedLyricsResponse, RequestedPlaylistContextMenuRequest,
@@ -174,18 +173,8 @@ impl PreferenceEvents for SampleExtension {
             info!("preference_changed: {:?}", args);
             let key = args.key;
             if !key.is_empty() {
-                let _val = get_preference(GetPreferenceRequest {
-                    data: Some(PreferenceData {
-                        key: key.clone(),
-                        ..Default::default()
-                    }),
-                });
-                let _sec = get_secure(GetSecureRequest {
-                    data: Some(PreferenceData {
-                        key,
-                        ..Default::default()
-                    }),
-                });
+                let _val = get_preference::<String>(key.clone());
+                let _sec = get_secure::<String>(key);
             }
         }
         Ok(())

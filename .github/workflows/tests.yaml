@@ -40,14 +40,48 @@ jobs:
           build --grpc_keepalive_time=30s
           EOF
 
+      - name: Update APT Package Lists
+        run: sudo apt-get update
+
       - name: Install Dependencies
         uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
           packages: >
             nasm yasm autoconf automake libtool pkg-config make build-essential clang
             libasound2-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libfontconfig1-dev
-            nsis lld mold libdbus-1-dev libpulse-dev
-          version: 1.1
+            lld libdbus-1-dev libpulse-dev libwebkit2gtk-4.1-dev libgtk-3-dev
+          version: 1.2
+
+      - name: Verify Dependencies
+        run: |
+          PKGS=(
+            nasm yasm autoconf automake libtool pkg-config make build-essential clang
+            libasound2-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libfontconfig1-dev
+            lld libdbus-1-dev libpulse-dev libwebkit2gtk-4.1-dev libgtk-3-dev
+          )
+          MISSING=()
+          for pkg in "${PKGS[@]}"; do
+            if [ "$(dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null || true)" != "install ok installed" ]; then
+              MISSING+=("$pkg")
+            fi
+          done
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "Reinstalling missing or unconfigured packages: ${MISSING[*]}"
+            sudo apt-get install -y -f
+            sudo apt-get install -y "${MISSING[@]}"
+          fi
+          if ! PATH=/usr/bin:/bin:/usr/local/bin ld.lld --version >/dev/null 2>&1; then
+            echo "ld.lld not usable in strict action PATH; reinstalling lld"
+            sudo apt-get install -y -f
+            sudo apt-get install -y --reinstall lld
+          fi
+          for pkg in "${PKGS[@]}"; do
+            if [ "$(dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null || true)" != "install ok installed" ]; then
+              echo "Error: $pkg is not installed" >&2
+              exit 1
+            fi
+          done
+          PATH=/usr/bin:/bin:/usr/local/bin ld.lld --version
 
       - name: Run Clippy
         run: bazel build --config=clippy //core/... //ui/slint:slint_app_lib

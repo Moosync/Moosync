@@ -136,7 +136,7 @@ impl AudioDeck {
 }
 
 pub(super) struct PipelineState {
-    prefetch: Arc<PrefetchSlot>,
+    pub(super) prefetch: Arc<PrefetchSlot>,
     pub(super) active_events_tx: Arc<Mutex<Option<UnboundedSender<PlayerEvent>>>>,
     norm_config: Arc<NormalizationConfigHandle>,
     audio_cache: RwLock<Arc<dyn AudioCacheContext>>,
@@ -405,6 +405,34 @@ impl RodioPlayerContext {
         })
     }
 
+    /// Reuses a matching pre-decoded track from `PrefetchSlot`, or clears any
+    /// stale entry and opens a fresh normalized decoder.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn resolve_source_for_src<'a>(
+        &self,
+        src: ValidSrc<'a>,
+        output_sample_rate: u32,
+    ) -> Result<(Box<dyn Source<Item = f32> + Send>, u32, u16), PlayerError> {
+        let src_key = src.inner().into_owned();
+        if let Some(prefetched) = self.pipeline.prefetch.take_matching(&src_key) {
+            let sample_rate = prefetched.source.sample_rate().get();
+            let channels = prefetched.source.channels().get();
+            return Ok((prefetched.source, sample_rate, channels));
+        }
+        self.pipeline.prefetch.clear();
+        let decoder = self.open_decoder(src, output_sample_rate).await?;
+        let sample_rate = decoder.sample_rate().get();
+        let channels = decoder.channels().get();
+        let replay_gain = decoder.replay_gain();
+        let norm_config = Arc::clone(&self.pipeline.norm_config);
+        let normalized = tokio::task::spawn_blocking(move || {
+            NormalizedSource::new(decoder, replay_gain, norm_config)
+        })
+        .await
+        .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
+        Ok((Box::new(normalized), sample_rate, channels))
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     async fn commit_player(
         &self,
@@ -647,20 +675,11 @@ impl AudioPlayerContext for RodioPlayerContext {
         };
 
         let output_sample_rate = self.ensure_sink().await?;
-        let decoder = self.open_decoder(src, output_sample_rate).await?;
-
-        let sample_rate = decoder.sample_rate().get();
-        let channels = decoder.channels().get();
-        let replay_gain = decoder.replay_gain();
-        let norm_config = Arc::clone(&self.pipeline.norm_config);
-        let normalized = tokio::task::spawn_blocking(move || {
-            NormalizedSource::new(decoder, replay_gain, norm_config)
-        })
-        .await
-        .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
+        let (source, sample_rate, channels) =
+            self.resolve_source_for_src(src, output_sample_rate).await?;
 
         let gapless = GaplessSource::new(
-            Box::new(normalized),
+            source,
             events_tx.clone(),
             Arc::clone(&self.pipeline.prefetch),
         );

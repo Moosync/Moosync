@@ -315,8 +315,13 @@ impl PlayerDataState {
     pub fn update_prefetched_playback_url(&self, song_id: &str, playback_url: PlaybackUrl) {
         let updated = {
             let mut data = self.data.write().unwrap();
+            let data = &mut *data;
             let mut updated = false;
-            for queued in &mut data.song_queue {
+            for queued in data
+                .song_queue
+                .iter_mut()
+                .chain(data.autoplay_queue.iter_mut())
+            {
                 if queued.get_id().as_deref() == Some(song_id)
                     && let Some(ref mut inner) = queued.song
                 {

@@ -9,7 +9,9 @@ use std::{
 
 use assertables::{assert_is_empty, assert_len_eq_x, assert_none, assert_some_eq_x};
 use async_trait::async_trait;
-use extensions_proto::moosync::types::{PlayerEvent, PlayerState, player_event::Event};
+use extensions_proto::moosync::types::{
+    PlaybackDetailsRequestedResponse, PlayerEvent, PlayerState, player_event::Event,
+};
 use player_proto::moosync::types::PlayerData;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
@@ -28,7 +30,7 @@ use crate::{
     FilePersist, PlayerHandler, RepeatMode,
     context::{AudioPlayerContext, DummyAudioPlayerContext, DummyPersistContext, PersistContext},
     error::PlayerError,
-    source::{SourceResolver, ValidSrc},
+    source::{FallbackResolution, SourceResolver, ValidSrc},
 };
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -2876,19 +2878,19 @@ async fn test_prefetch_stops_after_two_failures_for_provider() {
 
     let first = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song)
+        .prefetch_song(&handler.player, &yt_song)
         .await;
     let second = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song)
+        .prefetch_song(&handler.player, &yt_song)
         .await;
     let third = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song)
+        .prefetch_song(&handler.player, &yt_song)
         .await;
     let other_provider = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &spotify_song)
+        .prefetch_song(&handler.player, &spotify_song)
         .await;
 
     assert!(first.is_none());
@@ -2911,21 +2913,21 @@ async fn test_prefetch_resets_when_manual_load_succeeds() {
 
     let _ = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .prefetch_song(&handler.player, &yt_song_1)
         .await;
     let _ = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .prefetch_song(&handler.player, &yt_song_1)
         .await;
     let blocked = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .prefetch_song(&handler.player, &yt_song_1)
         .await;
     resolver.fail_prefetch_for.lock().unwrap().clear();
     handler.play_now(vec![yt_song_1]).await;
     let after_manual_load = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_2)
+        .prefetch_song(&handler.player, &yt_song_2)
         .await;
 
     assert!(blocked.is_none());
@@ -2949,17 +2951,17 @@ async fn test_prefetch_remains_blocked_when_manual_load_fails() {
 
     let _ = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .prefetch_song(&handler.player, &yt_song_1)
         .await;
     let _ = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_1)
+        .prefetch_song(&handler.player, &yt_song_1)
         .await;
     handler.play_now(vec![yt_song_1]).await;
     resolver.fail_prefetch_for.lock().unwrap().clear();
     let after_failed_manual_load = handler
         .prefetch
-        .prefetch_song(&handler.player.get_resolver(), &yt_song_2)
+        .prefetch_song(&handler.player, &yt_song_2)
         .await;
 
     assert!(after_failed_manual_load.is_none());
@@ -3401,5 +3403,170 @@ async fn test_manual_next_after_four_failures_resets_counter(player_handler: Arc
     assert_eq!(
         player_handler.get_player_state().await,
         PlayerState::Playing as i32
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_next_without_crossfade_reuses_prequeued_queue_track() {
+    let player = Arc::new(RecordingPrequeuePlayer::new());
+    let handler =
+        PlayerHandler::new_with_contexts(vec![player.clone()], Box::new(DummyPersistContext {}));
+    handler.set_config(types::player::PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::ZERO,
+        volume_normalization: false,
+        target_lufs: -14.0,
+    });
+    handler
+        .play_now(vec![
+            create_mock_song("1", "Song 1"),
+            create_mock_song("2", "Song 2"),
+        ])
+        .await;
+    handler.resolve_and_prequeue_next().await;
+    let cancelled_before = player.cancelled_count.load(Ordering::SeqCst);
+
+    handler.next().await;
+    sleep(Duration::from_millis(20)).await;
+
+    assert_eq!(
+        handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("2")
+    );
+    assert_eq!(
+        player.cancelled_count.load(Ordering::SeqCst),
+        cancelled_before
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_next_without_crossfade_reuses_prequeued_autoplay_song() {
+    let player = Arc::new(RecordingPrequeuePlayer::new());
+    let handler =
+        PlayerHandler::new_with_contexts(vec![player.clone()], Box::new(DummyPersistContext {}));
+    handler.set_config(types::player::PlaybackAudioConfig {
+        gapless_enabled: true,
+        crossfade_duration: Duration::ZERO,
+        volume_normalization: false,
+        target_lufs: -14.0,
+    });
+    handler.autoplay.set_weight(100);
+    handler
+        .autoplay
+        .set_resolver(Arc::new(MockAutoplayResolver {
+            songs: vec![
+                create_mock_song("a1", "Auto 1"),
+                create_mock_song("a2", "Auto 2"),
+                create_mock_song("a3", "Auto 3"),
+            ],
+        }));
+    handler
+        .play_now(vec![
+            create_mock_song("1", "Song 1"),
+            create_mock_song("2", "Song 2"),
+        ])
+        .await;
+    sleep(Duration::from_millis(50)).await;
+    handler.resolve_and_prequeue_next().await;
+    let cancelled_before = player.cancelled_count.load(Ordering::SeqCst);
+
+    handler.next().await;
+    sleep(Duration::from_millis(20)).await;
+
+    assert_eq!(
+        handler
+            .player_data
+            .current_song()
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("a1")
+    );
+    assert_eq!(
+        player.cancelled_count.load(Ordering::SeqCst),
+        cancelled_before
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_and_prequeue_next_uses_fallback_and_persists_url() {
+    struct FallbackOnlyResolver;
+
+    #[async_trait]
+    impl SourceResolver for FallbackOnlyResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn std::error::Error + Send + Sync>>
+        {
+            Err("origin failed".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn std::error::Error + Send + Sync>>
+        {
+            Err("unused".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback_excluding(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+            _excluded_extensions: &[String],
+        ) -> Result<FallbackResolution, Box<dyn std::error::Error + Send + Sync>> {
+            Ok(FallbackResolution {
+                extension: Some("app.moosync.apple.music".to_string()),
+                response: PlaybackDetailsRequestedResponse {
+                    url: "https://example.com/fallback_prequeue.m3u8".to_string(),
+                    cache_key: Some("apple_music:99".to_string()),
+                    ..Default::default()
+                },
+            })
+        }
+    }
+
+    let player = Arc::new(RecordingPrequeuePlayer::new());
+    let handler =
+        PlayerHandler::new_with_contexts(vec![player.clone()], Box::new(DummyPersistContext {}));
+    handler.set_resolver(Arc::new(FallbackOnlyResolver));
+    let current = create_mock_song("curr", "Current");
+    let unresolved = create_unresolved_provider_song("yt_next", "app.moosync.youtube.js");
+    handler.play_now(vec![current, unresolved]).await;
+
+    handler.resolve_and_prequeue_next().await;
+
+    assert_eq!(
+        player.queued_srcs.lock().unwrap().as_slice(),
+        &["https://example.com/fallback_prequeue.m3u8".to_string()]
+    );
+    assert_eq!(
+        handler
+            .player_data
+            .song_at(1)
+            .and_then(|s| s.song)
+            .and_then(|s| s.playback_url)
+            .map(|pb| pb.url),
+        Some("https://example.com/fallback_prequeue.m3u8".to_string())
     );
 }

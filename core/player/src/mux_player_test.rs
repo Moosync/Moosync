@@ -30,7 +30,7 @@ use crate::{
     error::PlayerError,
     mux_player::MuxPlayer,
     rodio::{get_cpal_default_sample_rate, get_system_sample_rate},
-    source::{SourceResolver, ValidSrc},
+    source::{FallbackResolution, SourceResolver, ValidSrc},
 };
 
 #[fixture]
@@ -1494,4 +1494,83 @@ async fn test_partially_cached_expired_url_falls_through_to_origin_player() {
         Some("spotify:track:abc")
     );
     assert!(rodio_player.last_src.lock().unwrap().is_none());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_song_for_prefetch_uses_is_prefetch_and_fallback() {
+    struct PrefetchFlagRecorder {
+        resolve_flags: Mutex<Vec<bool>>,
+        fallback_flags: Mutex<Vec<bool>>,
+    }
+
+    #[async_trait]
+    impl SourceResolver for PrefetchFlagRecorder {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+            self.resolve_flags.lock().unwrap().push(is_prefetch);
+            Err("origin failed".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+            Err("unused".into())
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback_excluding(
+            &self,
+            _song: &Song,
+            is_prefetch: bool,
+            _excluded_extensions: &[String],
+        ) -> Result<FallbackResolution, Box<dyn Error + Send + Sync>> {
+            self.fallback_flags.lock().unwrap().push(is_prefetch);
+            Ok(FallbackResolution {
+                extension: Some("app.moosync.apple.music".to_string()),
+                response: PlaybackDetailsRequestedResponse {
+                    url: "https://example.com/fallback.m3u8".to_string(),
+                    cache_key: Some("apple_music:42".to_string()),
+                    ..Default::default()
+                },
+            })
+        }
+    }
+
+    let mux = MuxPlayer::new_with_contexts(
+        SubscriberList::new(),
+        vec![Arc::new(DummyAudioPlayerContext::new())],
+    );
+    let resolver = Arc::new(PrefetchFlagRecorder {
+        resolve_flags: Mutex::new(Vec::new()),
+        fallback_flags: Mutex::new(Vec::new()),
+    });
+    mux.set_resolver(resolver.clone());
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("yt_1".to_string()),
+            extension: Some("app.moosync.youtube.js".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let details = mux.resolve_song_for_prefetch(&song).await;
+
+    assert_ok!(details.as_ref());
+    let pb = details.unwrap().playback_url.unwrap();
+    assert_eq!(pb.url, "https://example.com/fallback.m3u8");
+    assert_eq!(pb.cache_key.as_deref(), Some("apple_music:42"));
+    assert_eq!(*resolver.resolve_flags.lock().unwrap(), vec![true]);
+    assert_eq!(*resolver.fallback_flags.lock().unwrap(), vec![true]);
+    assert!(!mux.get_resolver().is_resolving_active());
 }

@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use songs_proto::moosync::types::{InnerSong, Song};
+use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
 use types::prelude::SongsExt;
 
 use crate::autoplay::{
@@ -137,19 +137,25 @@ fn test_append_queue_excludes_and_deduplicates() {
 }
 
 #[test]
-fn test_take_random_removes_and_returns_song() {
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_take_first_removes_and_returns_front_song() {
     let mut state = AutoplayState::new();
-    assert!(state.take_random().is_none());
-
+    assert!(state.take_first().is_none());
     state.append_queue(
         vec![make_song("1"), make_song("2"), make_song("3")],
         &HashSet::new(),
     );
 
-    let picked = state.take_random();
+    let first = state.take_first();
+    let second = state.take_first();
+    let third = state.take_first();
+    let empty = state.take_first();
 
-    assert!(picked.is_some());
-    assert_eq!(state.queue().len(), 2);
+    assert_eq!(first.unwrap().get_id().as_deref(), Some("1"));
+    assert_eq!(second.unwrap().get_id().as_deref(), Some("2"));
+    assert_eq!(third.unwrap().get_id().as_deref(), Some("3"));
+    assert!(empty.is_none());
+    assert!(state.queue().is_empty());
 }
 
 #[test]
@@ -268,17 +274,79 @@ fn test_autoplay_state_and_handler_new_with_queue() {
 
 #[test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_autoplay_peek_contains_and_take_by_id() {
+fn test_autoplay_peek_first_and_take_by_id() {
     let handler = AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2")]);
     handler.set_weight(100);
 
     let peeked = handler.peek_next(false).unwrap();
     let peeked_id = peeked.get_id().unwrap().into_owned();
-    let still_present = handler.contains_id(&peeked_id);
+    let first_before = handler.peek_first();
     let taken = handler.take_by_id(&peeked_id, HashSet::new());
+    let first_after = handler.peek_first();
 
-    assert!(still_present);
-    assert_eq!(taken.unwrap().get_id().as_deref(), Some(peeked_id.as_str()));
-    assert!(!handler.contains_id(&peeked_id));
+    assert_eq!(peeked_id, "a1");
+    assert_eq!(first_before.unwrap().get_id().as_deref(), Some("a1"));
+    assert_eq!(taken.unwrap().get_id().as_deref(), Some("a1"));
+    assert_eq!(first_after.unwrap().get_id().as_deref(), Some("a2"));
     assert_eq!(handler.get_queue().len(), 1);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_upcoming_songs_to_prefetch_caps_at_15_and_respects_enabled() {
+    let songs: Vec<Song> = (0..20).map(|i| make_song(&format!("a{i}"))).collect();
+    let handler = AutoplayHandler::new_with_queue(songs);
+
+    let upcoming = handler.upcoming_songs_to_prefetch();
+    handler.set_enabled(false);
+    let disabled_upcoming = handler.upcoming_songs_to_prefetch();
+
+    assert_eq!(upcoming.len(), 15);
+    assert_eq!(upcoming.first().unwrap().get_id().as_deref(), Some("a0"));
+    assert_eq!(upcoming.last().unwrap().get_id().as_deref(), Some("a14"));
+    assert!(disabled_upcoming.is_empty());
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_update_prefetched_playback_url_updates_without_emitting() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2")]);
+    let emitted = Arc::new(AtomicUsize::new(0));
+    let emitted_clone = Arc::clone(&emitted);
+    let _sub = handler.on_queue_updated.listen(move |_| {
+        emitted_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let playback_url = PlaybackUrl {
+        url: "https://example.com/a1.mp3".to_string(),
+        cache_key: Some("apple_music:a1".to_string()),
+        ..Default::default()
+    };
+
+    let updated = handler.update_prefetched_playback_url("a1", playback_url);
+    let missing = handler.update_prefetched_playback_url(
+        "nonexistent",
+        PlaybackUrl {
+            url: "https://example.com/x.mp3".to_string(),
+            ..Default::default()
+        },
+    );
+
+    assert!(updated);
+    assert!(!missing);
+    assert_eq!(emitted.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        handler.get_queue()[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .map(|pb| pb.url.as_str()),
+        Some("https://example.com/a1.mp3")
+    );
+    assert!(
+        handler.get_queue()[1]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .is_none()
+    );
 }

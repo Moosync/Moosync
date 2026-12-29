@@ -8,7 +8,7 @@ use std::{
 
 use async_trait::async_trait;
 use rand::Rng;
-use songs_proto::moosync::types::Song;
+use songs_proto::moosync::types::{PlaybackUrl, Song};
 use tracing::Instrument;
 use types::{prelude::SongsExt, subscription::SubscriberList};
 
@@ -125,23 +125,16 @@ impl AutoplayState {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn take_random(&mut self) -> Option<Song> {
+    pub fn take_first(&mut self) -> Option<Song> {
         if self.queue.is_empty() {
             return None;
         }
-        let idx = rand::rng().random_range(0..self.queue.len());
-        Some(self.queue.remove(idx))
+        Some(self.queue.remove(0))
     }
 
-    /// Clones a random autoplay candidate without removing it from the queue.
+    /// Clones the first autoplay candidate without removing it from the queue.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn peek_random(&self) -> Option<Song> {
-        if self.queue.is_empty() {
-            return None;
-        }
-        let idx = rand::rng().random_range(0..self.queue.len());
-        self.queue.get(idx).cloned()
-    }
+    pub fn peek_first(&self) -> Option<Song> { self.queue.first().cloned() }
 
     /// Removes and returns the first queued song matching `song_id`.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -151,14 +144,6 @@ impl AutoplayState {
             .iter()
             .position(|s| s.get_id().as_deref() == Some(song_id))?;
         Some(self.queue.remove(idx))
-    }
-
-    /// Returns `true` if `song_id` is still present in the autoplay queue.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn contains_id(&self, song_id: &str) -> bool {
-        self.queue
-            .iter()
-            .any(|s| s.get_id().as_deref() == Some(song_id))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -197,6 +182,7 @@ impl AutoplayState {
     }
 }
 
+#[derive(Clone)]
 pub struct AutoplayHandler {
     state: Arc<RwLock<AutoplayState>>,
     resolver: Arc<RwLock<Option<Arc<dyn AutoplayResolver>>>>,
@@ -277,7 +263,7 @@ impl AutoplayHandler {
             if !state.should_pick_autoplay(at_queue_end) {
                 return None;
             }
-            let song = state.take_random();
+            let song = state.take_first();
             let remaining = state.queue();
             (song, remaining)
         };
@@ -297,7 +283,7 @@ impl AutoplayHandler {
         if !state.should_pick_autoplay(at_queue_end) {
             return None;
         }
-        state.peek_random()
+        state.peek_first()
     }
 
     /// Consumes a previously peeked autoplay song by ID when its transition
@@ -318,11 +304,36 @@ impl AutoplayHandler {
         song
     }
 
-    /// Returns `true` if `song_id` is still queued in autoplay (used to
-    /// validate prequeued tracks).
+    /// Returns the first autoplay track without removing it from the queue.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn contains_id(&self, song_id: &str) -> bool {
-        self.state.read().unwrap().contains_id(song_id)
+    pub fn peek_first(&self) -> Option<Song> { self.state.read().unwrap().peek_first() }
+
+    /// Returns up to the first 15 autoplay tracks eligible for prefetching.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn upcoming_songs_to_prefetch(&self) -> Vec<Song> {
+        let state = self.state.read().unwrap();
+        if !state.is_enabled() {
+            return Vec::new();
+        }
+        let end = 15.min(state.queue.len());
+        state.queue[..end].to_vec()
+    }
+
+    /// Updates `playback_url` on matching autoplay entries in place without
+    /// emitting `on_queue_updated`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn update_prefetched_playback_url(&self, song_id: &str, playback_url: PlaybackUrl) -> bool {
+        let mut state = self.state.write().unwrap();
+        let mut updated = false;
+        for queued in &mut state.queue {
+            if queued.get_id().as_deref() == Some(song_id)
+                && let Some(ref mut inner) = queued.song
+            {
+                inner.playback_url = Some(playback_url.clone());
+                updated = true;
+            }
+        }
+        updated
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

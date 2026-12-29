@@ -5,7 +5,7 @@ use std::sync::{
 
 use extensions_proto::moosync::types::player_event::Event;
 use player_proto::moosync::types::{PlayerData, RepeatMode};
-use songs_proto::moosync::types::{InnerSong, Song};
+use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
 
 use crate::{
     context::{DummyPersistContext, PersistContext},
@@ -151,5 +151,52 @@ fn test_player_data_state_autoplay_queue_get_and_set_persists() {
             .autoplay_queue
             .len(),
         2
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_update_prefetched_playback_url_updates_queue_and_autoplay_and_persists() {
+    let persisted_count = Arc::new(AtomicUsize::new(0));
+    let last_persisted = Arc::new(Mutex::new(None));
+    let state = PlayerDataState::new(Box::new(RecordingPersistContext {
+        initial: PlayerData {
+            song_queue: vec![make_song("q1")],
+            autoplay_queue: vec![make_song("a1")],
+            ..Default::default()
+        },
+        persisted_count: Arc::clone(&persisted_count),
+        last_persisted: Arc::clone(&last_persisted),
+    }));
+    let q_pb = PlaybackUrl {
+        url: "https://example.com/q1.mp3".to_string(),
+        ..Default::default()
+    };
+    let a_pb = PlaybackUrl {
+        url: "https://example.com/a1.mp3".to_string(),
+        ..Default::default()
+    };
+
+    state.update_prefetched_playback_url("q1", q_pb);
+    state.update_prefetched_playback_url("a1", a_pb);
+
+    assert_eq!(persisted_count.load(Ordering::SeqCst), 2);
+    let persisted = last_persisted.lock().unwrap();
+    let persisted = persisted.as_ref().unwrap();
+    assert_eq!(
+        persisted.song_queue[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .map(|pb| pb.url.as_str()),
+        Some("https://example.com/q1.mp3")
+    );
+    assert_eq!(
+        persisted.autoplay_queue[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .map(|pb| pb.url.as_str()),
+        Some("https://example.com/a1.mp3")
     );
 }

@@ -257,7 +257,7 @@ impl PlayerHandler {
             let _ = transition_tx.send(());
         });
         let (resolve_next_tx, resolve_next_rx) = unbounded_channel();
-        let prefetch = PrefetchHandler::new(player_data.clone());
+        let prefetch = PrefetchHandler::new(player_data.clone(), autoplay.clone());
         let ph = Arc::new(PlayerHandler {
             player_data,
             player,
@@ -409,11 +409,15 @@ impl PlayerHandler {
     /// the stored track is stale.
     #[tracing::instrument(level = "debug", skip_all)]
     fn invalidate_prequeued_if_stale(self: &Arc<Self>) {
-        if let Some(target) = self.prequeue.get()
-            && self.is_prequeued_track_valid(&target)
-        {
-            return;
-        }
+        let had_prequeued = match self.prequeue.get() {
+            Some(target) => {
+                if self.is_prequeued_track_valid(&target) {
+                    return;
+                }
+                true
+            }
+            None => false,
+        };
         let epoch = self.prequeue.invalidate();
         if let Ok(handle) = Handle::try_current() {
             let player_handler = Arc::clone(self);
@@ -422,7 +426,7 @@ impl PlayerHandler {
                     if player_handler.prequeue.epoch() != epoch {
                         return;
                     }
-                    if let Err(e) = player_handler.player.cancel_prefetch().await {
+                    if had_prequeued && let Err(e) = player_handler.player.cancel_prefetch().await {
                         tracing::error!("Failed to cancel stale prefetched song: {:?}", e);
                     }
                     if player_handler.player.get_player_state().await == PlayerState::Playing
@@ -817,10 +821,10 @@ impl PlayerHandler {
         self.set_song_src(song).await
     }
 
-    /// Consumes a valid non-repeat prequeued track so manual `next` can
-    /// crossfade into it.
+    /// Consumes a valid non-repeat prequeued track so manual `next` can reuse
+    /// it whether or not crossfade is enabled.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn try_advance_prequeued_for_crossfade(&self) -> bool {
+    fn try_advance_prequeued(&self) -> bool {
         let Some(target) = self.prequeue.get() else {
             return false;
         };
@@ -847,8 +851,8 @@ impl PlayerHandler {
     pub async fn next(&self) {
         self.reset_consecutive_load_failures();
         let should_crossfade = self.should_crossfade_on_skip().await;
-        if should_crossfade && self.try_advance_prequeued_for_crossfade() {
-            self.transition_to_current_song(true).await;
+        if self.try_advance_prequeued() {
+            self.transition_to_current_song(should_crossfade).await;
             return;
         }
 
@@ -1142,6 +1146,8 @@ impl PlayerHandler {
             && let Some(song_id) = song.get_id()
         {
             self.player_data
+                .update_prefetched_playback_url(song_id.as_ref(), pb.clone());
+            self.autoplay
                 .update_prefetched_playback_url(song_id.as_ref(), pb);
         }
         self.prefetch.reset_for_song(song);
@@ -1229,7 +1235,7 @@ impl PlayerHandler {
                     prefetch_ticker.tick().await;
                     prefetch_worker
                         .prefetch
-                        .prefetch_upcoming(&prefetch_worker.player.get_resolver())
+                        .prefetch_upcoming(&prefetch_worker.player)
                         .await;
                 }
             }
@@ -1342,10 +1348,10 @@ impl PlayerHandler {
             }
             PrequeueOrigin::Autoplay => {
                 mode == RepeatMode::RepeatNone
-                    && target
-                        .song
-                        .get_id()
-                        .is_some_and(|id| self.autoplay.contains_id(id.as_ref()))
+                    && self
+                        .autoplay
+                        .peek_first()
+                        .is_some_and(|s| s.get_id() == target.song.get_id())
             }
         }
     }
@@ -1362,7 +1368,7 @@ impl PlayerHandler {
                 PrequeueOrigin::QueueNext => {
                     self.player_data.peek_next_song().unwrap_or(existing.song)
                 }
-                PrequeueOrigin::Autoplay => existing.song,
+                PrequeueOrigin::Autoplay => self.autoplay.peek_first().unwrap_or(existing.song),
             };
             return Some(PrequeuedTrack {
                 song: refreshed,
@@ -1422,19 +1428,18 @@ impl PlayerHandler {
         self.cancel_prequeued_next().await;
         let epoch = self.prequeue.epoch();
 
-        if !self.has_playable_src(&target.song) && self.prefetch.is_blocked(&target.song) {
-            return;
-        }
-        if let Some(new_pb) = self
+        match self
             .prefetch
-            .prefetch_song(&self.player.get_resolver(), &target.song)
+            .resolve_for_prefetch(&self.player, &target.song)
             .await
-            && let Some(inner) = target.song.song.as_mut()
         {
-            inner.playback_url = Some(new_pb);
-        }
-        if !self.has_playable_src(&target.song) && self.prefetch.is_blocked(&target.song) {
-            return;
+            Ok(Some(new_pb)) => {
+                if let Some(inner) = target.song.song.as_mut() {
+                    inner.playback_url = Some(new_pb);
+                }
+            }
+            Ok(None) => {}
+            Err(()) => return,
         }
         if self.prequeue.epoch() != epoch || self.player.is_transitioning() {
             return;

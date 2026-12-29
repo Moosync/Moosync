@@ -103,7 +103,7 @@ fn spawn_volume_ramp(
     .abort_handle()
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct ResolvedSongDetails {
     pub duration: Option<Duration>,
     pub playback_url: Option<PlaybackUrl>,
@@ -750,6 +750,7 @@ impl MuxPlayer {
         &self,
         song: &Song,
         action: &mut ResolutionAction<'_>,
+        is_prefetch: bool,
     ) -> Result<ResolvedTarget, PlayerError> {
         let current_idx = self.active_idx_for_action(action);
         let mut tried = HashSet::new();
@@ -781,7 +782,7 @@ impl MuxPlayer {
         // 2. If no, check if the same extension which gave us the song can
         //    resolve the URL, if yes then get the URL from that extension and
         //    play it
-        if let Ok(response) = self.source_resolver.resolve(song, false).await {
+        if let Ok(response) = self.source_resolver.resolve(song, is_prefetch).await {
             let (details, src) = details_from_response(response);
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
@@ -862,6 +863,7 @@ impl MuxPlayer {
             &mut blacklist,
             candidate_src.as_ref(),
             &mut tried,
+            is_prefetch,
         )
         .await
     }
@@ -873,7 +875,7 @@ impl MuxPlayer {
     ) -> Result<ResolvedSongDetails, PlayerError> {
         let mut transition = self.transition.lock().await;
         let mut action = ResolutionAction::Load(&mut transition);
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action)).await?;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, false)).await?;
         self.record_playback_source(resolved.url_extension.as_deref());
         Ok(resolved.details)
     }
@@ -885,13 +887,14 @@ impl MuxPlayer {
         song: &Song,
         blacklist: &mut HashSet<String>,
         tried: &mut HashSet<(String, String)>,
+        is_prefetch: bool,
     ) -> Option<ResolvedTarget> {
         let current_idx = self.active_idx_for_action(action);
         loop {
             let excluded: Vec<String> = blacklist.iter().cloned().collect();
             let Ok(resolved) = self
                 .source_resolver
-                .resolve_fallback_excluding(song, false, &excluded)
+                .resolve_fallback_excluding(song, is_prefetch, &excluded)
                 .await
             else {
                 return None;
@@ -956,9 +959,10 @@ impl MuxPlayer {
         blacklist: &mut HashSet<String>,
         candidate_src: Option<&ValidSrc<'_>>,
         tried: &mut HashSet<(String, String)>,
+        is_prefetch: bool,
     ) -> Result<ResolvedTarget, PlayerError> {
         if let Some(resolved) = self
-            .try_fallback_url_resolvers(action, song, blacklist, tried)
+            .try_fallback_url_resolvers(action, song, blacklist, tried, is_prefetch)
             .await
         {
             return Ok(resolved);
@@ -1001,6 +1005,7 @@ impl MuxPlayer {
             blacklist,
             candidate_src.as_ref(),
             &mut tried,
+            false,
         ))
         .await?;
         self.record_playback_source(resolved.url_extension.as_deref());
@@ -1011,12 +1016,54 @@ impl MuxPlayer {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn has_playable_existing_src(&self, song: &Song) -> bool {
+        let current_idx = self.active_idx.load(Ordering::Acquire);
+        let mut action = ResolutionAction::SelectOnly;
+        let mut tried = HashSet::new();
+        if let Ok(src) = get_valid_src(song) {
+            let candidates =
+                self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
+            if self
+                .try_candidate_players(&mut action, candidates, &src, &mut tried, None)
+                .await
+                .is_some()
+            {
+                return true;
+            }
+        }
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref()) {
+            let candidates =
+                self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
+            if self
+                .try_candidate_players(&mut action, candidates, &src, &mut tried, None)
+                .await
+                .is_some()
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn resolve_song_for_prefetch(
+        &self,
+        song: &Song,
+    ) -> Result<ResolvedSongDetails, PlayerError> {
+        let mut action = ResolutionAction::SelectOnly;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, true)).await?;
+        Ok(resolved.details)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn resolve_song_target(
         &self,
         song: &Song,
+        is_prefetch: bool,
     ) -> Result<(usize, Arc<dyn AudioPlayerContext>, ValidSrc<'static>), PlayerError> {
         let mut action = ResolutionAction::SelectOnly;
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action)).await?;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, is_prefetch)).await?;
         Ok((resolved.idx, resolved.player, resolved.src))
     }
 
@@ -1024,7 +1071,7 @@ impl MuxPlayer {
     /// consume it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn prefetch_next_song(&self, song: &Song) -> Result<bool, PlayerError> {
-        let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
+        let (target_idx, target_player, src) = self.resolve_song_target(song, true).await?;
         let current_idx = self.active_idx.load(Ordering::Acquire);
         if target_idx != current_idx {
             return Ok(false);
@@ -1130,7 +1177,7 @@ impl MuxPlayer {
         duration: Duration,
     ) -> Result<bool, PlayerError> {
         let mut transition = self.transition.lock().await;
-        let (target_idx, target_player, src) = self.resolve_song_target(song).await?;
+        let (target_idx, target_player, src) = self.resolve_song_target(song, false).await?;
         let transitioned = if target_idx == transition.active.idx {
             self.crossfade_same_player(&mut transition, &target_player, src.clone(), duration)
                 .await?

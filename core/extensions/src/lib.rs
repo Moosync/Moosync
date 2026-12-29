@@ -4,7 +4,10 @@ use std::{
     env, fs,
     io::Error as IoError,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, OnceLock},
+    sync::{
+        Arc, LazyLock, Mutex, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -218,6 +221,36 @@ impl Drop for InstallProgressGuard<'_> {
     }
 }
 
+struct RegistryFetchGuard<'a> {
+    handler: &'a ExtensionHandler,
+}
+
+impl<'a> RegistryFetchGuard<'a> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn enter(handler: &'a ExtensionHandler) -> Self {
+        let prev = handler
+            .fetching_registries_count
+            .fetch_add(1, Ordering::AcqRel);
+        if prev == 0 {
+            handler.on_remote_manifests_fetching.emit(true);
+        }
+        Self { handler }
+    }
+}
+
+impl Drop for RegistryFetchGuard<'_> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn drop(&mut self) {
+        let prev = self
+            .handler
+            .fetching_registries_count
+            .fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            self.handler.on_remote_manifests_fetching.emit(false);
+        }
+    }
+}
+
 #[derive(Default)]
 struct ExtensionConfig {
     remote_manifests: Vec<ExtensionManifest>,
@@ -233,6 +266,7 @@ pub struct ExtensionHandler {
     reply_handler: OnceLock<Arc<dyn ReplyHandler>>,
     pub on_extensions_updated: SubscriberList<()>,
     pub on_remote_manifests_updated: SubscriberList<()>,
+    pub on_remote_manifests_fetching: SubscriberList<bool>,
     pub on_accounts_updated: SubscriberList<Option<String>>,
     pub on_preferences_updated: SubscriberList<String>,
     pub on_unsigned_extension: SubscriberList<UnsignedExtension>,
@@ -242,6 +276,7 @@ pub struct ExtensionHandler {
     icon_resolver: ExtensionIconResolver,
     config: Mutex<ExtensionConfig>,
     installing: Mutex<HashMap<String, ExtensionInstallProgress>>,
+    fetching_registries_count: AtomicUsize,
     discovery: Arc<DiscoveryState>,
 }
 
@@ -265,6 +300,7 @@ impl ExtensionHandler {
             reply_handler: OnceLock::new(),
             on_extensions_updated: SubscriberList::new(),
             on_remote_manifests_updated: SubscriberList::new(),
+            on_remote_manifests_fetching: SubscriberList::new(),
             on_accounts_updated: SubscriberList::new(),
             on_preferences_updated: SubscriberList::new(),
             on_unsigned_extension: SubscriberList::new(),
@@ -274,6 +310,7 @@ impl ExtensionHandler {
             icon_resolver,
             config: Mutex::new(ExtensionConfig::default()),
             installing: Mutex::new(HashMap::new()),
+            fetching_registries_count: AtomicUsize::new(0),
             discovery: Arc::new(DiscoveryState::new()),
         }
     }
@@ -879,10 +916,16 @@ impl ExtensionHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_fetching_remote_manifests(&self) -> bool {
+        self.fetching_registries_count.load(Ordering::Acquire) > 0
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn fetch_remote_manifests(
         &self,
         registries: HashSet<String>,
     ) -> Result<(), ExtensionError> {
+        let _guard = RegistryFetchGuard::enter(self);
         let manifests = self.remote.get_extension_manifest(&registries).await?;
         self.set_remote_manifests(manifests);
         self.check_for_updates();

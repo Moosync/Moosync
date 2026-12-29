@@ -7,12 +7,12 @@ use slint::{
 };
 use slint_app::{
     AccountsProps, AllSongsPageProps, AppCallbacks, AppProps, ColorPickerModalState,
-    ExtensionDetailsState, ExtensionPreferenceGroup, ExtensionsPreferenceProps, LogoutConfirmState,
-    LyricLineModel, MainWindow, OAuthState, Pages, PlayerProps, PlaylistContentPageProps,
-    PlaylistModel, PlaylistsPageProps, PreferenceItem, PreferenceType, QueuePageProps, RgbaColor,
-    SavePlaylistState, SaveThemeState, SearchPageProps, SearchResult, SettingsPages, SettingsState,
-    SongModel, SongSelectionState, StatusDotColor, StatusDotItem, Theme, ThemeConstant,
-    ThemesPageProps, TopBarProps,
+    ExtensionDetailsState, ExtensionPreferenceGroup, ExtensionsPageProps,
+    ExtensionsPreferenceProps, LogoutConfirmState, LyricLineModel, MainWindow, OAuthState, Pages,
+    PlayerProps, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, PreferenceItem,
+    PreferenceType, QueuePageProps, RgbaColor, SavePlaylistState, SaveThemeState, SearchPageProps,
+    SearchResult, SettingsPages, SettingsState, SongModel, SongSelectionState, StatusDotColor,
+    StatusDotItem, Theme, ThemeConstant, ThemesPageProps, TopBarProps,
     test_utils::integration::{
         ExtensionFixture, click_element, create_test_song, integration_test, parameterized_test,
         wait_until, wait_until_async, wait_until_timeout,
@@ -3973,7 +3973,76 @@ integration_test!(
     test_mobile_has_no_custom_titlebar => do_mobile_has_no_custom_titlebar,
     test_mobile_search_extensions_horizontal_scroll => do_mobile_search_extensions_horizontal_scroll,
     test_mobile_all_songs_refreshes_on_song_removal => do_mobile_all_songs_refreshes_on_song_removal,
+    test_mobile_extension_registries_refresh_button_shows_spinner => do_mobile_extension_registries_refresh_button_shows_spinner,
 );
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_mobile_extension_registries_refresh_button_shows_spinner(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let ext_props = main_window.global::<ExtensionsPageProps>();
+    ext_props.set_is_refreshing_registries(false);
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Extensions);
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_toggled(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_active_page_changed(SettingsPages::Extensions);
+    let opened = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Refresh").count() == 1
+    })
+    .await;
+    assert!(opened);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .count(),
+        0
+    );
+
+    ext_props.set_is_refreshing_registries(true);
+    let spinning = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .count()
+            == 1
+    })
+    .await;
+    let refresh_count_during =
+        ElementHandle::find_by_accessible_label(&main_window, "Refresh").count();
+    let spinner_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .collect();
+    assert_eq!(spinner_handles.len(), 1);
+    spinner_handles[0]
+        .single_click(PointerEventButton::Left)
+        .await;
+    let fetching_after_click = state_manager
+        .get_extension_handler()
+        .is_fetching_remote_manifests();
+    let still_spinning_before_reset = ext_props.get_is_refreshing_registries();
+    ext_props.set_is_refreshing_registries(false);
+    let restored = wait_until_timeout(Duration::from_secs(2), || {
+        ElementHandle::find_by_accessible_label(&main_window, "Refresh").count() == 1
+    })
+    .await;
+
+    assert!(spinning);
+    assert!(!fetching_after_click);
+    assert!(still_spinning_before_reset);
+    assert_eq!(refresh_count_during, 0);
+    assert!(restored);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .count(),
+        0
+    );
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_mobile_search_extensions_horizontal_scroll(

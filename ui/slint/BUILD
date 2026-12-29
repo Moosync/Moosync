@@ -256,6 +256,7 @@ rust_test(
         "@crates//:tokio",
         "@crates//:tracing",
         "@crates//:tracing-test",
+        "@crates//:wiremock",
     ],
 )
 

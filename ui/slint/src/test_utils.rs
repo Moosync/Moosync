@@ -397,6 +397,9 @@ pub mod integration {
             .global::<ExtensionsPageProps>()
             .set_extensions(ModelRc::new(VecModel::default()));
         main_window
+            .global::<ExtensionsPageProps>()
+            .set_is_refreshing_registries(false);
+        main_window
             .global::<ThemesPageProps>()
             .set_available_themes(ModelRc::new(VecModel::default()));
         main_window

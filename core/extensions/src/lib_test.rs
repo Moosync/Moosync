@@ -1,6 +1,6 @@
 use std::{
     any::Any,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     process::Command,
     sync::{
@@ -1564,4 +1564,78 @@ async fn test_reject_unsigned_extension_uninstalls_and_prevents_rediscovery(
 
     assert!(!ext_dir.exists());
     assert!(handler.get_pending_unsigned_extensions().is_empty());
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_fetch_remote_manifests_emits_fetching_state_and_resets_on_completion(
+    handler_context: TestHandlerContext,
+) {
+    let _temp_dir = handler_context._temp_dir;
+    let handler = Arc::new(handler_context.handler);
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(150))
+                .set_body_bytes(Vec::<u8>::new()),
+        )
+        .mount(&server)
+        .await;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let events_clone = Arc::clone(&events);
+    let _cancel = handler
+        .on_remote_manifests_fetching
+        .listen(move |fetching| {
+            events_clone.lock().unwrap().push(fetching);
+        });
+    let registries = HashSet::from([format!("{}/manifest.pb", server.uri())]);
+
+    let fetch_task = tokio::spawn({
+        let handler = Arc::clone(&handler);
+        async move { handler.fetch_remote_manifests(registries).await }
+    });
+    let saw_fetching = timeout(Duration::from_secs(2), async {
+        while !handler.is_fetching_remote_manifests() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    let result = fetch_task.await.unwrap();
+
+    assert!(saw_fetching.is_ok());
+    assert!(result.is_ok());
+    assert!(!handler.is_fetching_remote_manifests());
+    assert_eq!(*events.lock().unwrap(), vec![true, false]);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_fetch_remote_manifests_resets_fetching_state_on_error(
+    handler_context: TestHandlerContext,
+) {
+    let handler = &handler_context.handler;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let events_clone = Arc::clone(&events);
+    let _cancel = handler
+        .on_remote_manifests_fetching
+        .listen(move |fetching| {
+            events_clone.lock().unwrap().push(fetching);
+        });
+    let registries = HashSet::from([format!("{}/manifest.pb", server.uri())]);
+
+    let result = handler.fetch_remote_manifests(registries).await;
+
+    assert!(result.is_ok());
+    assert!(!handler.is_fetching_remote_manifests());
+    assert_eq!(*events.lock().unwrap(), vec![true, false]);
 }

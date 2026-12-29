@@ -3,6 +3,7 @@ import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks, UtilCallbacks } from "../callbacks.slint";
 import { PillButton } from "../common/pill_button_mobile.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
+import { ExtensionsPageProps } from "extensions_props.slint";
 import {
     ScrollableTextInputMobile,
 } from "../common/scrollable_text_input_mobile.slint";
@@ -53,6 +54,8 @@ export component TextArrayInputMobile inherits VerticalLayout {
 
             PillButton {
                 text: @tr("Refresh");
+                is_loading: ExtensionsPageProps.is_refreshing_registries;
+                loading_label: @tr("Refreshing extension registries");
                 clicked => {
                     AppCallbacks.refresh_extension_registries();
                 }

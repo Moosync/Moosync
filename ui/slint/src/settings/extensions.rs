@@ -165,12 +165,30 @@ impl ExtensionsPageHandler {
         crate::slint_cb!(
             self.main_window.global::<AppCallbacks>(),
             on_refresh_extension_registries,
-            clone[state_manager],
+            clone[main_window_weak, state_manager],
             move || {
+                if state_manager
+                    .get_extension_handler()
+                    .is_fetching_remote_manifests()
+                {
+                    return;
+                }
+                if let Some(main_window) = main_window_weak.upgrade() {
+                    let props = main_window.global::<ExtensionsPageProps>();
+                    if props.get_is_refreshing_registries() {
+                        return;
+                    }
+                    props.set_is_refreshing_registries(true);
+                }
+                let main_window_weak = main_window_weak.clone();
                 let state_manager = state_manager.clone();
                 tokio::spawn(
                     async move {
                         Self::refresh_extension_registries(&state_manager).await;
+                        let is_fetching = state_manager
+                            .get_extension_handler()
+                            .is_fetching_remote_manifests();
+                        Self::set_refreshing_registries(main_window_weak, is_fetching);
                     }
                     .in_current_span(),
                 );
@@ -340,6 +358,25 @@ impl ExtensionsPageHandler {
                 );
             }
         );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn set_refreshing_registries(
+        main_window_weak: slint::Weak<MainWindow>,
+        is_refreshing: bool,
+    ) {
+        if let Err(e) = invoke_from_event_loop(move || {
+            if let Some(main_window) = main_window_weak.upgrade() {
+                main_window
+                    .global::<ExtensionsPageProps>()
+                    .set_is_refreshing_registries(is_refreshing);
+            }
+        }) {
+            tracing::error!(
+                "set_refreshing_registries: Failed to invoke from event loop: {:?}",
+                e
+            );
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -678,6 +715,13 @@ impl PageHandler for ExtensionsPageHandler {
             }
         });
 
+        let cancel_fetching = handler.on_remote_manifests_fetching.listen({
+            let main_window_weak = main_window_weak.clone();
+            move |is_fetching| {
+                Self::set_refreshing_registries(main_window_weak.clone(), is_fetching);
+            }
+        });
+
         let cancel_pref = handler.on_preferences_updated.listen({
             let main_window_weak = main_window_weak.clone();
             let state_manager = state_manager.clone();
@@ -725,6 +769,7 @@ impl PageHandler for ExtensionsPageHandler {
             handles.push(cancel_unsigned);
             handles.push(cancel_ext);
             handles.push(cancel_remote);
+            handles.push(cancel_fetching);
             handles.push(cancel_pref);
             handles.push(cancel_progress);
         }
@@ -750,6 +795,13 @@ impl PageHandler for ExtensionsPageHandler {
         self.is_visible.store(true, Ordering::Relaxed);
         let state_manager = self.state_manager.clone();
         let main_window_weak = self.main_window.as_weak();
+        self.main_window
+            .global::<ExtensionsPageProps>()
+            .set_is_refreshing_registries(
+                state_manager
+                    .get_extension_handler()
+                    .is_fetching_remote_manifests(),
+            );
 
         tokio::spawn(
             Self::refresh_extensions_view(main_window_weak, state_manager).in_current_span(),

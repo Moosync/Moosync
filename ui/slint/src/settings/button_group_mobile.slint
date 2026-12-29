@@ -47,6 +47,8 @@ export component ButtonGroupMobile inherits VerticalLayout {
             filled: !btn.is_destructive;
             is_destructive: btn.is_destructive;
             is_neutral: btn.is_neutral;
+            is_loading: btn.is_loading;
+            loading_label: btn.loading_label != "" ? btn.loading_label : @tr("Loading");
 
             clicked => {
                 if (btn.is_destructive) {

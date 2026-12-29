@@ -3,7 +3,9 @@ import { ScrollView } from "std-widgets.slint";
 import { PreferenceItem } from "preferences.slint";
 import { AppCallbacks, UtilCallbacks } from "../callbacks.slint";
 import { Button } from "../common/button.slint";
+import { PillButton } from "../common/pill_button.slint";
 import { IconButton } from "../common/icon_button.slint";
+import { ExtensionsPageProps } from "extensions_props.slint";
 
 export component TextArrayInput inherits VerticalLayout {
     in property <PreferenceItem> preference;
@@ -49,8 +51,10 @@ export component TextArrayInput inherits VerticalLayout {
         if root.preference.id == "extension_registries": VerticalLayout {
             alignment: center;
 
-            Button {
+            PillButton {
                 text: @tr("Refresh");
+                is_loading: ExtensionsPageProps.is_refreshing_registries;
+                loading_label: @tr("Refreshing extension registries");
                 clicked => {
                     AppCallbacks.refresh_extension_registries();
                 }

@@ -1,4 +1,9 @@
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    time::Duration,
+};
 
 use extensions::ExtensionInfo;
 use extensions_proto::moosync::types::ExtensionManifest;
@@ -273,7 +278,7 @@ async fn test_extensions_page_handler_keeps_unsigned_listener_alive(
     let handler = ExtensionsPageHandler::new(&main_window, &sm);
     assert_eq!(handler.cancel_handles_len(), 0);
     handler.initialize();
-    assert_eq!(handler.cancel_handles_len(), 5);
+    assert_eq!(handler.cancel_handles_len(), 6);
 }
 
 #[rstest]
@@ -607,4 +612,74 @@ async fn test_queue_or_apply_prompt_deduplicates_active_and_queued_prompts(
     let queue = prompt_queue.lock().unwrap();
     assert_eq!(queue.len(), 1);
     assert_eq!(queue[0].manifest.package_name, "app.test.dup_b");
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_refresh_sets_refreshing_state(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ExtensionsPageHandler::new(&main_window, &sm);
+    handler.initialize();
+    let props = main_window.global::<ExtensionsPageProps>();
+    props.set_is_refreshing_registries(false);
+    let callbacks = main_window.global::<AppCallbacks>();
+
+    callbacks.invoke_refresh_extension_registries();
+    let started = props.get_is_refreshing_registries();
+    callbacks.invoke_refresh_extension_registries();
+
+    assert!(started);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_on_show_syncs_refreshing_registries(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ExtensionsPageHandler::new(&main_window, &sm);
+    let props = main_window.global::<ExtensionsPageProps>();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(200))
+                .set_body_bytes(Vec::<u8>::new()),
+        )
+        .mount(&server)
+        .await;
+    let ext_handler = sm.get_extension_handler();
+    let registries = HashSet::from([format!("{}/manifest.pb", server.uri())]);
+    props.set_is_refreshing_registries(true);
+    handler.on_show();
+    let initial_sync = props.get_is_refreshing_registries();
+    let fetch_task = tokio::spawn({
+        let sm = sm.clone();
+        async move {
+            sm.get_extension_handler()
+                .fetch_remote_manifests(registries)
+                .await
+        }
+    });
+    for _ in 0..100 {
+        if ext_handler.is_fetching_remote_manifests() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    handler.on_show();
+    let during_fetch = props.get_is_refreshing_registries();
+    let _ = fetch_task.await.unwrap();
+
+    assert!(!initial_sync);
+    assert!(during_fetch);
 }

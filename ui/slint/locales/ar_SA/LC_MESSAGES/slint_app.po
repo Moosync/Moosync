@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-12-28 13:52\n"
+"PO-Revision-Date: 2026-12-29 14:35\n"
 "Language: ar_SA\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -1109,421 +1109,421 @@ msgstr "قائمة تشغيل جديدة…"
 
 #: ui/slint/src/common/accounts_popup_mobile.slint:46
 msgid "Account Extension Icon"
-msgstr ""
+msgstr "أيقونة امتداد الحساب"
 
 #: ui/slint/src/common/card_view_mobile.slint:38
 msgid "Playlist Extension Icon"
-msgstr ""
+msgstr "أيقونة ملحق قائمة التشغيل"
 
 #: ui/slint/src/common/color_picker_modal_mobile.slint:182
 msgid "Color Saturation and Value"
-msgstr ""
+msgstr "تشبع اللون والقيمة"
 
 #: ui/slint/src/common/color_picker_modal_mobile.slint:228
 msgid "Color Hue"
-msgstr ""
+msgstr "لوحة اللون"
 
 #: ui/slint/src/common/color_picker_modal_mobile.slint:275
 msgid "Color Opacity"
-msgstr ""
+msgstr "شفافية الألوان"
 
 #: ui/slint/src/common/color_picker_modal_mobile.slint:333
 msgid "Close Color Picker"
-msgstr ""
+msgstr "إغلاق منتقي الألوان"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:35
 msgid "Analytics"
-msgstr ""
+msgstr "التحليلات"
 
 #: ui/slint/src/common/logout_confirm_modal_mobile.slint:69
 msgid "Log out"
-msgstr ""
+msgstr "تسجيل الخروج"
 
 #: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
 msgid "Are you sure you want to log out of {} ({})?"
-msgstr ""
+msgstr "هل أنت متأكد من أنك تريد تسجيل الخروج من {} ({})؟"
 
 #: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
 msgid "Are you sure you want to log out of {}?"
-msgstr ""
+msgstr "هل أنت متأكد من أنك تريد تسجيل الخروج من {}؟"
 
 #: ui/slint/src/common/logout_confirm_modal_mobile.slint:113
 msgid "Cancel Logout"
-msgstr ""
+msgstr "إلغاء تسجيل الخروج"
 
 #: ui/slint/src/common/logout_confirm_modal_mobile.slint:122
 msgid "Confirm Logout"
-msgstr ""
+msgstr "تأكيد تسجيل الخروج"
 
 #: ui/slint/src/main_content/albums_mobile.slint:11
 msgid "No albums"
-msgstr ""
+msgstr "لا توجد ألبومات"
 
 #: ui/slint/src/main_content/artists_mobile.slint:11
 msgid "No artists"
-msgstr ""
+msgstr "لا يوجد فنانين"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:69
 msgid "Release to remove"
-msgstr ""
+msgstr "اترك للإزالة"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:69
 msgid "Remove"
-msgstr ""
+msgstr "إزالة"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:923
 msgid "Reorder queue"
-msgstr ""
+msgstr "إعادة ترتيب الطابور"
 
 #: ui/slint/src/settings/cache_props.slint:69
 msgid "Audio Stream Cache"
-msgstr ""
+msgstr "ذاكرة البث الصوتي"
 
 #: ui/slint/src/settings/cache_props.slint:88
 msgid "Cached remote song audio chunks for offline and seekable playback"
-msgstr ""
+msgstr "الأجزاء الصوتية للأغنية البعيدة المخزنة مؤقتاً لتشغيل غير متصل و غير قابل للبحث"
 
 #: ui/slint/src/settings/cache_props.slint:114
 msgid "Files on disk in the cache directory not recorded in the cache database"
-msgstr ""
+msgstr "الملفات الموجودة على القرص في دليل ذاكرة التخزين المؤقت غير مسجلة في قاعدة بيانات ذاكرة التخزين المؤقت"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:32
 msgid "Live Logs"
-msgstr ""
+msgstr "السجلات الحية"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:50
 msgid "Resume"
-msgstr ""
+msgstr "استئناف"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:106
 msgid "Filter text..."
-msgstr ""
+msgstr "تصفية النص..."
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:114
 msgid "Filter source / span / crate..."
-msgstr ""
+msgstr "تصفية المصدر / الفراغ / الفراغ..."
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:126
 msgid "From HH:MM:SS"
-msgstr ""
+msgstr "من HH:MM:SS"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:135
 msgid "To HH:MM:SS"
-msgstr ""
+msgstr "إلى HH:MM:SS"
 
 #: ui/slint/src/settings/log_viewer.slint:155
 msgid "Text"
-msgstr ""
+msgstr "نص"
 
 #: ui/slint/src/settings/log_viewer.slint:156
 msgid "Search message..."
-msgstr ""
+msgstr "البحث عن رسالة..."
 
 #: ui/slint/src/settings/log_viewer.slint:165
 msgid "Source"
-msgstr ""
+msgstr "المصدر"
 
 #: ui/slint/src/settings/log_viewer.slint:166
 msgid "Origin, target, file:line, span..."
-msgstr ""
+msgstr "الأصل، الهدف، الملف:line، امتداد ..."
 
 #: ui/slint/src/settings/log_viewer.slint:199
 msgid "Crate:"
-msgstr ""
+msgstr "الحدث:"
 
 #: ui/slint/src/settings/log_viewer.slint:265
 msgid "From"
-msgstr ""
+msgstr "من"
 
 #: ui/slint/src/settings/log_viewer.slint:275
 msgid "To"
-msgstr ""
+msgstr "إلى"
 
 #: ui/slint/src/settings/log_viewer.slint:294
 msgid "No log entries match the current filters."
-msgstr ""
+msgstr "لا توجد إدخالات سجل تطابق عوامل التصفية الحالية."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:270
 msgid "SECURITY WARNING: WEBVIEW SESSION CAPTURE"
-msgstr ""
+msgstr "تحذير الأمن: عرض الجلسة"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:278
 msgid "This extension may open a WebView login window and capture these exact browser keys. Research whether you trust this extension and understand what each key stands for."
-msgstr ""
+msgstr "هذا الملحق قد يفتح نافذة تسجيل الدخول على WebView والتقاط مفاتيح المتصفح هذه بالضبط. ابحث عما إذا كنت تثق بهذا التمديد وتفهم ما يمثله كل مفتاح."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:288
 msgid "Local Storage"
-msgstr ""
+msgstr "التخزين المحلي"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:288
 msgid "IndexedDB"
-msgstr ""
+msgstr "فهرس"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:288
 msgid "Cookie"
-msgstr ""
+msgstr "كوكي"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:296
 msgid "Origin: "
-msgstr ""
+msgstr "الأصل: "
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:88
 msgid "WebView Login Warning"
-msgstr ""
+msgstr "تحذير تسجيل دخول WebView"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:104
 msgid "Close WebView Login Warning"
-msgstr ""
+msgstr "إغلاق تحذير تسجيل الدخول لـ WebView"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:133
 msgid "Waiting for WebView login"
-msgstr ""
+msgstr "في انتظار تسجيل دخول WebView"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:139
 msgid "Complete sign-in in the WebView window. Only approved keys will be captured."
-msgstr ""
+msgstr "اكمل تسجيل الدخول في نافذة WebView . سيتم التقاط المفاتيح المعتمدة فقط."
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:170
 msgid "READ CAREFULLY BEFORE CONTINUING"
-msgstr ""
+msgstr "ابحث عن كل ما في الامر"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:178
 msgid "Moosync will open an embedded WebView for {}. Only the exact keys listed below will be returned to this extension; all other session data is cleared on close."
-msgstr ""
+msgstr "سيقوم موزينك بفتح WebView مضمنة ل {}. فقط المفاتيح الدقيقة المدرجة أدناه سيتم إعادتها إلى هذا التمديد؛ يتم مسح جميع بيانات الجلسة الأخرى عن كثب."
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:185
 msgid "Do your own research to verify whether you trust this extension and know what each key stands for."
-msgstr ""
+msgstr "قم ببحثك الخاص للتحقق مما إذا كنت تثق بهذا التمديد ومعرفة ما يمثله كل مفتاح."
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:198
 msgid "Login URL"
-msgstr ""
+msgstr "رابط تسجيل الدخول"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:216
 msgid "Keys Allowed to Be Captured"
-msgstr ""
+msgstr "المفاتيح المسموح لها بالتقاط"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:254
 msgid "I trust this extension and understand these keys"
-msgstr ""
+msgstr "أنا واثق من هذا التمديد وأفهم هذه المفاتيح"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:288
 msgid "I have done my own research, trust this extension, and understand what these keys stand for."
-msgstr ""
+msgstr "لقد قمت ببحثي الخاص واثق في هذا الامتداد وافهم ما تعنيه هذه المفاتيح"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:305
 msgid "Cancel Login"
-msgstr ""
+msgstr "إلغاء تسجيل الدخول"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:306
 msgid "Cancel WebView Login"
-msgstr ""
+msgstr "إلغاء تسجيل دخول WebView"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:314
 msgid "Open Login Window"
-msgstr ""
+msgstr "فتح نافذة تسجيل الدخول"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:315
 msgid "Open WebView Login Window"
-msgstr ""
+msgstr "فتح نافذة تسجيل دخول WebView"
 
 #: ui/slint/src/common/webview_login_modal.slint:69
 msgid "WebView Login Security Warning"
-msgstr ""
+msgstr "تحذير أمان تسجيل الدخول لـ WebView"
 
 #: ui/slint/src/common/webview_login_modal.slint:110
 msgid "Complete sign-in in the opened WebView window. Only the approved keys will be captured."
-msgstr ""
+msgstr "اكمل تسجيل الدخول في نافذة WebView المفتوحة. سيتم التقاط المفاتيح المعتمدة فقط."
 
 #: ui/slint/src/common/webview_login_modal.slint:161
 msgid "Moosync is about to open an embedded WebView window for {} so you can sign in. Only the exact keys declared below will be returned to this extension — all other cookies and browser data are discarded when the window closes."
-msgstr ""
+msgstr "موزينك على وشك فتح نافذة WebView مدمجة لـ {} حتى يمكنك تسجيل الدخول. فقط المفاتيح الدقيقة المعلن عنها أدناه سيتم إعادتها إلى هذا الملحق - يتم تجاهل جميع ملفات تعريف الارتباط وبيانات المتصفح الأخرى عند إغلاق النافذة."
 
 #: ui/slint/src/common/webview_login_modal.slint:168
 msgid "Please do your own research on whether you trust this extension and whether you understand what each key below stands for. Captured session keys can grant full access to your account."
-msgstr ""
+msgstr "يرجى القيام ببحثك الخاص حول ما إذا كنت تثق بهذا التمديد وما إذا كنت تفهم ما يعنيه كل مفتاح أدناه. مفاتيح الجلسة المصطادة يمكن أن تمنح الوصول الكامل إلى حسابك."
 
 #: ui/slint/src/common/webview_login_modal.slint:200
 msgid "WebView Login URL"
-msgstr ""
+msgstr "رابط تسجيل دخول WebView"
 
 #: ui/slint/src/common/webview_login_modal.slint:221
 msgid "No storage keys will be captured — only the sign-in redirect URL will be returned."
-msgstr ""
+msgstr "لن يتم التقاط مفاتيح التخزين - سيتم إرجاع رابط إعادة توجيه تسجيل الدخول فقط."
 
 #: ui/slint/src/common/webview_login_modal.slint:322
 msgid "I have done my own research, trust this extension, and understand what the listed keys stand for."
-msgstr ""
+msgstr "لقد قمت ببحثي الخاص واثق في هذا الامتداد وافهم ما هي المفاتيح المدرجة"
 
 #: ui/slint/src/common/webview_permission_warning.slint:57
 msgid "This extension may open a WebView login window and capture the exact browser keys listed below. Session keys can grant access to your account. Do your own research to verify whether you trust this extension and understand what each key stands for."
-msgstr ""
+msgstr "هذا الملحق قد يفتح نافذة تسجيل الدخول على WebView والتقاط مفاتيح المتصفح المحددة أدناه. مفاتيح الجلسة يمكن أن تمنح الوصول إلى حسابك. قم ببحثك الخاص للتحقق مما إذا كنت تثق بهذا التمديد وفهم ما يمثله كل مفتاح."
 
 #: ui/slint/src/common/webview_permission_warning.slint:97
 msgid "WebView Key: "
-msgstr ""
+msgstr "مفتاح WebView : "
 
 #: ui/slint/src/common/webview_permission_warning.slint:116
 msgid "WebView Origin: "
-msgstr ""
+msgstr "منشأ WebView "
 
 #: ui/slint/src/common/webview_permission_warning.slint:125
 msgid "WebView Key Justification: "
-msgstr ""
+msgstr "مبررات مفتاح Webview: "
 
 #: ui/slint/src/topbar/title_bar.slint:90
 msgid "Moosync Logo"
-msgstr ""
+msgstr "شعار موسينك"
 
 #: ui/slint/src/topbar/title_bar.slint:106
 msgid "Minimize Window"
-msgstr ""
+msgstr "تصغير النافذة"
 
 #: ui/slint/src/topbar/title_bar.slint:114
 msgid "Restore Window"
-msgstr ""
+msgstr "استعادة النافذة"
 
 #: ui/slint/src/topbar/title_bar.slint:114
 msgid "Maximize Window"
-msgstr ""
+msgstr "مضاعفة النافذة"
 
 #: ui/slint/src/topbar/title_bar.slint:124
 msgid "Close Window"
-msgstr ""
+msgstr "إغلاق النافذة"
 
 #: ui/slint/src/common/update_modal_mobile.slint:58
 msgid "Update Available"
-msgstr ""
+msgstr "تحديث متوفر"
 
 #: ui/slint/src/common/update_modal_mobile.slint:74
 msgid "Pre-release"
-msgstr ""
+msgstr "الإصدار السابق"
 
 #: ui/slint/src/common/update_modal_mobile.slint:142
 msgid "Allow Moosync to install unknown apps to complete the update."
-msgstr ""
+msgstr "السماح لـ Moosync بتثبيت تطبيقات غير معروفة لإكمال التحديث."
 
 #: ui/slint/src/common/update_modal_mobile.slint:152
 msgid "Open Settings"
-msgstr ""
+msgstr "فتح الإعدادات"
 
 #: ui/slint/src/common/update_modal_mobile.slint:153
 msgid "Open Install Permission Settings"
-msgstr ""
+msgstr "فتح إعدادات أذونات التثبيت"
 
 #: ui/slint/src/common/update_modal_mobile.slint:187
 msgid "A new version of Moosync is ready to download and install."
-msgstr ""
+msgstr "نسخة جديدة من موسينك جاهزة للتنزيل والتثبيت."
 
 #: ui/slint/src/common/update_modal_mobile.slint:204
 msgid "Downloading update..."
-msgstr ""
+msgstr "جاري تحميل التحديث..."
 
 #: ui/slint/src/common/update_modal_mobile.slint:205
 msgid "Verifying checksum..."
-msgstr ""
+msgstr "التحقق من المجموع التجريبي..."
 
 #: ui/slint/src/common/update_modal_mobile.slint:206
 msgid "Installing update..."
-msgstr ""
+msgstr "تثبيت التحديث..."
 
 #: ui/slint/src/common/update_modal_mobile.slint:219
 msgid "Updating"
-msgstr ""
+msgstr "التحديث"
 
 #: ui/slint/src/common/update_modal_mobile.slint:248
 msgid "Skip Version"
-msgstr ""
+msgstr "تخطي الإصدار"
 
 #: ui/slint/src/common/update_modal_mobile.slint:259
 msgid "Cancel Update Download"
-msgstr ""
+msgstr "إلغاء التحديث"
 
 #: ui/slint/src/common/update_modal_mobile.slint:267
 msgid "Later"
-msgstr ""
+msgstr "لاحقاً"
 
 #: ui/slint/src/common/update_modal_mobile.slint:268
 msgid "Remind Later"
-msgstr ""
+msgstr "تذكير لاحقاً"
 
 #: ui/slint/src/common/update_modal_mobile.slint:276
 msgid "Retry"
-msgstr ""
+msgstr "إعادة المحاولة"
 
 #: ui/slint/src/common/update_modal_mobile.slint:276
 msgid "Download & Install"
-msgstr ""
+msgstr "تحميل وتثبيت"
 
 #: ui/slint/src/common/update_modal_mobile.slint:277
 msgid "Retry Update"
-msgstr ""
+msgstr "إعادة محاولة التحديث"
 
 #: ui/slint/src/common/update_modal.slint:239
 msgid "View on GitHub"
-msgstr ""
+msgstr "عرض على GitHub"
 
 #: ui/slint/src/settings/update_section_mobile.slint:24
 msgid "Updates"
-msgstr ""
+msgstr "التحديثات"
 
 #: ui/slint/src/settings/update_section_mobile.slint:41
 msgid "Update Management Status"
-msgstr ""
+msgstr "تحديث حالة الإدارة"
 
 #: ui/slint/src/settings/update_section_mobile.slint:43
 msgid "Updates are managed by {}"
-msgstr ""
+msgstr "تتم إدارة التحديثات بواسطة {}"
 
 #: ui/slint/src/settings/update_section_mobile.slint:44
 msgid "Automatic updates are unavailable for this build"
-msgstr ""
+msgstr "التحديثات التلقائية غير متوفرة لهذا البناء"
 
 #: ui/slint/src/settings/update_section_mobile.slint:51
 msgid "Checking for updates..."
-msgstr ""
+msgstr "البحث عن تحديثات..."
 
 #: ui/slint/src/settings/update_section_mobile.slint:52
 msgid "Moosync is up to date"
-msgstr ""
+msgstr "موزينك محدث"
 
 #: ui/slint/src/settings/update_section_mobile.slint:53
 msgid "Update available: v{}"
-msgstr ""
+msgstr "تحديث متوفر: v{}"
 
 #: ui/slint/src/settings/update_section_mobile.slint:57
 msgid "Permission required to install update"
-msgstr ""
+msgstr "الإذن مطلوب لتثبيت التحديث"
 
 #: ui/slint/src/settings/update_section_mobile.slint:59
 msgid "Check for new Moosync releases"
-msgstr ""
+msgstr "التحقق من إصدارات موزينك الجديدة"
 
 #: ui/slint/src/settings/update_section_mobile.slint:72
 msgid "Checking for updates"
-msgstr ""
+msgstr "التحقق من وجود تحديثات"
 
 #: ui/slint/src/settings/update_section_mobile.slint:77
 msgid "View Update"
-msgstr ""
+msgstr "عرض التحديث"
 
 #: ui/slint/src/settings/update_section_mobile.slint:85
 msgid "Check for Updates"
-msgstr ""
+msgstr "التحقق من وجود تحديثات"
 
 #: ui/slint/src/settings/update_section_mobile.slint:103
 msgid "Check for updates on startup"
-msgstr ""
+msgstr "التحقق من وجود تحديثات عند بدء التشغيل"
 
 #: ui/slint/src/settings/update_section_mobile.slint:104
 msgid "Automatically check for new Moosync releases when the app starts"
-msgstr ""
+msgstr "التحقق تلقائياً من إصدارات موسينك الجديدة عند بدء تشغيل التطبيق"
 
 #: ui/slint/src/settings/update_section_mobile.slint:112
 msgid "Include pre-releases"
-msgstr ""
+msgstr "تضمين الإصدارات المسبقة"
 
 #: ui/slint/src/settings/update_section_mobile.slint:113
 msgid "Opt in to beta and pre-release Moosync versions"
-msgstr ""
+msgstr "اختر في الإصدار التجريبي والإصدار المسبق لإصدارات موسينك"
 

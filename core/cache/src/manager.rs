@@ -1,8 +1,12 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     collections::{HashMap, HashSet},
     fmt::Display,
     fs::{self, File, OpenOptions},
+    io::Error as IoError,
     path::{Path, PathBuf},
+    process,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -11,9 +15,10 @@ use tokio::runtime::Handle;
 use tracing::Instrument;
 
 use crate::{
+    CacheCrypto,
     backend::CacheBackend,
     error::CacheError,
-    get_backend,
+    get_backend, get_crypto,
     models::{
         AppCacheEntry, CacheCategory, CacheReport, DiskCacheFilter, DiskCacheRecord,
         ExtensionCacheEntry, ExtensionCacheStats, InstalledExtensionInfo, OrphanCacheEntry,
@@ -24,6 +29,7 @@ use crate::{
 pub struct CacheManager {
     cache_dir: PathBuf,
     backend: Option<Arc<dyn CacheBackend>>,
+    crypto: Option<Arc<dyn CacheCrypto>>,
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -70,6 +76,7 @@ impl CacheManager {
         Self {
             cache_dir,
             backend: get_backend(),
+            crypto: get_crypto(),
         }
     }
 
@@ -81,7 +88,80 @@ impl CacheManager {
         Self {
             cache_dir,
             backend: Some(backend),
+            crypto: get_crypto(),
         }
+    }
+
+    /// Creates a cache manager with explicit metadata backend and crypto provider.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn with_crypto(
+        cache_dir: PathBuf,
+        backend: Option<Arc<dyn CacheBackend>>,
+        crypto: Arc<dyn CacheCrypto>,
+    ) -> Self {
+        Self {
+            cache_dir,
+            backend,
+            crypto: Some(crypto),
+        }
+    }
+
+    /// Encrypts `plaintext` and atomically writes it to `path` with owner-only permissions.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn write_secure(
+        &self,
+        category: CacheCategory,
+        owner: &str,
+        path: &Path,
+        plaintext: &[u8],
+    ) -> Result<(), CacheError> {
+        let crypto = self.crypto.as_ref().ok_or(CacheError::CryptoNotInitialized)?;
+        let ciphertext = crypto.encrypt(plaintext)?;
+        self.write_with(category, owner, path, |target| {
+            let tmp_name = format!(
+                ".{}.{}.tmp",
+                target
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("cache"),
+                process::id()
+            );
+            let tmp_path = target.with_file_name(tmp_name);
+            fs::write(&tmp_path, &ciphertext)?;
+            #[cfg(unix)]
+            {
+                let perms = fs::Permissions::from_mode(0o600);
+                if let Err(err) = fs::set_permissions(&tmp_path, perms) {
+                    let _ = fs::remove_file(&tmp_path);
+                    return Err(err);
+                }
+            }
+            if let Err(err) = fs::rename(&tmp_path, target) {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(err);
+            }
+            Ok::<(), IoError>(())
+        })
+    }
+
+    /// Reads and decrypts a file written by [`CacheManager::write_secure`], or `Ok(None)` if absent.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn read_secure(&self, path: &Path) -> Result<Option<Vec<u8>>, CacheError> {
+        if !path.exists() {
+            return Ok(None);
+        }
+        let crypto = self.crypto.as_ref().ok_or(CacheError::CryptoNotInitialized)?;
+        let ciphertext = fs::read(path)?;
+        crypto.decrypt(&ciphertext).map(Some)
+    }
+
+    /// Removes a secure cache file if it exists on disk.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn remove_secure(&self, path: &Path) -> Result<(), CacheError> {
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+        Ok(())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

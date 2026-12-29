@@ -26,6 +26,9 @@ pub enum PreferencesError {
     #[error("Invalid extension key: {0}")]
     InvalidExtensionKey(String),
 
+    #[error("Encrypted payload is truncated or malformed")]
+    InvalidEncryptedPayload,
+
     #[error("Decode error: {0}")]
     Decode(#[from] prost::DecodeError),
 

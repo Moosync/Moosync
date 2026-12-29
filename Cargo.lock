@@ -429,6 +429,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ar"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d67af77d68a931ecd5cbd8a3b5987d63a1d1d1278f7f6a60ae33db485cdebb69"
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6258,6 +6264,7 @@ dependencies = [
 name = "moosync"
 version = "0.0.0"
 dependencies = [
+ "ar",
  "assertables",
  "async-trait",
  "auto-launch",
@@ -6292,6 +6299,7 @@ dependencies = [
  "libpulse-binding",
  "lofty",
  "lru",
+ "lzma-rust2",
  "m3u8-rs",
  "md-5",
  "mockall",
@@ -6314,6 +6322,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rodio",
+ "roxmltree",
  "rsmpeg",
  "rstest",
  "rusty_ffmpeg",
@@ -6330,6 +6339,7 @@ dependencies = [
  "syn 3.0.9",
  "sysuri",
  "tao",
+ "tar",
  "tempdir",
  "thiserror 2.0.21",
  "tikv-jemallocator",
@@ -6347,6 +6357,7 @@ dependencies = [
  "windows 0.62.2",
  "wiremock",
  "wry",
+ "zip",
  "zip-extensions",
 ]
 

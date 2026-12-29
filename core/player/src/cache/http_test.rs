@@ -32,6 +32,7 @@ fn build_shared_session(
             stream_eof: false,
             active_readers: 1,
             seekable_while_downloading: true,
+            allow_encrypted: false,
         }),
         condvar: Condvar::new(),
         wake_bg: Notify::new(),

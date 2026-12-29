@@ -2,6 +2,7 @@ import { AppPreferences } from "preferences.slint";
 import { PreferenceList } from "preference_list.slint";
 import { SettingsPageLayout } from "settings_page_layout.slint";
 import { UpdateSection } from "update_section.slint";
+import { WidevineSection } from "widevine_section.slint";
 
 export component SystemPage inherits SettingsPageLayout {
     title: @tr("Settings > System");
@@ -11,4 +12,6 @@ export component SystemPage inherits SettingsPageLayout {
     PreferenceList {
         items: AppPreferences.system_items;
     }
+
+    WidevineSection { }
 }

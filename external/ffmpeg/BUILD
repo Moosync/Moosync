@@ -64,6 +64,8 @@ configure_make(
         "--enable-muxer=wav",
         "--enable-avcodec",
         "--enable-decoder=aac",
+        "--enable-decoder=alac",
+        "--enable-decoder=eac3",
         "--enable-decoder=flac",
         "--enable-decoder=mp3",
         "--enable-decoder=vorbis",

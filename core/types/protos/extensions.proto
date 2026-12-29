@@ -174,12 +174,30 @@ message PlaybackDetailsRequestedRequest {
   bool is_prefetch = 2;
 }
 
+message WidevineJsonLicense {
+  optional string challenge_field = 1;
+  optional string extra_body = 2;
+  optional string license_path = 3;
+}
+
+message WidevineConfig {
+  string license_url = 1;
+  map<string, string> license_headers = 2;
+  optional bytes pssh = 3;
+  oneof server_certificate {
+    bytes server_certificate_bytes = 4;
+    string server_certificate_url = 5;
+  }
+  optional WidevineJsonLicense json_license = 6;
+}
+
 message PlaybackDetailsRequestedResponse {
   google.protobuf.Duration duration = 1;
   string url = 2;
   optional string decryption_key = 3;
   optional google.protobuf.Timestamp expires_at = 4;
   optional string cache_key = 5;
+  optional WidevineConfig widevine = 6;
 }
 
 message CustomRequest {

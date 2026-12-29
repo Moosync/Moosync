@@ -249,3 +249,43 @@ fn test_preferences_get_secure_legacy_unencrypted_fallback(prefs_context: TestPr
     let loaded: StringList = prefs.get_secure("legacy_key".to_string()).unwrap();
     assert_eq!(loaded, data);
 }
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_preferences_encrypt_decrypt_bytes_roundtrip(prefs_context: TestPrefsContext) {
+    let TestPrefsContext { prefs, .. } = prefs_context;
+    let plaintext = b"sensitive-widevine-metadata";
+
+    let encrypted = prefs.encrypt_bytes(plaintext).unwrap();
+    let decrypted = prefs.decrypt_bytes(&encrypted).unwrap();
+
+    assert_ne!(encrypted.as_slice(), plaintext);
+    assert!(encrypted.len() > plaintext.len() + 12);
+    assert_eq!(decrypted.as_slice(), plaintext);
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_preferences_decrypt_bytes_rejects_short_payload(prefs_context: TestPrefsContext) {
+    let TestPrefsContext { prefs, .. } = prefs_context;
+
+    let result = prefs.decrypt_bytes(&[1, 2, 3]);
+
+    assert!(result.is_err());
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_preferences_decrypt_bytes_rejects_tampered_ciphertext(prefs_context: TestPrefsContext) {
+    let TestPrefsContext { prefs, .. } = prefs_context;
+    let mut encrypted = prefs.encrypt_bytes(b"hello world").unwrap();
+    let last = encrypted.len() - 1;
+    encrypted[last] ^= 0xFF;
+
+    let result = prefs.decrypt_bytes(&encrypted);
+
+    assert!(result.is_err());
+}

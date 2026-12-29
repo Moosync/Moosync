@@ -194,15 +194,63 @@ fn fallback_single_base_url_segment(manifest_url: &str, xml: &str) -> Option<Vec
     }])
 }
 
+/// Returns `true` when the DASH/HLS audio codec string is decodable on this
+/// platform.
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn is_supported_audio_codec(codecs: Option<&str>) -> bool {
+    let Some(raw) = codecs else {
+        return true;
+    };
+    let lower = raw.to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    const SUPPORTED: &[&str] = &[
+        "mp4a", "aac", "flac", "opus", "vorbis", "mp3", "alac", "ec-3", "eac3",
+    ];
+    raw.split(',').all(|part| {
+        let token = part.trim().to_ascii_lowercase();
+        token.is_empty() || SUPPORTED.iter().any(|prefix| token.starts_with(prefix))
+    })
+}
+
+/// Higher rank is preferred when choosing between decodable audio
+/// representations.
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn audio_codec_preference_rank(codecs: Option<&str>) -> u8 {
+    let is_alac = codecs
+        .map(|c| c.to_ascii_lowercase().contains("alac"))
+        .unwrap_or(false);
+    if cfg!(target_os = "android") && is_alac {
+        1
+    } else {
+        2
+    }
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 fn select_audio_representation_id(manifest: &DashManifest) -> Option<String> {
-    if let Some(best) = manifest.highest_bandwidth(ContentKind::Audio) {
-        return Some(best.id.to_string());
+    let mut best: Option<(u8, u64, String)> = None;
+    let mut fallback: Option<(u64, String)> = None;
+
+    for rep in manifest.representations_of(ContentKind::Audio) {
+        let bw = rep.bandwidth.unwrap_or(0);
+        if fallback.as_ref().is_none_or(|(best_bw, _)| bw > *best_bw) {
+            fallback = Some((bw, rep.id.to_string()));
+        }
+        if is_supported_audio_codec(rep.codecs) {
+            let rank = audio_codec_preference_rank(rep.codecs);
+            if best
+                .as_ref()
+                .is_none_or(|(best_rank, best_bw, _)| (rank, bw) > (*best_rank, *best_bw))
+            {
+                best = Some((rank, bw, rep.id.to_string()));
+            }
+        }
     }
-    manifest
-        .representations_of(ContentKind::Audio)
-        .next()
-        .map(|rep| rep.id.to_string())
+
+    best.map(|(_, _, id)| id)
+        .or_else(|| fallback.map(|(_, id)| id))
 }
 
 /// Parses a VOD MPEG-DASH MPD manifest into ordered init + media segments for
@@ -515,14 +563,10 @@ async fn run_dash_downloader(
         }
     };
 
-    let allow_encrypted = shared
-        .state
-        .lock()
-        .unwrap()
-        .store
-        .meta
-        .decryption_key_hash
-        .is_some();
+    let allow_encrypted = {
+        let cache_state = shared.state.lock().unwrap();
+        cache_state.allow_encrypted || cache_state.store.meta.decryption_key_hash.is_some()
+    };
     let Some(segments) = parse_vod_dash_manifest(url, &xml, allow_encrypted) else {
         record_fatal_error(
             shared,

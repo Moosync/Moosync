@@ -814,4 +814,10 @@ define_preferences! {
         subtitle: "Version skipped by the user",
         default_string: "",
     };
+    WIDEVINE_CDM_PATH = "widevine_cdm_path" => {
+        type: TextInputGroup,
+        title: "Widevine CDM Library Path",
+        subtitle: "Optional custom path to the Widevine CDM shared library",
+        default_string: "",
+    };
 }

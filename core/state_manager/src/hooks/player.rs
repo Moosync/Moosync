@@ -2,14 +2,16 @@ use std::{collections::HashSet, error::Error, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use cache::{CacheCategory, CacheManager};
-use extensions::ExtensionGroupExt;
+use extensions::{ExtensionGroupExt, http::is_host_allowed};
 use extensions_proto::moosync::types::{
-    ExtensionProviderScope, PlaybackDetailsRequestedRequest, PlaybackDetailsRequestedResponse,
-    PlayerState, PlayerStateChangedRequest, QueueState, RequestedRecommendationsRequest,
-    SeekedRequest, SongChangedRequest, SongQueueChangedRequest, VolumeChangedRequest,
-    player_event::Event as ProtoPlayerEvent,
+    ExtensionManifest, ExtensionProviderScope, PlaybackDetailsRequestedRequest,
+    PlaybackDetailsRequestedResponse, PlayerState, PlayerStateChangedRequest, QueueState,
+    RequestedRecommendationsRequest, SeekedRequest, SongChangedRequest, SongQueueChangedRequest,
+    VolumeChangedRequest, player_event::Event as ProtoPlayerEvent,
+    widevine_config::ServerCertificate,
 };
 use futures::StreamExt;
+use url::Url;
 use player::{
     AutoplayResolver, DiskAudioCacheContext, FallbackResolution, NoopAudioCacheContext,
     PlayerHandler, SourceResolver, error::PlayerError,
@@ -520,6 +522,53 @@ impl PlayerHook {
     }
 }
 
+/// Validates Widevine license and certificate URLs against the extension's host permissions.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn validate_widevine_hosts(
+    manifest: &ExtensionManifest,
+    resp: &PlaybackDetailsRequestedResponse,
+) -> bool {
+    let Some(ref widevine) = resp.widevine else {
+        return true;
+    };
+    let allowed_hosts: Option<Vec<String>> = manifest
+        .permissions
+        .as_ref()
+        .map(|p| p.hosts.iter().map(|h| h.host.clone()).collect());
+    let allowed_slice = allowed_hosts.as_deref();
+
+    let mut urls = vec![widevine.license_url.as_str()];
+    if let Some(ServerCertificate::ServerCertificateUrl(ref cert_url)) = widevine.server_certificate
+    {
+        urls.push(cert_url.as_str());
+    }
+
+    for raw_url in urls {
+        let Ok(parsed) = Url::parse(raw_url) else {
+            error!(
+                "Extension {} returned invalid Widevine URL: {}",
+                manifest.package_name, raw_url
+            );
+            return false;
+        };
+        let Some(host) = parsed.host_str() else {
+            error!(
+                "Extension {} returned Widevine URL without host: {}",
+                manifest.package_name, raw_url
+            );
+            return false;
+        };
+        if !is_host_allowed(host, allowed_slice) {
+            error!(
+                "Extension {} Widevine host '{}' is not permitted by manifest permissions",
+                manifest.package_name, host
+            );
+            return false;
+        }
+    }
+    true
+}
+
 struct ExtensionSourceResolver {
     state_manager: StateManager,
 }
@@ -548,6 +597,7 @@ impl SourceResolver for ExtensionSourceResolver {
                 })
                 .await
             && !resp.url.is_empty()
+            && validate_widevine_hosts(&extension.manifest, &resp)
         {
             return Ok(resp);
         }
@@ -593,7 +643,9 @@ impl SourceResolver for ExtensionSourceResolver {
                     })
                     .await
                 {
-                    Ok(resp) if !resp.url.is_empty() => Some((pkg, resp)),
+                    Ok(resp) if !resp.url.is_empty() && validate_widevine_hosts(&ext.manifest, &resp) => {
+                        Some((pkg, resp))
+                    }
                     Ok(_) => None,
                     Err(err) => {
                         error!(

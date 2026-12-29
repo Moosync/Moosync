@@ -1,6 +1,8 @@
 use std::{
+    env,
     future::pending,
     num::NonZero,
+    path::PathBuf,
     sync::{
         Arc, Mutex, RwLock,
         atomic::{AtomicBool, Ordering},
@@ -22,7 +24,7 @@ use types::{
 };
 
 use crate::{
-    cache::NoopAudioCacheContext,
+    cache::{NoopAudioCacheContext, dash::is_dash_url, hls::is_hls_url},
     context::AudioPlayerContext,
     error::PlayerError,
     rodio::{
@@ -34,6 +36,7 @@ use crate::{
         normalization::{NormalizationConfigHandle, NormalizedSource},
         prefetch::{PrefetchSlot, PrefetchedTrack},
         sabr::config::is_sabr_url,
+        widevine::WidevineManager,
     },
     source::ValidSrc,
 };
@@ -162,6 +165,7 @@ impl PipelineState {
 pub struct RodioPlayerContext {
     pub(super) deck: AsyncRwLock<AudioDeck>,
     pub(super) pipeline: PipelineState,
+    widevine: Arc<WidevineManager>,
     #[cfg(target_os = "android")]
     android_context: Option<types::android::AndroidJNIContext>,
 }
@@ -251,11 +255,23 @@ impl Default for RodioPlayerContext {
 }
 
 impl RodioPlayerContext {
+    /// Creates a new Rodio playback context storing Widevine state under a temp
+    /// directory.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new() -> Self {
+    pub fn new() -> Self { Self::new_with_data_dir(env::temp_dir().join("moosync_rodio")) }
+
+    /// Creates a new Rodio playback context storing Widevine CDM/licenses under
+    /// `data_dir`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_with_data_dir(data_dir: PathBuf) -> Self {
         Self {
             deck: AsyncRwLock::new(AudioDeck::new()),
             pipeline: PipelineState::new(PlaybackAudioConfig::default()),
+            widevine: WidevineManager::new(
+                data_dir,
+                #[cfg(target_os = "android")]
+                None,
+            ),
             #[cfg(target_os = "android")]
             android_context: None,
         }
@@ -263,11 +279,21 @@ impl RodioPlayerContext {
 
     #[cfg(target_os = "android")]
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new_with_android(android_context: types::android::AndroidJNIContext) -> Self {
-        let mut instance = Self::new();
-        instance.android_context = Some(android_context);
-        instance
+    pub fn new_with_android(
+        data_dir: PathBuf,
+        android_context: types::android::AndroidJNIContext,
+    ) -> Self {
+        Self {
+            deck: AsyncRwLock::new(AudioDeck::new()),
+            pipeline: PipelineState::new(PlaybackAudioConfig::default()),
+            widevine: WidevineManager::new(data_dir, Some(android_context.clone())),
+            android_context: Some(android_context),
+        }
     }
+
+    /// Returns the shared [`WidevineManager`] owned by this playback context.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn widevine(&self) -> Arc<WidevineManager> { Arc::clone(&self.widevine) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn ensure_sink(&self) -> Result<u32, PlayerError> {
@@ -360,6 +386,20 @@ impl RodioPlayerContext {
 
         let src_url = src.inner().into_owned();
         let decryption_key = src.decryption_key().map(|k| k.into_owned());
+        let cache_key = src.cache_key().map(|k| k.into_owned());
+
+        if let Some(widevine_config) = src.widevine() {
+            return FFMPEGDecoder::open_widevine(
+                &src_url,
+                widevine_config,
+                output_sample_rate,
+                &self.widevine,
+                Some(audio_cache),
+                cache_key.as_deref(),
+            )
+            .await
+            .map_err(Into::into);
+        }
 
         #[cfg(target_os = "android")]
         if src_url.starts_with("content://") {
@@ -424,13 +464,22 @@ impl RodioPlayerContext {
         let sample_rate = decoder.sample_rate().get();
         let channels = decoder.channels().get();
         let replay_gain = decoder.replay_gain();
+        let needs_buffering = decoder.is_widevine();
         let norm_config = Arc::clone(&self.pipeline.norm_config);
-        let normalized = tokio::task::spawn_blocking(move || {
-            NormalizedSource::new(decoder, replay_gain, norm_config)
-        })
-        .await
-        .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
-        Ok((Box::new(normalized), sample_rate, channels))
+        let normalized: Box<dyn Source<Item = f32> + Send> =
+            tokio::task::spawn_blocking(move || {
+                if needs_buffering {
+                    let buffered = BufferedSource::new(decoder);
+                    Box::new(NormalizedSource::new(buffered, replay_gain, norm_config))
+                        as Box<dyn Source<Item = f32> + Send>
+                } else {
+                    Box::new(NormalizedSource::new(decoder, replay_gain, norm_config))
+                        as Box<dyn Source<Item = f32> + Send>
+                }
+            })
+            .await
+            .map_err(|err| PlayerError::DecoderError(err.to_string()))?;
+        Ok((normalized, sample_rate, channels))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -657,7 +706,11 @@ impl AudioPlayerContext for RodioPlayerContext {
             ValidSrc::Path(path) if path.to_string_lossy().starts_with("content://") => true,
             ValidSrc::Path(path) => path.exists(),
             ValidSrc::Url { url, .. } => {
-                url.starts_with("http://") || url.starts_with("https://") || is_sabr_url(url)
+                url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || is_sabr_url(url)
+                    || is_dash_url(url)
+                    || is_hls_url(url)
             }
         }
     }

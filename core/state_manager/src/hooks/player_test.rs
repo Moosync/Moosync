@@ -8,7 +8,11 @@ use std::{
 
 use assertables::assert_ok;
 use async_trait::async_trait;
-use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
+use extensions_proto::moosync::types::{
+    ExtensionManifest, HostPermission, ManifestPermissions, PlaybackDetailsRequestedResponse,
+    PlayerState, WidevineConfig, player_event::Event as PlayerEvent,
+    widevine_config::ServerCertificate,
+};
 use player::PlayerHandler;
 use preferences::keys::{AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY};
 use preferences_proto::moosync::types::{PreferenceItem, PreferenceValue, preference_value};
@@ -24,7 +28,10 @@ use types::{
 
 use crate::{
     StateManager,
-    hooks::{Hook, player::PlayerHook},
+    hooks::{
+        Hook,
+        player::{PlayerHook, validate_widevine_hosts},
+    },
 };
 
 struct TestSmContext {
@@ -490,4 +497,59 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
         player_handler.get_player_state().await,
         PlayerState::Playing as i32
     );
+}
+
+#[rstest]
+#[case("https://lic.allowed.com/wv", Some("https://cert.allowed.com/cert"), true)]
+#[case("https://evil.example.com/wv", None, false)]
+#[case("https://lic.allowed.com/wv", Some("https://evil.example.com/cert"), false)]
+#[case("not-a-valid-url", None, false)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_validate_widevine_hosts_enforces_manifest_permissions(
+    #[case] license_url: &str,
+    #[case] cert_url: Option<&str>,
+    #[case] expected: bool,
+) {
+    let manifest = ExtensionManifest {
+        package_name: "test.ext".to_string(),
+        permissions: Some(ManifestPermissions {
+            hosts: vec![HostPermission {
+                host: "*.allowed.com".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let resp = PlaybackDetailsRequestedResponse {
+        url: "https://cdn.example.com/track.m3u8".to_string(),
+        widevine: Some(WidevineConfig {
+            license_url: license_url.to_string(),
+            server_certificate: cert_url
+                .map(|url| ServerCertificate::ServerCertificateUrl(url.to_string())),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let allowed = validate_widevine_hosts(&manifest, &resp);
+
+    assert_eq!(allowed, expected);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_validate_widevine_hosts_allows_clear_response() {
+    let manifest = ExtensionManifest::default();
+    let resp = PlaybackDetailsRequestedResponse {
+        url: "https://cdn.example.com/track.mp3".to_string(),
+        widevine: None,
+        ..Default::default()
+    };
+
+    let allowed = validate_widevine_hosts(&manifest, &resp);
+
+    assert!(allowed);
 }

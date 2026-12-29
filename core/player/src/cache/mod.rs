@@ -20,11 +20,14 @@ use std::{
     io::{Error as IoError, ErrorKind, Result as IoResult},
     path::PathBuf,
     sync::{Arc, Mutex, RwLock, Weak},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use cache::{CacheBackend, CacheManager};
+use cache::{CacheBackend, CacheCategory, CacheManager};
+use extensions_proto::moosync::types::PlaybackDetailsRequestedResponse;
+use prost::Message;
 use types::{
-    player::{AudioCacheContext, AudioCacheStatus, CachedStream},
+    player::{AudioCacheContext, AudioCacheStatus, CachedStream, ValidSrc},
     subscription::SubscriberList,
 };
 
@@ -34,6 +37,8 @@ use self::{
     sparse_file::{SparseCacheFile, hash_key},
 };
 
+const AUDIO_CACHE_OWNER: &str = "app";
+
 /// Opens an ephemeral in-memory stream (zero disk I/O) backed by the registered
 /// [`CacheDownloader`](downloader::CacheDownloader) pipeline.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -42,9 +47,25 @@ pub(crate) fn open_in_memory_stream(
     start_ms: u64,
     decryption_key: Option<&str>,
 ) -> IoResult<Box<dyn CachedStream>> {
+    open_in_memory_stream_with_mode(url, start_ms, decryption_key, false)
+}
+
+/// Opens an ephemeral in-memory stream allowing encrypted manifests when
+/// `allow_encrypted` is set.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn open_in_memory_stream_with_mode(
+    url: &str,
+    start_ms: u64,
+    decryption_key: Option<&str>,
+    allow_encrypted: bool,
+) -> IoResult<Box<dyn CachedStream>> {
     let decryption_key_hash = decryption_key.map(hash_key);
-    let session =
-        ChunkCacheSession::open_in_memory(url.to_string(), start_ms, decryption_key_hash)?;
+    let session = ChunkCacheSession::open_in_memory(
+        url.to_string(),
+        start_ms,
+        decryption_key_hash,
+        allow_encrypted,
+    )?;
     Ok(Box::new(CachedHttpReader::new(session)))
 }
 
@@ -61,6 +82,14 @@ impl AudioCacheContext for NoopAudioCacheContext {
         _url: &str,
         _decryption_key: Option<&str>,
     ) -> IoResult<Box<dyn CachedStream>> {
+        Err(IoError::new(
+            ErrorKind::Unsupported,
+            "Audio caching is disabled",
+        ))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn open_widevine_stream(&self, _url: &str) -> IoResult<Box<dyn CachedStream>> {
         Err(IoError::new(
             ErrorKind::Unsupported,
             "Audio caching is disabled",
@@ -114,6 +143,55 @@ impl DiskAudioCacheContext {
             .unwrap_or_else(|| url.to_string())
     }
 
+    /// Returns the encrypted Widevine prefetch sidecar path for `song_id`.
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn widevine_sidecar_path(&self, song_id: &str) -> PathBuf {
+        let name = hash_key(&format!("wv:{song_id}"));
+        self.cache_manager
+            .audio_cache_dir()
+            .join(format!("{name}.wv"))
+    }
+
+    /// Reads and decodes a stored Widevine response without rejecting expired
+    /// entries.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn read_widevine_sidecar(&self, song_id: &str) -> Option<PlaybackDetailsRequestedResponse> {
+        let path = self.widevine_sidecar_path(song_id);
+        let bytes = match self.cache_manager.read_secure(&path) {
+            Ok(Some(data)) => data,
+            Ok(None) => return None,
+            Err(err) => {
+                tracing::error!("Failed to read Widevine sidecar for {song_id}: {err:?}");
+                return None;
+            }
+        };
+        match PlaybackDetailsRequestedResponse::decode(bytes.as_slice()) {
+            Ok(resp) if !resp.url.is_empty() && resp.widevine.is_some() => Some(resp),
+            Ok(_) => None,
+            Err(err) => {
+                tracing::error!("Failed to decode Widevine sidecar for {song_id}: {err:?}");
+                None
+            }
+        }
+    }
+
+    /// Returns `true` when `resp.expires_at` is unset or still in the future.
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_response_unexpired(resp: &PlaybackDetailsRequestedResponse) -> bool {
+        let Some(expires_at) = resp.expires_at.as_ref() else {
+            return true;
+        };
+        let Ok(secs) = u64::try_from(expires_at.seconds) else {
+            return false;
+        };
+        let nanos = u32::try_from(expires_at.nanos).unwrap_or(0);
+        let expire_duration = Duration::new(secs, nanos);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        expire_duration > now
+    }
+
     /// Attaches to an active session for `cache_key` or opens a new background
     /// session.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -122,6 +200,7 @@ impl DiskAudioCacheContext {
         url: &str,
         cache_key: &str,
         decryption_key_hash: Option<String>,
+        allow_encrypted: bool,
     ) -> IoResult<ChunkCacheSession> {
         let mut sessions = self.active_sessions.lock().unwrap();
         sessions.retain(|_, weak| weak.strong_count() > 0);
@@ -137,6 +216,7 @@ impl DiskAudioCacheContext {
             Arc::clone(&self.cache_manager),
             cache_key.to_string(),
             decryption_key_hash,
+            allow_encrypted,
             Some(self.on_status_changed.clone()),
         )?;
         sessions.insert(cache_key.to_string(), Arc::downgrade(&session.shared));
@@ -162,8 +242,79 @@ impl AudioCacheContext for DiskAudioCacheContext {
         let cache_key = self.resolve_cache_key(url);
         let decryption_key_hash = decryption_key.map(hash_key);
 
-        let session = self.acquire_session(url, &cache_key, decryption_key_hash)?;
+        let session = self.acquire_session(url, &cache_key, decryption_key_hash, false)?;
         Ok(Box::new(CachedHttpReader::new(session)))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn open_widevine_stream(&self, url: &str) -> IoResult<Box<dyn CachedStream>> {
+        let cache_key = self.resolve_cache_key(url);
+        let session = self.acquire_session(url, &cache_key, None, true)?;
+        Ok(Box::new(CachedHttpReader::new(session)))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn cache_status_widevine(&self, url: &str, cache_key: Option<&str>) -> AudioCacheStatus {
+        self.cache_status(url, cache_key, None)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_persistent_license(&self, cache_key: &str) -> Option<String> {
+        SparseCacheFile::read_persistent_license(&self.cache_manager, cache_key)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_persistent_license(&self, cache_key: &str, license_id: Option<&str>) {
+        if let Err(err) =
+            SparseCacheFile::write_persistent_license(&self.cache_manager, cache_key, license_id)
+        {
+            tracing::error!("Failed to persist Widevine license ID for {cache_key}: {err:?}");
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn load_prefetched_widevine(&self, song_id: &str) -> Option<PlaybackDetailsRequestedResponse> {
+        let resp = self.read_widevine_sidecar(song_id)?;
+        Self::is_response_unexpired(&resp).then_some(resp)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn store_prefetched_widevine(
+        &self,
+        song_id: &str,
+        response: &PlaybackDetailsRequestedResponse,
+    ) {
+        if response.widevine.is_none() || response.url.is_empty() {
+            return;
+        }
+        let path = self.widevine_sidecar_path(song_id);
+        let encoded = response.encode_to_vec();
+        if let Err(err) = self.cache_manager.write_secure(
+            CacheCategory::AudioCache,
+            AUDIO_CACHE_OWNER,
+            &path,
+            &encoded,
+        ) {
+            tracing::error!("Failed to store encrypted Widevine sidecar for {song_id}: {err:?}");
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn load_offline_widevine_src(&self, song_id: &str) -> Option<ValidSrc<'static>> {
+        let resp = self.read_widevine_sidecar(song_id)?;
+        let cache_key = resp
+            .cache_key
+            .as_deref()
+            .filter(|k| !k.is_empty())
+            .unwrap_or(resp.url.as_str());
+        if !SparseCacheFile::is_complete(&self.cache_manager, cache_key, None) {
+            return None;
+        }
+        SparseCacheFile::read_persistent_license(&self.cache_manager, cache_key)?;
+        Some(
+            ValidSrc::new_url_with_cache_key(resp.url, None::<String>, resp.cache_key)
+                .with_widevine(resp.widevine),
+        )
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

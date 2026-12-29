@@ -1,4 +1,6 @@
 use std::{
+    ffi::c_void,
+    fs as std_fs, ptr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -10,6 +12,7 @@ use std::{
 use assertables::{assert_len_eq_x, assert_not_empty, assert_ok};
 use prost::Message;
 use rodio::Source;
+use rsmpeg::ffi::{AV_SAMPLE_FMT_FLT, AV_SAMPLE_FMT_S16, AVSampleFormat};
 use rstest::rstest;
 use sabr::{
     proto::{
@@ -22,7 +25,15 @@ use tokio::fs;
 use tracing_test::traced_test;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::method};
 
-use crate::rodio::decoder::{FFMPEGDecoder, is_remote_stream_url, resolve_decryption_key};
+#[cfg(not(target_os = "android"))]
+use crate::rodio::widevine::{DecryptedBuffer, SampleDecryptor, ffi::CdmHostBuffer};
+use crate::rodio::{
+    decoder::{
+        DecoderError, FFMPEGDecoder, build_swr_context_for_pcm, is_iso_bmff_format,
+        is_remote_stream_url, resample_interleaved_pcm_buffer, resolve_decryption_key,
+    },
+    widevine::{EncryptedSample, EncryptionScheme, PcmDecoder, WidevineError},
+};
 
 const CAPTURE_DURATION_SECS: u64 = 5;
 const PATH_48K: &str = "core/player/src/rodio/test_data/LRMonoPhase4.mp3";
@@ -593,4 +604,311 @@ fn test_resolve_decryption_key_supports_raw_single_and_multikey_kid_map() {
     assert_eq!(single_res, "11111111111111111111111111111111");
     assert_eq!(matched_res, "22222222222222222222222222222222");
     assert_eq!(fallback_res, "11111111111111111111111111111111");
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_iso_bmff_format_accepts_mp4_and_rejects_webm() {
+    let mp4_ok = is_iso_bmff_format("mov,mp4,m4a,3gp,3g2,mj2");
+    let webm_ok = is_iso_bmff_format("matroska,webm");
+    let mp3_ok = is_iso_bmff_format("mp3");
+
+    assert!(mp4_ok);
+    assert!(!webm_ok);
+    assert!(!mp3_ok);
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Default)]
+struct NoopDecryptor;
+
+#[cfg(not(target_os = "android"))]
+impl SampleDecryptor for NoopDecryptor {
+    fn decrypt(&mut self, _sample: &EncryptedSample<'_>) -> Result<DecryptedBuffer, WidevineError> {
+        Err(WidevineError::DecryptFailed(
+            "unexpected encrypted packet".into(),
+        ))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_open_with_decryptor_rejects_non_bmff_container() {
+    let (_server, url) = spawn_audio_mock_server(PATH_48K).await;
+
+    let res = FFMPEGDecoder::open_with_decryptor(&url, 48000, Box::new(NoopDecryptor));
+
+    assert!(matches!(
+        res,
+        Err(DecoderError::Widevine(WidevineError::UnsupportedScheme(_)))
+    ));
+}
+
+#[cfg(not(target_os = "android"))]
+unsafe extern "C" {
+    fn av_aes_ctr_alloc() -> *mut c_void;
+    fn av_aes_ctr_init(ctx: *mut c_void, key: *const u8) -> i32;
+    fn av_aes_ctr_set_full_iv(ctx: *mut c_void, iv: *const u8);
+    fn av_aes_ctr_crypt(ctx: *mut c_void, dst: *mut u8, src: *const u8, size: i32);
+    fn av_aes_ctr_free(ctx: *mut c_void);
+}
+
+#[cfg(not(target_os = "android"))]
+struct FfmpegAesCtrDecryptor {
+    ctx: *mut c_void,
+    saw_encrypted_sample: Arc<AtomicBool>,
+}
+
+#[cfg(not(target_os = "android"))]
+unsafe impl Send for FfmpegAesCtrDecryptor {}
+
+#[cfg(not(target_os = "android"))]
+impl FfmpegAesCtrDecryptor {
+    fn new(key: [u8; 16], saw_encrypted_sample: Arc<AtomicBool>) -> Self {
+        let ctx = unsafe { av_aes_ctr_alloc() };
+        assert!(!ctx.is_null());
+        let rc = unsafe { av_aes_ctr_init(ctx, key.as_ptr()) };
+        assert_eq!(rc, 0);
+        Self {
+            ctx,
+            saw_encrypted_sample,
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl Drop for FfmpegAesCtrDecryptor {
+    fn drop(&mut self) {
+        if !self.ctx.is_null() {
+            unsafe {
+                av_aes_ctr_free(self.ctx);
+            }
+            self.ctx = ptr::null_mut();
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl SampleDecryptor for FfmpegAesCtrDecryptor {
+    fn decrypt(&mut self, sample: &EncryptedSample<'_>) -> Result<DecryptedBuffer, WidevineError> {
+        if sample.scheme != EncryptionScheme::Cenc {
+            return Err(WidevineError::UnsupportedScheme("expected cenc".into()));
+        }
+        self.saw_encrypted_sample.store(true, Ordering::SeqCst);
+        let mut full_iv = [0u8; 16];
+        let copy_len = sample.iv.len().min(16);
+        full_iv[..copy_len].copy_from_slice(&sample.iv[..copy_len]);
+        unsafe {
+            av_aes_ctr_set_full_iv(self.ctx, full_iv.as_ptr());
+        }
+        let mut out_buf = CdmHostBuffer::new(sample.data.len() as u32);
+        unsafe {
+            av_aes_ctr_crypt(
+                self.ctx,
+                out_buf.data_mut_ptr(),
+                sample.data.as_ptr(),
+                sample.data.len() as i32,
+            );
+        }
+        out_buf.set_size(sample.data.len() as u32);
+        Ok(DecryptedBuffer::CdmBuffer(out_buf))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_open_with_decryptor_cenc_fmp4_zero_copy_and_seek() {
+    let fixture_bytes = std_fs::read("core/player/src/rodio/test_data/cenc_sample.mp4").unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(fixture_bytes.clone())
+                .insert_header("content-type", "video/mp4")
+                .insert_header("content-length", fixture_bytes.len().to_string().as_str())
+                .insert_header("accept-ranges", "bytes"),
+        )
+        .mount(&server)
+        .await;
+    let url = format!("{}/cenc_sample.mp4", server.uri());
+    let key = [
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
+        0xff,
+    ];
+    let saw_encrypted = Arc::new(AtomicBool::new(false));
+    let decryptor = Box::new(FfmpegAesCtrDecryptor::new(key, Arc::clone(&saw_encrypted)));
+
+    let mut decoder = FFMPEGDecoder::open_with_decryptor(&url, 44100, decryptor)
+        .expect("Failed to open CENC fMP4 with decryptor");
+    let is_widevine = decoder.is_widevine();
+    let first_chunk: Vec<f32> = decoder.by_ref().take(4096).collect();
+    let seek_res = Source::try_seek(&mut decoder, Duration::from_millis(300));
+    let after_seek: Vec<f32> = decoder.take(4096).collect();
+
+    assert!(saw_encrypted.load(Ordering::SeqCst));
+    assert!(is_widevine);
+    assert_eq!(first_chunk.len(), 4096);
+    assert!(first_chunk.iter().any(|&s| s.abs() > 0.01));
+    assert_ok!(seek_res);
+    assert_eq!(after_seek.len(), 4096);
+    assert!(after_seek.iter().any(|&s| s.abs() > 0.01));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_resample_interleaved_pcm_buffer_handles_format_change_and_converts_s16() {
+    let mut swr_ctx = build_swr_context_for_pcm(1, 24_000, AV_SAMPLE_FMT_FLT, 48_000).unwrap();
+    let mut sample_rate = 24_000;
+    let mut channels = 1;
+    let mut sample_fmt = AV_SAMPLE_FMT_FLT;
+    let mut current_frame = Vec::new();
+    let pcm_samples: Vec<i16> = (0..1024)
+        .map(|index| if index % 2 == 0 { 12_000 } else { -12_000 })
+        .collect();
+    let pcm_bytes: Vec<u8> = pcm_samples
+        .iter()
+        .flat_map(|sample| sample.to_ne_bytes())
+        .collect();
+
+    let result = resample_interleaved_pcm_buffer(
+        &pcm_bytes,
+        44_100,
+        2,
+        AV_SAMPLE_FMT_S16,
+        &mut sample_rate,
+        &mut channels,
+        &mut sample_fmt,
+        &mut swr_ctx,
+        48_000,
+        &mut current_frame,
+    );
+
+    assert_eq!(result, Ok(true));
+    assert_eq!(sample_rate, 44_100);
+    assert_eq!(channels, 2);
+    assert_eq!(sample_fmt, AV_SAMPLE_FMT_S16);
+    assert!(!current_frame.is_empty());
+    assert!(current_frame.iter().all(|sample| sample.is_finite()));
+    assert!(current_frame.iter().any(|sample| sample.abs() > 0.05));
+}
+
+struct MockPcmDecoder {
+    queued_packets: usize,
+    eos_queued: bool,
+    saw_cenc_packet: Arc<AtomicBool>,
+    flushed: Arc<AtomicBool>,
+}
+
+impl MockPcmDecoder {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new(saw_cenc_packet: Arc<AtomicBool>, flushed: Arc<AtomicBool>) -> Self {
+        Self {
+            queued_packets: 0,
+            eos_queued: false,
+            saw_cenc_packet,
+            flushed,
+        }
+    }
+}
+
+impl PcmDecoder for MockPcmDecoder {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn queue_packet(&mut self, sample: &EncryptedSample<'_>) -> Result<bool, WidevineError> {
+        if sample.scheme == EncryptionScheme::Cenc
+            && !sample.key_id.is_empty()
+            && !sample.iv.is_empty()
+        {
+            self.saw_cenc_packet.store(true, Ordering::SeqCst);
+        }
+        self.queued_packets += 1;
+        Ok(true)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn queue_eos(&mut self) { self.eos_queued = true; }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn with_next_pcm_buffer(
+        &mut self,
+        consumer: &mut dyn FnMut(&[u8], i32, i32, AVSampleFormat),
+    ) -> Result<Option<bool>, WidevineError> {
+        if self.queued_packets == 0 {
+            if self.eos_queued {
+                consumer(&[], 44_100, 2, AV_SAMPLE_FMT_S16);
+                return Ok(Some(true));
+            }
+            return Ok(None);
+        }
+        self.queued_packets -= 1;
+        let samples: Vec<i16> = (0..1024)
+            .map(|index| if index % 2 == 0 { 10_000 } else { -10_000 })
+            .collect();
+        let mut buffer: Vec<u8> = samples
+            .iter()
+            .flat_map(|sample| sample.to_ne_bytes())
+            .collect();
+        let eos = self.eos_queued && self.queued_packets == 0;
+        consumer(&buffer, 44_100, 2, AV_SAMPLE_FMT_S16);
+        buffer.fill(0xAA);
+        drop(buffer);
+        Ok(Some(eos))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn flush(&mut self) {
+        self.queued_packets = 0;
+        self.eos_queued = false;
+        self.flushed.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_open_with_pcm_decoder_cenc_fmp4_format_change_eos_and_seek() {
+    let fixture_bytes = std_fs::read("core/player/src/rodio/test_data/cenc_sample.mp4").unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(fixture_bytes.clone())
+                .insert_header("content-type", "video/mp4")
+                .insert_header("content-length", fixture_bytes.len().to_string().as_str())
+                .insert_header("accept-ranges", "bytes"),
+        )
+        .mount(&server)
+        .await;
+    let url = format!("{}/cenc_sample.mp4", server.uri());
+    let saw_cenc_packet = Arc::new(AtomicBool::new(false));
+    let flushed = Arc::new(AtomicBool::new(false));
+    let mock = MockPcmDecoder::new(Arc::clone(&saw_cenc_packet), Arc::clone(&flushed));
+
+    let mut decoder = FFMPEGDecoder::open_with_pcm_decoder(
+        &url,
+        48_000,
+        Box::new(mock),
+        24_000,
+        1,
+        AV_SAMPLE_FMT_FLT,
+    )
+    .expect("Failed to open CENC fMP4 with mock PCM decoder");
+    let is_widevine = decoder.is_widevine();
+    let first_chunk: Vec<f32> = decoder.by_ref().take(1024).collect();
+    let seek_res = Source::try_seek(&mut decoder, Duration::from_millis(300));
+    let remaining: Vec<f32> = decoder.collect();
+
+    assert!(is_widevine);
+    assert!(saw_cenc_packet.load(Ordering::SeqCst));
+    assert!(!first_chunk.is_empty());
+    assert!(first_chunk.iter().all(|sample| sample.is_finite()));
+    assert!(first_chunk.iter().any(|sample| sample.abs() > 0.05));
+    assert_ok!(seek_res);
+    assert!(flushed.load(Ordering::SeqCst));
+    assert!(remaining.iter().all(|sample| sample.is_finite()));
 }

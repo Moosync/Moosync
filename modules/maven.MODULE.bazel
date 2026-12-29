@@ -9,8 +9,23 @@ maven.install(
         "protobuf",
     ],
     repositories = [
+        "https://maven-central.storage-download.googleapis.com/maven2",
         "https://repo1.maven.org/maven2",
         "https://maven.google.com",
     ],
+)
+maven.install(
+    name = "rules_android_maven",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = [
+        "moosync",
+        "rules_android",
+    ],
+    repositories = [
+        "https://maven-central.storage-download.googleapis.com/maven2",
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    use_starlark_android_rules = True,
 )
 use_repo(maven, "maven")

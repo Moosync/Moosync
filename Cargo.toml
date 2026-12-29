@@ -102,8 +102,13 @@ rsmpeg = { git = "https://github.com/aegroto/rsmpeg", rev = "a1f06d4c2c87e938bb6
 tracing-tracy = { git = "https://github.com/nagisa/rust_tracy_client", rev = "991ac0cc8f9f63f3c3196d930dac088f47309f75", default-features = false, features = ["enable"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
+ar = "0.9.0"
+lzma-rust2 = { version = "0.16.5", default-features = false, features = ["std", "xz"] }
+roxmltree = "0.21.2"
 tao = "0.34"
+tar = { version = "0.4.46", default-features = false }
 wry = "0.54"
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"

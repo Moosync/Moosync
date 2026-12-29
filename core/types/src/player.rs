@@ -8,7 +8,10 @@ use std::{
 };
 
 use async_trait::async_trait;
-use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
+use extensions_proto::moosync::types::{
+    PlaybackDetailsRequestedResponse, PlayerState, WidevineConfig,
+    player_event::Event as PlayerEvent,
+};
 use prost::DecodeError;
 use songs_proto::moosync::types::Song;
 use thiserror::Error;
@@ -23,6 +26,7 @@ pub enum ValidSrc<'a> {
         url: Cow<'a, str>,
         decryption_key: Option<Cow<'a, str>>,
         cache_key: Option<Cow<'a, str>>,
+        widevine: Option<WidevineConfig>,
     },
 }
 
@@ -33,9 +37,12 @@ impl Display for ValidSrc<'_> {
             ValidSrc::Url {
                 url,
                 decryption_key,
+                widevine,
                 ..
             } => {
-                if decryption_key.is_some() {
+                if widevine.is_some() {
+                    write!(f, "{} [widevine redacted]", url)
+                } else if decryption_key.is_some() {
                     write!(f, "{} [key redacted]", url)
                 } else {
                     write!(f, "{}", url)
@@ -53,6 +60,7 @@ impl std::fmt::Debug for ValidSrc<'_> {
                 url,
                 decryption_key,
                 cache_key,
+                widevine,
             } => f
                 .debug_struct("Url")
                 .field("url", url)
@@ -61,6 +69,7 @@ impl std::fmt::Debug for ValidSrc<'_> {
                     &decryption_key.as_ref().map(|_| "[REDACTED]"),
                 )
                 .field("cache_key", cache_key)
+                .field("widevine", &widevine.as_ref().map(|_| "[REDACTED]"))
                 .finish(),
         }
     }
@@ -73,6 +82,7 @@ impl<'a> ValidSrc<'a> {
             url: url.into(),
             decryption_key: None,
             cache_key: None,
+            widevine: None,
         }
     }
 
@@ -85,6 +95,7 @@ impl<'a> ValidSrc<'a> {
             url: url.into(),
             decryption_key: decryption_key.map(Into::into),
             cache_key: None,
+            widevine: None,
         }
     }
 
@@ -98,6 +109,29 @@ impl<'a> ValidSrc<'a> {
             url: url.into(),
             decryption_key: decryption_key.map(Into::into),
             cache_key: cache_key.map(Into::into),
+            widevine: None,
+        }
+    }
+
+    /// Attaches Widevine decryption config to a URL source.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn with_widevine(mut self, widevine: Option<WidevineConfig>) -> Self {
+        if let ValidSrc::Url {
+            widevine: ref mut slot,
+            ..
+        } = self
+        {
+            *slot = widevine;
+        }
+        self
+    }
+
+    /// Returns the attached Widevine decryption config, if any.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn widevine(&self) -> Option<&WidevineConfig> {
+        match self {
+            ValidSrc::Path(_) => None,
+            ValidSrc::Url { widevine, .. } => widevine.as_ref(),
         }
     }
 
@@ -133,10 +167,12 @@ impl<'a> ValidSrc<'a> {
                 url,
                 decryption_key,
                 cache_key,
+                widevine,
             } => ValidSrc::Url {
                 url: Cow::Owned(url.into_owned()),
                 decryption_key: decryption_key.map(|k| Cow::Owned(k.into_owned())),
                 cache_key: cache_key.map(|k| Cow::Owned(k.into_owned())),
+                widevine,
             },
         }
     }
@@ -158,6 +194,8 @@ pub enum PlayerError {
     SeekError(String),
     #[error("Failed to create ffmpeg decoder: {0}")]
     DecoderError(String),
+    #[error("Widevine CDM download consent required")]
+    WidevineConsentRequired,
     #[error("Audio device error: {0}")]
     AudioDevice(String),
     #[error("IO Error: {0}")]
@@ -224,6 +262,45 @@ pub trait AudioCacheContext: Send + Sync {
     ) -> AudioCacheStatus {
         AudioCacheStatus::None
     }
+    /// Opens a stream allowing encrypted DASH/HLS containers for Widevine
+    /// decryption.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn open_widevine_stream(&self, url: &str) -> std::io::Result<Box<dyn CachedStream>> {
+        self.open_stream(url, None)
+    }
+    /// Returns cache status for a Widevine stream keyed by `cache_key` or
+    /// `url`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn cache_status_widevine(&self, url: &str, cache_key: Option<&str>) -> AudioCacheStatus {
+        self.cache_status(url, cache_key, None)
+    }
+    /// Reads the persisted Widevine session/key-set ID stored in `.meta`, if
+    /// present.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn get_persistent_license(&self, _cache_key: &str) -> Option<String> { None }
+    /// Writes or clears the persisted Widevine session/key-set ID stored in
+    /// `.meta`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn set_persistent_license(&self, _cache_key: &str, _license_id: Option<&str>) {}
+    /// Loads an unexpired encrypted prefetched Widevine response from disk
+    /// cache.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn load_prefetched_widevine(&self, _song_id: &str) -> Option<PlaybackDetailsRequestedResponse> {
+        None
+    }
+    /// Persists a Widevine playback response encrypted on disk under the audio
+    /// cache.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn store_prefetched_widevine(
+        &self,
+        _song_id: &str,
+        _response: &PlaybackDetailsRequestedResponse,
+    ) {
+    }
+    /// Returns an offline Widevine source only if media is complete and a
+    /// persistent license exists.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn load_offline_widevine_src(&self, _song_id: &str) -> Option<ValidSrc<'static>> { None }
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
         None

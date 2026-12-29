@@ -9,7 +9,10 @@ use std::{
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
-use m3u8_rs::{ByteRange, KeyMethod, MediaSegment, Playlist, parse_playlist_res};
+use m3u8_rs::{
+    AlternativeMedia, AlternativeMediaType, ByteRange, Key, KeyMethod, MediaPlaylist, MediaSegment,
+    Playlist, parse_playlist_res,
+};
 use reqwest::{
     Client, StatusCode,
     header::{RANGE, USER_AGENT},
@@ -19,12 +22,16 @@ use tracing::{debug, error, info, warn};
 use types::{player::AudioCacheStatus, subscription::SubscriberList};
 use url::Url;
 
-use super::downloader::{
-    CacheDownloader, CacheState, DEFAULT_USER_AGENT, META_PERSIST_INTERVAL_CHUNKS, SessionShared,
-    is_grace_expired, record_fatal_error, write_chunk_blocking,
+use super::{
+    dash::{audio_codec_preference_rank, is_supported_audio_codec},
+    downloader::{
+        CacheDownloader, CacheState, DEFAULT_USER_AGENT, META_PERSIST_INTERVAL_CHUNKS,
+        SessionShared, is_grace_expired, record_fatal_error, write_chunk_blocking,
+    },
 };
 
 const CRITICAL_UNKNOWN_TAGS: &[&str] = &["X-KEY", "X-MAP", "X-STREAM-INF", "X-BYTERANGE"];
+const WIDEVINE_KEYFORMAT_URN: &str = "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed";
 const HLS_DATA_URI_PREFIXES: &[&str] = &[
     "data:application/vnd.apple.mpegurl;base64,",
     "data:application/x-mpegurl;base64,",
@@ -82,23 +89,119 @@ pub(crate) fn is_hls_url(url: &str) -> bool {
     parsed.path().to_ascii_lowercase().ends_with(".m3u8")
 }
 
+/// Parses comma-separated `KEY=VALUE` attributes from an HLS tag line.
 #[tracing::instrument(level = "trace", skip_all)]
-fn is_supported_key_method(method: &KeyMethod, allow_cenc_ctr: bool) -> bool {
-    match method {
-        KeyMethod::None => true,
-        KeyMethod::Other(name) if allow_cenc_ctr => {
-            name.eq_ignore_ascii_case("SAMPLE-AES-CTR") || name.eq_ignore_ascii_case("ISO-23001-7")
+fn parse_hls_attributes(attr_list: &str) -> Vec<(String, String)> {
+    let mut attrs = Vec::new();
+    let bytes = attr_list.as_bytes();
+    let mut idx = 0;
+
+    while idx < bytes.len() {
+        while idx < bytes.len() && (bytes[idx] == b',' || bytes[idx].is_ascii_whitespace()) {
+            idx += 1;
         }
+        let key_start = idx;
+        while idx < bytes.len() && bytes[idx] != b'=' && bytes[idx] != b',' {
+            idx += 1;
+        }
+        if idx >= bytes.len() || bytes[idx] != b'=' {
+            idx = bytes.len();
+        } else {
+            let key = attr_list[key_start..idx].trim().to_ascii_uppercase();
+            idx += 1;
+            let value = if idx < bytes.len() && bytes[idx] == b'"' {
+                idx += 1;
+                let val_start = idx;
+                while idx < bytes.len() && bytes[idx] != b'"' {
+                    idx += 1;
+                }
+                let val = attr_list[val_start..idx].to_string();
+                if idx < bytes.len() {
+                    idx += 1;
+                }
+                val
+            } else {
+                let val_start = idx;
+                while idx < bytes.len() && bytes[idx] != b',' {
+                    idx += 1;
+                }
+                attr_list[val_start..idx].trim().to_string()
+            };
+            if !key.is_empty() {
+                attrs.push((key, value));
+            }
+        }
+    }
+
+    attrs
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn attr_value<'a>(attrs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    attrs
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.as_str())
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn iter_raw_key_tag_attrs(body: &str) -> impl Iterator<Item = Vec<(String, String)>> + '_ {
+    body.lines().filter_map(|raw_line| {
+        let trimmed = raw_line.trim();
+        let attr_str = trimmed
+            .strip_prefix("#EXT-X-KEY:")
+            .or_else(|| trimmed.strip_prefix("#EXT-X-SESSION-KEY:"))?;
+        Some(parse_hls_attributes(attr_str))
+    })
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn is_cenc_method_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("SAMPLE-AES-CTR") || name.eq_ignore_ascii_case("ISO-23001-7")
+}
+
+/// Returns `true` when raw `#EXT-X-KEY` / `#EXT-X-SESSION-KEY` lines declare a
+/// DRM key method.
+#[tracing::instrument(level = "trace", skip_all)]
+fn has_raw_drm_key_tag(body: &str) -> bool {
+    iter_raw_key_tag_attrs(body).any(|attrs| {
+        attr_value(&attrs, "METHOD").is_some_and(|method| {
+            method.eq_ignore_ascii_case("SAMPLE-AES") || is_cenc_method_name(method)
+        })
+    })
+}
+
+/// Returns `true` when raw `#EXT-X-KEY` / `#EXT-X-SESSION-KEY` lines declare a
+/// Widevine key format.
+#[tracing::instrument(level = "trace", skip_all)]
+fn has_raw_widevine_key_tag(body: &str) -> bool {
+    iter_raw_key_tag_attrs(body).any(|attrs| {
+        attr_value(&attrs, "KEYFORMAT")
+            .is_some_and(|keyformat| keyformat.eq_ignore_ascii_case(WIDEVINE_KEYFORMAT_URN))
+    })
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn is_supported_key_method(key: &Key, allow_drm: bool, has_widevine_tag: bool) -> bool {
+    match &key.method {
+        KeyMethod::None => true,
+        KeyMethod::SampleAES if allow_drm => {
+            has_widevine_tag
+                || key
+                    .uri
+                    .as_deref()
+                    .is_some_and(|uri| !uri.trim().starts_with("skd://"))
+        }
+        KeyMethod::Other(name) if allow_drm => is_cenc_method_name(name),
         _ => false,
     }
 }
 
 #[tracing::instrument(level = "trace", skip_all)]
-fn is_cenc_ctr_method(method: &KeyMethod) -> bool {
+fn is_cenc_method(method: &KeyMethod) -> bool {
     match method {
-        KeyMethod::Other(name) => {
-            name.eq_ignore_ascii_case("SAMPLE-AES-CTR") || name.eq_ignore_ascii_case("ISO-23001-7")
-        }
+        KeyMethod::SampleAES => true,
+        KeyMethod::Other(name) => is_cenc_method_name(name),
         _ => false,
     }
 }
@@ -161,8 +264,65 @@ fn collapse_contiguous_byterange_segments(segments: Vec<HlsSegment>) -> Vec<HlsS
     }]
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
+fn find_audio_alternative_uri<'a>(
+    alternatives: &'a [AlternativeMedia],
+    group_id: &str,
+) -> Option<&'a str> {
+    let matches_group = |alt: &&AlternativeMedia| {
+        alt.media_type == AlternativeMediaType::Audio
+            && alt.group_id == group_id
+            && alt.uri.is_some()
+    };
+    alternatives
+        .iter()
+        .find(|alt| matches_group(alt) && alt.default)
+        .or_else(|| alternatives.iter().find(matches_group))
+        .and_then(|alt| alt.uri.as_deref())
+}
+
+/// Resolves a VOD HLS master playlist to the highest-bandwidth decodable audio
+/// media playlist URL.
 #[tracing::instrument(level = "debug", skip_all)]
-fn parse_media_playlist(body: &str) -> Option<m3u8_rs::MediaPlaylist> {
+pub(crate) fn resolve_master_playlist_url(master_url: &str, body: &str) -> Option<String> {
+    let base_url = Url::parse(master_url).ok()?;
+    let Playlist::MasterPlaylist(master) = parse_playlist_res(body.as_bytes()).ok()? else {
+        return None;
+    };
+
+    let mut best: Option<(u8, u64, String)> = None;
+    for variant in &master.variants {
+        if !variant.is_i_frame && is_supported_audio_codec(variant.codecs.as_deref()) {
+            let rank = audio_codec_preference_rank(variant.codecs.as_deref());
+            let bw = variant.average_bandwidth.unwrap_or(variant.bandwidth);
+            if best
+                .as_ref()
+                .is_none_or(|(best_rank, best_bw, _)| (rank, bw) > (*best_rank, *best_bw))
+            {
+                let audio_uri = variant
+                    .audio
+                    .as_deref()
+                    .and_then(|group_id| find_audio_alternative_uri(&master.alternatives, group_id))
+                    .unwrap_or(variant.uri.as_str());
+                if let Ok(resolved) = base_url.join(audio_uri) {
+                    best = Some((rank, bw, resolved.into()));
+                }
+            }
+        }
+    }
+
+    best.map(|(_, _, url)| url).or_else(|| {
+        master
+            .alternatives
+            .iter()
+            .find(|alt| alt.media_type == AlternativeMediaType::Audio && alt.uri.is_some())
+            .and_then(|alt| alt.uri.as_deref())
+            .and_then(|uri| base_url.join(uri).ok().map(Into::into))
+    })
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn parse_media_playlist(body: &str) -> Option<MediaPlaylist> {
     let parsed = parse_playlist_res(body.as_bytes()).ok()?;
     let Playlist::MediaPlaylist(playlist) = parsed else {
         return None;
@@ -185,6 +345,25 @@ fn resolve_segment_uri(base_url: Option<&Url>, uri: &str) -> Option<String> {
     Some(parsed.into())
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
+fn resolve_segment_byte_range(
+    raw: Option<&ByteRange>,
+    url: &str,
+    default_offset: Option<u64>,
+    last_end_by_url: &mut HashMap<String, u64>,
+) -> Option<Option<HlsByteRange>> {
+    let Some(raw_range) = raw else {
+        return Some(None);
+    };
+    let implicit_offset =
+        default_offset.or_else(|| last_end_by_url.get(url).and_then(|end| end.checked_add(1)));
+    let resolved = resolve_byte_range(raw_range, implicit_offset)?;
+    last_end_by_url.insert(url.to_string(), resolved.end);
+    Some(Some(resolved))
+}
+
+/// Parses a VOD HLS media playlist into resolved segments, rejecting live or
+/// unsupported DRM playlists.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn parse_vod_playlist(
     playlist_url: &str,
@@ -203,7 +382,11 @@ pub(crate) fn parse_vod_playlist(
     let playlist = parse_media_playlist(body)?;
 
     let mut init_segment: Option<HlsSegment> = None;
-    let mut has_cenc_key = false;
+    let mut has_cenc_key = has_raw_drm_key_tag(body);
+    let has_widevine_tag = has_raw_widevine_key_tag(body);
+    if has_cenc_key && !allow_cenc_ctr {
+        return None;
+    }
     let mut media_segments = Vec::with_capacity(playlist.segments.len());
     let mut last_end_by_url: HashMap<String, u64> = HashMap::new();
 
@@ -212,10 +395,10 @@ pub(crate) fn parse_vod_playlist(
             return None;
         }
         if let Some(ref key) = segment.key {
-            if !is_supported_key_method(&key.method, allow_cenc_ctr) {
+            if !is_supported_key_method(key, allow_cenc_ctr, has_widevine_tag) {
                 return None;
             }
-            if is_cenc_ctr_method(&key.method) {
+            if is_cenc_method(&key.method) {
                 has_cenc_key = true;
             }
         }
@@ -224,14 +407,12 @@ pub(crate) fn parse_vod_playlist(
                 return None;
             }
             let init_url = resolve_segment_uri(base_url.as_ref(), &map.uri)?;
-            let byte_range = match map.byte_range {
-                Some(ref raw) => {
-                    let resolved = resolve_byte_range(raw, Some(0))?;
-                    last_end_by_url.insert(init_url.clone(), resolved.end);
-                    Some(resolved)
-                }
-                None => None,
-            };
+            let byte_range = resolve_segment_byte_range(
+                map.byte_range.as_ref(),
+                &init_url,
+                Some(0),
+                &mut last_end_by_url,
+            )?;
             init_segment = Some(HlsSegment {
                 url: init_url,
                 byte_range,
@@ -239,17 +420,12 @@ pub(crate) fn parse_vod_playlist(
         }
 
         let seg_url = resolve_segment_uri(base_url.as_ref(), &segment.uri)?;
-        let byte_range = match segment.byte_range {
-            Some(ref raw) => {
-                let implicit_offset = last_end_by_url
-                    .get(&seg_url)
-                    .and_then(|end| end.checked_add(1));
-                let resolved = resolve_byte_range(raw, implicit_offset)?;
-                last_end_by_url.insert(seg_url.clone(), resolved.end);
-                Some(resolved)
-            }
-            None => None,
-        };
+        let byte_range = resolve_segment_byte_range(
+            segment.byte_range.as_ref(),
+            &seg_url,
+            None,
+            &mut last_end_by_url,
+        )?;
         media_segments.push(HlsSegment {
             url: seg_url,
             byte_range,
@@ -287,8 +463,9 @@ fn finalize_hls_cache_state(
     if let Some((chunk_idx, data)) = trailing {
         cache_state.store.write_chunk_arc(chunk_idx, data)?;
     }
-    if let Ok(len) = cache_state.store.file_len() {
-        cache_state.store.meta.total_size = Some(len);
+    match cache_state.store.file_len() {
+        Ok(len) => cache_state.store.meta.total_size = Some(len),
+        Err(err) => warn!("Failed to read finalized HLS cache file length: {:?}", err),
     }
     cache_state.store.meta.check_complete();
     if cache_state.store.meta.complete {
@@ -376,15 +553,7 @@ fn should_stop_hls_download(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_vod_segments(
-    client: &Client,
-    url: &str,
-    allow_cenc_ctr: bool,
-) -> Option<Vec<HlsSegment>> {
-    if let Some(inline_body) = decode_base64_hls_manifest(url) {
-        return parse_vod_playlist(url, &inline_body, allow_cenc_ctr);
-    }
-
+async fn fetch_playlist_text(client: &Client, url: &str) -> Option<String> {
     let response = match client
         .get(url)
         .header(USER_AGENT, DEFAULT_USER_AGENT)
@@ -405,14 +574,29 @@ async fn fetch_vod_segments(
         }
     };
 
-    let body = match response.text().await {
-        Ok(text) => text,
+    match response.text().await {
+        Ok(text) => Some(text),
         Err(err) => {
             warn!("Failed to read HLS playlist text, falling back: {}", err);
-            return None;
+            None
         }
-    };
+    }
+}
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn fetch_vod_segments(
+    client: &Client,
+    url: &str,
+    allow_cenc_ctr: bool,
+) -> Option<Vec<HlsSegment>> {
+    let body = match decode_base64_hls_manifest(url) {
+        Some(inline_body) => inline_body,
+        None => fetch_playlist_text(client, url).await?,
+    };
+    if let Some(media_url) = resolve_master_playlist_url(url, &body) {
+        let media_body = fetch_playlist_text(client, &media_url).await?;
+        return parse_vod_playlist(&media_url, &media_body, allow_cenc_ctr);
+    }
     parse_vod_playlist(url, &body, allow_cenc_ctr)
 }
 
@@ -522,14 +706,10 @@ async fn try_run_hls_downloader(
     on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
 ) -> bool {
     let client = Client::new();
-    let allow_cenc_ctr = shared
-        .state
-        .lock()
-        .unwrap()
-        .store
-        .meta
-        .decryption_key_hash
-        .is_some();
+    let allow_cenc_ctr = {
+        let cache_state = shared.state.lock().unwrap();
+        cache_state.allow_encrypted || cache_state.store.meta.decryption_key_hash.is_some()
+    };
     let Some(segments) = fetch_vod_segments(&client, url, allow_cenc_ctr).await else {
         if url.trim_start().to_ascii_lowercase().starts_with("data:") {
             record_fatal_error(

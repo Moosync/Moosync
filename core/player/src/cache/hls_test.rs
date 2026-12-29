@@ -12,7 +12,10 @@ use wiremock::{
 
 use super::{
     downloader::{CacheDownloader, ChunkCacheSession},
-    hls::{HlsByteRange, HlsCacheDownloader, HlsSegment, is_hls_url, parse_vod_playlist},
+    hls::{
+        HlsByteRange, HlsCacheDownloader, HlsSegment, is_hls_url, parse_vod_playlist,
+        resolve_master_playlist_url,
+    },
     reader::CachedHttpReader,
     sparse_file::hash_key,
 };
@@ -620,4 +623,48 @@ fn test_hls_cache_downloader_caches_inline_base64_cenc_ctr_playlist() {
         output,
         [init_bytes.as_slice(), seg0_bytes.as_slice()].concat()
     );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_resolve_master_playlist_url_picks_best_decodable_audio_variant() {
+    let master_url = "https://cdn.example.com/master.m3u8";
+    let body = "\
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio-hi\",NAME=\"Stereo\",DEFAULT=YES,URI=\"audio_hi.m3u8\"
+#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.5\"
+low.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=512000,CODECS=\"ac-4\"
+unsupported.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS=\"mp4a.40.2\",AUDIO=\"audio-hi\"
+main.m3u8
+";
+
+    let resolved = resolve_master_playlist_url(master_url, body);
+
+    assert_eq!(
+        resolved.as_deref(),
+        Some("https://cdn.example.com/audio_hi.m3u8")
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_parse_vod_playlist_sample_aes_requires_allow_encrypted() {
+    let url = "https://cdn.example.com/stream.m3u8";
+    let body = "\
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"data:text/plain;base64,AAAA\",KEYFORMAT=\"urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\"
+#EXT-X-MAP:URI=\"init.mp4\"
+#EXTINF:5.0,
+seg0.m4s
+#EXT-X-ENDLIST
+";
+
+    let disallowed = parse_vod_playlist(url, body, false);
+    let allowed = parse_vod_playlist(url, body, true);
+
+    assert!(disallowed.is_none());
+    assert_eq!(allowed.unwrap().len(), 2);
 }

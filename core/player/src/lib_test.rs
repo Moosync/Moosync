@@ -2052,6 +2052,7 @@ async fn test_set_song_src_persists_playback_url_with_ttl_and_duration() {
                 expires_at: Some(Default::default()),
                 decryption_key: Some("key-123".to_string()),
                 cache_key: Some("cache-abc".to_string()),
+                widevine: None,
             };
             if let Some(ts) = resp.expires_at.as_mut() {
                 ts.seconds = 4_102_444_800;
@@ -3569,4 +3570,77 @@ async fn test_resolve_and_prequeue_next_uses_fallback_and_persists_url() {
             .map(|pb| pb.url),
         Some("https://example.com/fallback_prequeue.m3u8".to_string())
     );
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_widevine_consent_required_pauses_without_skipping() {
+    struct ConsentRequiredPlayer;
+
+    #[async_trait]
+    impl AudioPlayerContext for ConsentRequiredPlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "consent-mock" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, _src: &crate::source::ValidSrc<'_>) -> bool { true }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            _src: crate::source::ValidSrc<'a>,
+            _events_tx: tokio::sync::mpsc::UnboundedSender<
+                extensions_proto::moosync::types::player_event::Event,
+            >,
+        ) -> Result<(), PlayerError> {
+            Err(PlayerError::WidevineConsentRequired)
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+            Ok(PlayerState::Stopped)
+        }
+    }
+
+    let handler = PlayerHandler::new_with_contexts(
+        vec![Arc::new(ConsentRequiredPlayer)],
+        Box::new(DummyPersistContext {}),
+    );
+    let mut first = create_mock_song("wv_1", "Track 1");
+    first.song.as_mut().unwrap().playback_url = Some(PlaybackUrl {
+        url: "https://example.com/track1.m4a".to_string(),
+        ..Default::default()
+    });
+    let mut second = create_mock_song("wv_2", "Track 2");
+    second.song.as_mut().unwrap().playback_url = Some(PlaybackUrl {
+        url: "https://example.com/track2.m4a".to_string(),
+        ..Default::default()
+    });
+
+    handler.play_now(vec![first, second]).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    assert_eq!(handler.player_data.get_current_idx(), 0);
+    assert!(!handler.player_data.is_playing());
 }

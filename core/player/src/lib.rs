@@ -28,6 +28,7 @@ mod source_test;
 
 use std::{
     collections::HashSet,
+    env,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -47,6 +48,7 @@ pub use player_data_ext::PlayerDataExt;
 pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
 use prefetch::PrefetchHandler;
+pub use rodio::widevine::{CdmSource, CdmStatus, WidevineError, WidevineManager};
 use songs_proto::moosync::types::Song;
 use source::get_valid_src;
 pub use source::{FallbackResolution, SourceResolver};
@@ -193,6 +195,7 @@ pub struct PlayerHandler {
     resolve_next_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>,
     fallback_state: FallbackState,
     pub(crate) prefetch: PrefetchHandler,
+    widevine: Arc<WidevineManager>,
     transition_seq: AtomicU64,
     consecutive_load_failures: AtomicU32,
 }
@@ -228,19 +231,38 @@ pub(crate) fn should_enable_dummy_player() -> bool {
 impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
-        let mut contexts: Vec<Arc<dyn AudioPlayerContext>> =
-            vec![Arc::new(RodioPlayerContext::new())];
+        let rodio_ctx = RodioPlayerContext::new_with_data_dir(data_dir.clone());
+        let widevine = rodio_ctx.widevine();
+        let mut contexts: Vec<Arc<dyn AudioPlayerContext>> = vec![Arc::new(rodio_ctx)];
         #[cfg(any(test, debug_assertions))]
         if should_enable_dummy_player() {
             contexts.push(Arc::new(DummyAudioPlayerContext::new()));
         }
-        Self::new_with_contexts(contexts, Box::new(FilePersist::new(data_dir)))
+        Self::new_with_contexts_and_widevine(
+            contexts,
+            Box::new(FilePersist::new(data_dir)),
+            widevine,
+        )
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new_with_contexts(
         contexts: Vec<Arc<dyn AudioPlayerContext>>,
         persist_context: Box<dyn PersistContext>,
+    ) -> Arc<Self> {
+        let widevine = WidevineManager::new(
+            env::temp_dir().join("moosync_widevine"),
+            #[cfg(target_os = "android")]
+            None,
+        );
+        Self::new_with_contexts_and_widevine(contexts, persist_context, widevine)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new_with_contexts_and_widevine(
+        contexts: Vec<Arc<dyn AudioPlayerContext>>,
+        persist_context: Box<dyn PersistContext>,
+        widevine: Arc<WidevineManager>,
     ) -> Arc<Self> {
         let player_data = PlayerDataState::new(persist_context);
         let autoplay = AutoplayHandler::new_with_queue(player_data.get_autoplay_queue());
@@ -268,6 +290,7 @@ impl PlayerHandler {
             resolve_next_rx: Mutex::new(Some(resolve_next_rx)),
             fallback_state: FallbackState::default(),
             prefetch,
+            widevine,
             transition_seq: AtomicU64::new(0),
             consecutive_load_failures: AtomicU32::new(0),
         });
@@ -318,6 +341,11 @@ impl PlayerHandler {
 
         ph
     }
+
+    /// Returns the shared [`WidevineManager`] for CDM discovery, download, and
+    /// status events.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn widevine(&self) -> Arc<WidevineManager> { Arc::clone(&self.widevine) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn add_context(&self, context: Arc<dyn AudioPlayerContext>) {
@@ -630,6 +658,11 @@ impl PlayerHandler {
                         self.reset_consecutive_load_failures();
                         return Ok(());
                     }
+                    Err(PlayerError::WidevineConsentRequired) => {
+                        tracing::info!("Pausing playback while waiting for Widevine CDM consent");
+                        self.stop_and_pause_state().await;
+                        return Err(PlayerError::WidevineConsentRequired);
+                    }
                     Err(err) => {
                         tracing::error!("Failed to play loaded song: {:?}", err);
                         if !self.handle_song_load_failure(seq).await {
@@ -638,6 +671,11 @@ impl PlayerHandler {
                     }
                 },
                 Ok(false) => return Ok(()),
+                Err(PlayerError::WidevineConsentRequired) => {
+                    tracing::info!("Pausing playback while waiting for Widevine CDM consent");
+                    self.stop_and_pause_state().await;
+                    return Err(PlayerError::WidevineConsentRequired);
+                }
                 Err(err) => {
                     tracing::error!("Failed to load song: {:?}", err);
                     if !self.handle_song_load_failure(seq).await {
@@ -659,14 +697,22 @@ impl PlayerHandler {
             let restore_pos = Self::should_restore_position(&song, resume_pos);
             self.player_data
                 .emit_player_event(Event::Loading(LoadingEvent {}));
-            if let Err(e) = self.set_song_src(&song).await {
-                if self.handle_song_load_failure(seq).await {
-                    return self.load_and_play_current_with_skip(seq).await;
+            match self.set_song_src(&song).await {
+                Ok(()) => {}
+                Err(PlayerError::WidevineConsentRequired) => {
+                    tracing::info!("Pausing playback while waiting for Widevine CDM consent");
+                    self.stop_and_pause_state().await;
+                    return Err(PlayerError::WidevineConsentRequired);
                 }
-                return Err(PlayerError::PlaybackUrlResolutionFailed(format!(
-                    "Failed to load song on play: {:?}",
-                    e
-                )));
+                Err(e) => {
+                    if self.handle_song_load_failure(seq).await {
+                        return self.load_and_play_current_with_skip(seq).await;
+                    }
+                    return Err(PlayerError::PlaybackUrlResolutionFailed(format!(
+                        "Failed to load song on play: {:?}",
+                        e
+                    )));
+                }
             }
             if !self.is_transition_current(seq) {
                 return Ok(());
@@ -1182,9 +1228,13 @@ impl Plugin for PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn init(context: &PluginContext) -> Arc<Self> {
         #[cfg(target_os = "android")]
-        let rodio_ctx = RodioPlayerContext::new_with_android(context.android_context.clone());
+        let rodio_ctx = RodioPlayerContext::new_with_android(
+            context.data_dir.clone(),
+            context.android_context.clone(),
+        );
         #[cfg(not(target_os = "android"))]
-        let rodio_ctx = RodioPlayerContext::new();
+        let rodio_ctx = RodioPlayerContext::new_with_data_dir(context.data_dir.clone());
+        let widevine = rodio_ctx.widevine();
 
         let mut contexts: Vec<Arc<dyn AudioPlayerContext>> = vec![Arc::new(rodio_ctx)];
         #[cfg(any(test, debug_assertions))]
@@ -1192,9 +1242,10 @@ impl Plugin for PlayerHandler {
             contexts.push(Arc::new(DummyAudioPlayerContext::new()));
         }
 
-        let ph = PlayerHandler::new_with_contexts(
+        let ph = PlayerHandler::new_with_contexts_and_widevine(
             contexts,
             Box::new(FilePersist::new(context.data_dir.clone())),
+            widevine,
         );
 
         let ph_worker = ph.clone();

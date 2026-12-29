@@ -130,6 +130,19 @@ kt_android_local_test(
     ],
 )
 
+kt_android_local_test(
+    name = "widevine_decoder_kt_test",
+    srcs = ["test/app/moosync/android/drm/WidevineDecoderTest.kt"],
+    custom_package = "app.moosync.android",
+    manifest = "AndroidManifest.xml",
+    resource_files = glob(["res/**"]),
+    test_class = "app.moosync.android.drm.WidevineDecoderTest",
+    deps = [
+        ":moosync_kt",
+        "@maven//:junit_junit",
+    ],
+)
+
 test_suite(
     name = "android_tests",
     tests = [
@@ -140,6 +153,7 @@ test_suite(
         ":scanner_kt_test",
         ":updater_kt_test",
         ":webview_login_activity_test",
+        ":widevine_decoder_kt_test",
     ],
 )
 

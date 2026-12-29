@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use std::ffi::c_void;
 use std::{
     collections::{HashMap, HashSet},
     io::{self, Read, Write},
@@ -8,6 +10,7 @@ use std::{
 #[cfg(target_os = "linux")]
 use gtk::{
     PackType,
+    glib::object::ObjectType,
     prelude::{BoxExt, WidgetExt},
 };
 use oauth::webview::{
@@ -19,15 +22,16 @@ use serde::Deserialize;
 #[cfg(target_os = "linux")]
 use tao::platform::unix::WindowExtUnix;
 use tao::{
-    dpi::{LogicalPosition, LogicalSize},
+    dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::run_return::EventLoopExtRunReturn,
     window::{Window, WindowBuilder},
 };
 use tempdir::TempDir;
+use tracing::{debug, error, trace, warn};
 use url::Url;
-use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
+use wry::{Error as WryError, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 #[cfg(target_os = "linux")]
 use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
 
@@ -176,13 +180,13 @@ fn write_result(result: &WebviewLoginResult) -> i32 {
         Ok(json) => {
             let mut stdout = io::stdout().lock();
             if let Err(err) = writeln!(stdout, "{json}").and_then(|()| stdout.flush()) {
-                tracing::error!("Failed to write WebView result to stdout: {:?}", err);
+                error!("Failed to write WebView result to stdout: {:?}", err);
                 return 1;
             }
             0
         }
         Err(err) => {
-            tracing::error!("Failed to serialize WebView result: {:?}", err);
+            error!("Failed to serialize WebView result: {:?}", err);
             1
         }
     }
@@ -238,19 +242,23 @@ fn capture_cookies(
                     }
                 }
                 Err(err) => {
-                    tracing::debug!("Failed to read cookies for '{}': {:?}", origin, err);
+                    debug!("Failed to read cookies for '{}': {:?}", origin, err);
                 }
             }
         } else {
-            tracing::warn!("Skipping invalid cookie origin '{}'", origin);
+            warn!("Skipping invalid cookie origin '{}'", origin);
         }
     }
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn trigger_js_capture(login_webview: &WebView, current_url: &str, spec: &WebviewLoginSpec) {
-    let Ok(origin) = normalize_origin(current_url) else {
-        return;
+    let origin = match normalize_origin(current_url) {
+        Ok(origin) => origin,
+        Err(err) => {
+            trace!("Skipping JS capture for non-origin URL '{current_url}': {err:?}");
+            return;
+        }
     };
     if let Some(script) = build_storage_capture_script(
         &origin,
@@ -259,7 +267,7 @@ fn trigger_js_capture(login_webview: &WebView, current_url: &str, spec: &Webview
         "window.ipc.postMessage(payload)",
     ) && let Err(err) = login_webview.evaluate_script(&script)
     {
-        tracing::debug!("Failed to evaluate storage capture script: {:?}", err);
+        debug!("Failed to evaluate storage capture script: {:?}", err);
     }
 }
 
@@ -270,7 +278,7 @@ fn update_toolbar(toolbar: &WebView, current_url: &str, captured_count: usize, t
         "window.moosyncUpdateToolbar && window.moosyncUpdateToolbar({url_json}, {captured_count}, {total_count});"
     );
     if let Err(err) = toolbar.evaluate_script(&script) {
-        tracing::trace!("Failed to update toolbar WebView: {:?}", err);
+        trace!("Failed to update toolbar WebView: {:?}", err);
     }
 }
 
@@ -302,11 +310,8 @@ fn is_allowed_navigation(url: &str) -> bool {
 
 #[cfg(target_os = "linux")]
 #[tracing::instrument(level = "debug", skip_all)]
-fn build_child_webview(
-    builder: WebViewBuilder<'_>,
-    window: &Window,
-) -> Result<WebView, wry::Error> {
-    let vbox = window.default_vbox().ok_or(wry::Error::MessageSender)?;
+fn build_child_webview(builder: WebViewBuilder<'_>, window: &Window) -> Result<WebView, WryError> {
+    let vbox = window.default_vbox().ok_or(WryError::MessageSender)?;
     builder.build_gtk(vbox)
 }
 
@@ -314,7 +319,7 @@ fn build_child_webview(
 #[tracing::instrument(level = "debug", skip_all)]
 fn configure_toolbar_layout(toolbar_webview: &WebView, window: &Window) {
     let Some(vbox) = window.default_vbox() else {
-        tracing::error!("WebView window missing default GTK vbox for toolbar layout");
+        error!("WebView window missing default GTK vbox for toolbar layout");
         return;
     };
     let widget = toolbar_webview.webview();
@@ -324,15 +329,246 @@ fn configure_toolbar_layout(toolbar_webview: &WebView, window: &Window) {
     vbox.set_child_packing(&widget, false, true, 0, PackType::Start);
 }
 
+#[cfg(target_os = "linux")]
+const WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER: i32 = 2;
+
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    fn webkit_web_view_get_settings(web_view: *mut c_void) -> *mut c_void;
+    fn webkit_settings_set_hardware_acceleration_policy(settings: *mut c_void, policy: i32);
+}
+
+/// Disables WebKitGTK hardware-accelerated compositing to avoid runaway
+/// `ThreadedCompositor` memory growth on complex login pages.
+#[cfg(target_os = "linux")]
+#[tracing::instrument(level = "debug", skip_all)]
+fn disable_hardware_acceleration(webview: &WebView) {
+    let widget = webview.webview();
+    unsafe {
+        let settings = webkit_web_view_get_settings(widget.as_ptr().cast::<c_void>());
+        if settings.is_null() {
+            warn!("WebKitWebView returned null settings");
+            return;
+        }
+        webkit_settings_set_hardware_acceleration_policy(
+            settings,
+            WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER,
+        );
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 #[tracing::instrument(level = "debug", skip_all)]
-fn build_child_webview(
-    builder: WebViewBuilder<'_>,
-    window: &Window,
-) -> Result<WebView, wry::Error> {
+fn build_child_webview(builder: WebViewBuilder<'_>, window: &Window) -> Result<WebView, WryError> {
     builder.build_as_child(window)
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
+fn send_user_event(proxy: &EventLoopProxy<UserEvent>, event: UserEvent) {
+    if let Err(err) = proxy.send_event(event) {
+        trace!("WebView event loop closed before delivering event: {err:?}");
+    }
+}
+
+/// Builds and initializes the top toolbar WebView displaying URL and capture
+/// controls.
+#[tracing::instrument(level = "debug", skip_all)]
+fn build_toolbar_webview(
+    spec: &WebviewLoginSpec,
+    window: &Window,
+    toolbar_proxy: EventLoopProxy<UserEvent>,
+) -> Result<WebView, String> {
+    let toolbar_builder = WebViewBuilder::new()
+        .with_bounds(rect_for(0.0, 0.0, DEFAULT_WIDTH, TOOLBAR_HEIGHT))
+        .with_ipc_handler(move |request| match request.body().as_str() {
+            "cancel" => send_user_event(&toolbar_proxy, UserEvent::Cancel),
+            "capture" => send_user_event(&toolbar_proxy, UserEvent::ManualCapture),
+            _ => {}
+        });
+    #[cfg(target_os = "linux")]
+    let toolbar_builder = toolbar_builder.with_visible(false);
+    #[cfg(not(target_os = "linux"))]
+    let toolbar_builder = toolbar_builder.with_html(build_toolbar_html(spec));
+
+    let toolbar_webview = build_child_webview(toolbar_builder, window)
+        .map_err(|err| format!("Failed to create WebView toolbar: {err}"))?;
+
+    #[cfg(target_os = "linux")]
+    {
+        configure_toolbar_layout(&toolbar_webview, window);
+        disable_hardware_acceleration(&toolbar_webview);
+        toolbar_webview.set_visible(true).map_err(|err| {
+            error!("Failed to show WebView toolbar: {:?}", err);
+            format!("Failed to show WebView toolbar: {err}")
+        })?;
+        toolbar_webview
+            .load_html(&build_toolbar_html(spec))
+            .map_err(|err| {
+                error!("Failed to load WebView toolbar HTML: {:?}", err);
+                format!("Failed to load WebView toolbar HTML: {err}")
+            })?;
+    }
+
+    Ok(toolbar_webview)
+}
+
+/// Builds and initializes the main login WebView bound to an isolated profile.
+#[tracing::instrument(level = "debug", skip_all)]
+fn build_login_webview(
+    spec: &WebviewLoginSpec,
+    window: &Window,
+    web_context: &mut WebContext,
+    nav_proxy: EventLoopProxy<UserEvent>,
+    load_proxy: EventLoopProxy<UserEvent>,
+    ipc_proxy: EventLoopProxy<UserEvent>,
+) -> Result<WebView, String> {
+    let spec_for_nav = spec.clone();
+    let mut login_builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_bounds(rect_for(
+            0.0,
+            TOOLBAR_HEIGHT,
+            DEFAULT_WIDTH,
+            DEFAULT_HEIGHT - TOOLBAR_HEIGHT,
+        ))
+        .with_devtools(cfg!(debug_assertions))
+        .with_navigation_handler(move |url| {
+            send_user_event(&nav_proxy, UserEvent::UrlChanged(url.clone()));
+            if is_completion_url(&url, &spec_for_nav) {
+                send_user_event(&nav_proxy, UserEvent::CompletionUrlReached(url));
+                return false;
+            }
+            is_allowed_navigation(&url)
+        })
+        .with_on_page_load_handler(move |event, _url| {
+            if matches!(event, PageLoadEvent::Finished) {
+                send_user_event(&load_proxy, UserEvent::PageLoaded);
+            }
+        })
+        .with_ipc_handler(move |request| {
+            send_user_event(
+                &ipc_proxy,
+                UserEvent::StorageCaptured(request.body().clone()),
+            );
+        });
+    #[cfg(target_os = "linux")]
+    {
+        login_builder = login_builder.with_visible(false);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        login_builder = login_builder.with_url(&spec.login_url);
+    }
+
+    if let Some(ref user_agent) = spec.user_agent {
+        login_builder = login_builder.with_user_agent(user_agent);
+    }
+
+    let login_webview = build_child_webview(login_builder, window)
+        .map_err(|err| format!("Failed to create login WebView: {err}"))?;
+
+    #[cfg(target_os = "linux")]
+    {
+        disable_hardware_acceleration(&login_webview);
+        login_webview.set_visible(true).map_err(|err| {
+            error!("Failed to show login WebView: {:?}", err);
+            format!("Failed to show login WebView: {err}")
+        })?;
+        login_webview.load_url(&spec.login_url).map_err(|err| {
+            error!("Failed to load login URL: {:?}", err);
+            format!("Failed to load login URL: {err}")
+        })?;
+    }
+
+    Ok(login_webview)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn spawn_capture_poller(poll_proxy: EventLoopProxy<UserEvent>) {
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            if poll_proxy.send_event(UserEvent::PollCapture).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn handle_window_resize(
+    window: &Window,
+    toolbar_webview: &WebView,
+    login_webview: &WebView,
+    size: PhysicalSize<u32>,
+) {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let scale = window.scale_factor();
+        let logical_w = (size.width as f64) / scale;
+        let logical_h = (size.height as f64) / scale;
+        if let Err(err) = toolbar_webview.set_bounds(rect_for(0.0, 0.0, logical_w, TOOLBAR_HEIGHT))
+        {
+            debug!("Failed to resize toolbar WebView: {:?}", err);
+        }
+        if let Err(err) = login_webview.set_bounds(rect_for(
+            0.0,
+            TOOLBAR_HEIGHT,
+            logical_w,
+            logical_h - TOOLBAR_HEIGHT,
+        )) {
+            debug!("Failed to resize login WebView: {:?}", err);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    let _ = (window, toolbar_webview, login_webview, size);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn record_captured_entries(
+    raw_json: &str,
+    captured: &mut HashMap<String, CapturedKeyRecord>,
+) -> bool {
+    let payload = match serde_json::from_str::<StoragePayload>(raw_json) {
+        Ok(payload) => payload,
+        Err(err) => {
+            debug!("Ignoring malformed WebView storage capture payload: {err:?}");
+            return false;
+        }
+    };
+    for entry in payload.entries {
+        if !entry.value.is_empty() {
+            let map_key = format!(
+                "{:?}:{}:{:?}:{:?}:{}",
+                entry.storage, entry.origin, entry.database, entry.store, entry.key
+            );
+            captured.insert(map_key, entry);
+        }
+    }
+    true
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn completed_result(
+    final_url: String,
+    captured: &HashMap<String, CapturedKeyRecord>,
+) -> WebviewLoginResult {
+    WebviewLoginResult::Completed {
+        final_url,
+        captured_keys: captured.values().cloned().collect(),
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn should_auto_complete(
+    spec: &WebviewLoginSpec,
+    captured: &HashMap<String, CapturedKeyRecord>,
+) -> bool {
+    let total_keys = spec.allowed_keys.len();
+    spec.auto_complete_on_keys && total_keys > 0 && captured.len() >= total_keys
+}
+
+/// Runs the interactive desktop login window until sign-in completes or is
+/// cancelled.
 #[tracing::instrument(level = "debug", skip_all)]
 fn run_login_window(spec: WebviewLoginSpec) -> WebviewLoginResult {
     let temp_dir = match TempDir::new("moosync_webview_login") {
@@ -359,84 +595,25 @@ fn run_login_window(spec: WebviewLoginSpec) -> WebviewLoginResult {
         }
     };
 
-    let toolbar_proxy = event_loop.create_proxy();
-    let toolbar_builder = WebViewBuilder::new()
-        .with_html(build_toolbar_html(&spec))
-        .with_bounds(rect_for(0.0, 0.0, DEFAULT_WIDTH, TOOLBAR_HEIGHT))
-        .with_ipc_handler(move |request| match request.body().as_str() {
-            "cancel" => {
-                let _ = toolbar_proxy.send_event(UserEvent::Cancel);
-            }
-            "capture" => {
-                let _ = toolbar_proxy.send_event(UserEvent::ManualCapture);
-            }
-            _ => {}
-        });
-    let toolbar_webview = match build_child_webview(toolbar_builder, &window) {
+    let toolbar_webview = match build_toolbar_webview(&spec, &window, event_loop.create_proxy()) {
         Ok(view) => view,
-        Err(err) => {
-            return WebviewLoginResult::Failed {
-                message: format!("Failed to create WebView toolbar: {err}"),
-            };
-        }
+        Err(message) => return WebviewLoginResult::Failed { message },
     };
-    #[cfg(target_os = "linux")]
-    configure_toolbar_layout(&toolbar_webview, &window);
 
     let mut web_context = WebContext::new(Some(temp_dir.path().to_path_buf()));
-    let nav_proxy = event_loop.create_proxy();
-    let load_proxy = event_loop.create_proxy();
-    let ipc_proxy = event_loop.create_proxy();
-    let spec_for_nav = spec.clone();
-
-    let mut login_builder = WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_url(&spec.login_url)
-        .with_bounds(rect_for(
-            0.0,
-            TOOLBAR_HEIGHT,
-            DEFAULT_WIDTH,
-            DEFAULT_HEIGHT - TOOLBAR_HEIGHT,
-        ))
-        .with_devtools(cfg!(debug_assertions))
-        .with_navigation_handler(move |url| {
-            let _ = nav_proxy.send_event(UserEvent::UrlChanged(url.clone()));
-            if is_completion_url(&url, &spec_for_nav) {
-                let _ = nav_proxy.send_event(UserEvent::CompletionUrlReached(url));
-                return false;
-            }
-            is_allowed_navigation(&url)
-        })
-        .with_on_page_load_handler(move |event, _url| {
-            if matches!(event, PageLoadEvent::Finished) {
-                let _ = load_proxy.send_event(UserEvent::PageLoaded);
-            }
-        })
-        .with_ipc_handler(move |request| {
-            let _ = ipc_proxy.send_event(UserEvent::StorageCaptured(request.body().clone()));
-        });
-
-    if let Some(ref user_agent) = spec.user_agent {
-        login_builder = login_builder.with_user_agent(user_agent);
-    }
-
-    let login_webview = match build_child_webview(login_builder, &window) {
+    let login_webview = match build_login_webview(
+        &spec,
+        &window,
+        &mut web_context,
+        event_loop.create_proxy(),
+        event_loop.create_proxy(),
+        event_loop.create_proxy(),
+    ) {
         Ok(view) => view,
-        Err(err) => {
-            return WebviewLoginResult::Failed {
-                message: format!("Failed to create login WebView: {err}"),
-            };
-        }
+        Err(message) => return WebviewLoginResult::Failed { message },
     };
 
-    let poll_proxy = event_loop.create_proxy();
-    thread::spawn(move || {
-        loop {
-            thread::sleep(Duration::from_secs(1));
-            if poll_proxy.send_event(UserEvent::PollCapture).is_err() {
-                break;
-            }
-        }
-    });
+    spawn_capture_poller(event_loop.create_proxy());
 
     let mut current_url = spec.login_url.clone();
     let mut captured: HashMap<String, CapturedKeyRecord> = HashMap::new();
@@ -457,27 +634,7 @@ fn run_login_window(spec: WebviewLoginSpec) -> WebviewLoginResult {
                 event: WindowEvent::Resized(size),
                 ..
             } => {
-                #[cfg(not(target_os = "linux"))]
-                {
-                    let scale = window.scale_factor();
-                    let logical_w = (size.width as f64) / scale;
-                    let logical_h = (size.height as f64) / scale;
-                    if let Err(err) =
-                        toolbar_webview.set_bounds(rect_for(0.0, 0.0, logical_w, TOOLBAR_HEIGHT))
-                    {
-                        tracing::debug!("Failed to resize toolbar WebView: {:?}", err);
-                    }
-                    if let Err(err) = login_webview.set_bounds(rect_for(
-                        0.0,
-                        TOOLBAR_HEIGHT,
-                        logical_w,
-                        logical_h - TOOLBAR_HEIGHT,
-                    )) {
-                        tracing::debug!("Failed to resize login WebView: {:?}", err);
-                    }
-                }
-                #[cfg(target_os = "linux")]
-                let _ = size;
+                handle_window_resize(&window, &toolbar_webview, &login_webview, size);
             }
             Event::UserEvent(user_event) => match user_event {
                 UserEvent::UrlChanged(url) => {
@@ -488,39 +645,16 @@ fn run_login_window(spec: WebviewLoginSpec) -> WebviewLoginResult {
                     capture_cookies(&login_webview, &spec, &mut captured);
                     trigger_js_capture(&login_webview, &current_url, &spec);
                     update_toolbar(&toolbar_webview, &current_url, captured.len(), total_keys);
-                    if spec.auto_complete_on_keys && total_keys > 0 && captured.len() >= total_keys
-                    {
-                        final_result = WebviewLoginResult::Completed {
-                            final_url: current_url.clone(),
-                            captured_keys: captured.values().cloned().collect(),
-                        };
+                    if should_auto_complete(&spec, &captured) {
+                        final_result = completed_result(current_url.clone(), &captured);
                         *control_flow = ControlFlow::Exit;
                     }
                 }
                 UserEvent::StorageCaptured(raw_json) => {
-                    if let Ok(payload) = serde_json::from_str::<StoragePayload>(&raw_json) {
-                        for entry in payload.entries {
-                            if !entry.value.is_empty() {
-                                let map_key = format!(
-                                    "{:?}:{}:{:?}:{:?}:{}",
-                                    entry.storage,
-                                    entry.origin,
-                                    entry.database,
-                                    entry.store,
-                                    entry.key
-                                );
-                                captured.insert(map_key, entry);
-                            }
-                        }
+                    if record_captured_entries(&raw_json, &mut captured) {
                         update_toolbar(&toolbar_webview, &current_url, captured.len(), total_keys);
-                        if spec.auto_complete_on_keys
-                            && total_keys > 0
-                            && captured.len() >= total_keys
-                        {
-                            final_result = WebviewLoginResult::Completed {
-                                final_url: current_url.clone(),
-                                captured_keys: captured.values().cloned().collect(),
-                            };
+                        if should_auto_complete(&spec, &captured) {
+                            final_result = completed_result(current_url.clone(), &captured);
                             *control_flow = ControlFlow::Exit;
                         }
                     }
@@ -528,18 +662,12 @@ fn run_login_window(spec: WebviewLoginSpec) -> WebviewLoginResult {
                 UserEvent::CompletionUrlReached(url) => {
                     current_url = url.clone();
                     capture_cookies(&login_webview, &spec, &mut captured);
-                    final_result = WebviewLoginResult::Completed {
-                        final_url: url,
-                        captured_keys: captured.values().cloned().collect(),
-                    };
+                    final_result = completed_result(url, &captured);
                     *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::ManualCapture => {
                     capture_cookies(&login_webview, &spec, &mut captured);
-                    final_result = WebviewLoginResult::Completed {
-                        final_url: current_url.clone(),
-                        captured_keys: captured.values().cloned().collect(),
-                    };
+                    final_result = completed_result(current_url.clone(), &captured);
                     *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::Cancel => {

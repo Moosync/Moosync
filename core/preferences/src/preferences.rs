@@ -125,6 +125,54 @@ impl PreferenceConfig {
         })
     }
 
+    /// Encrypts plaintext using the keyring-backed key and returns the nonce alongside ciphertext.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn encrypt_with_nonce(&self, plaintext: &[u8]) -> Result<(Nonce, Vec<u8>), PreferencesError> {
+        let secret = self.secret.lock().unwrap();
+        let cipher = ChaCha20Poly1305::new(&secret);
+        let nonce = Nonce::generate();
+        let encrypted = cipher
+            .encrypt(&nonce, plaintext)
+            .map_err(PreferencesError::Encryption)?;
+        Ok((nonce, encrypted))
+    }
+
+    /// Decrypts ciphertext using the keyring-backed key and the provided nonce.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn decrypt_with_nonce(
+        &self,
+        nonce: &Nonce,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, PreferencesError> {
+        let secret = self.secret.lock().unwrap();
+        let cipher = ChaCha20Poly1305::new(&secret);
+        cipher
+            .decrypt(nonce, ciphertext)
+            .map_err(PreferencesError::Decryption)
+    }
+
+    /// Encrypts arbitrary bytes with a random 12-byte nonce prefix (`[nonce || ciphertext]`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn encrypt_bytes(&self, plaintext: &[u8]) -> Result<Vec<u8>, PreferencesError> {
+        let (nonce, ciphertext) = self.encrypt_with_nonce(plaintext)?;
+        let mut out = Vec::with_capacity(nonce.len() + ciphertext.len());
+        out.extend_from_slice(nonce.as_slice());
+        out.extend_from_slice(&ciphertext);
+        Ok(out)
+    }
+
+    /// Decrypts bytes produced by [`PreferenceConfig::encrypt_bytes`].
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decrypt_bytes(&self, payload: &[u8]) -> Result<Vec<u8>, PreferencesError> {
+        if payload.len() < 12 {
+            return Err(PreferencesError::InvalidEncryptedPayload);
+        }
+        let (nonce_bytes, ciphertext) = payload.split_at(12);
+        let nonce = Nonce::try_from(nonce_bytes)
+            .map_err(|_| PreferencesError::InvalidEncryptedPayload)?;
+        self.decrypt_with_nonce(&nonce, ciphertext)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_secure<T>(&self, key: String) -> Result<T, PreferencesError>
     where
@@ -147,19 +195,17 @@ impl PreferenceConfig {
         let nonce_str = split
             .next()
             .ok_or_else(|| PreferencesError::KeyNotFound(key.clone()))?;
-        let nonce =
-            Nonce::try_from(&hex::decode(nonce_str).map_err(PreferencesError::HexDecode)?[0..12])
-                .unwrap();
+        let nonce_bytes = hex::decode(nonce_str).map_err(PreferencesError::HexDecode)?;
+        if nonce_bytes.len() < 12 {
+            return Err(PreferencesError::InvalidEncryptedPayload);
+        }
+        let nonce = Nonce::try_from(&nonce_bytes[0..12])
+            .map_err(|_| PreferencesError::InvalidEncryptedPayload)?;
         let ciphertext_str = split
             .next()
             .ok_or_else(|| PreferencesError::KeyNotFound(key))?;
         let ciphertext = hex::decode(ciphertext_str).map_err(PreferencesError::HexDecode)?;
-
-        let secret = self.secret.lock().unwrap();
-        let cipher = ChaCha20Poly1305::new(&secret);
-        let decrypted = cipher
-            .decrypt(&nonce, ciphertext.as_slice())
-            .map_err(PreferencesError::Decryption)?;
+        let decrypted = self.decrypt_with_nonce(&nonce, ciphertext.as_slice())?;
 
         Ok(T::decode(&decrypted[..])?)
     }
@@ -178,14 +224,8 @@ impl PreferenceConfig {
             return Ok(());
         }
 
-        let val = value.unwrap();
-        let secret = self.secret.lock().unwrap();
-        let cipher = ChaCha20Poly1305::new(&secret);
-        let nonce = Nonce::generate();
-        let serialized = val.encode_to_vec();
-        let encrypted = cipher
-            .encrypt(&nonce, serialized.as_slice())
-            .map_err(PreferencesError::Encryption)?;
+        let serialized = value.unwrap().encode_to_vec();
+        let (nonce, encrypted) = self.encrypt_with_nonce(serialized.as_slice())?;
 
         let parsed = format!("{}:{}", hex::encode(nonce), hex::encode(encrypted));
         let item = PreferenceItem {

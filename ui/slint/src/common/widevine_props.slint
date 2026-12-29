@@ -1,0 +1,21 @@
+export enum WidevineUiStatus {
+    Ready,
+    Missing,
+    Downloading,
+    Error,
+}
+
+export global WidevineState {
+    in-out property <WidevineUiStatus> status: WidevineUiStatus.Missing;
+    in-out property <string> source_label: "";
+    in-out property <string> cdm_path: "";
+    in-out property <string> cdm_version: "";
+    in-out property <bool> has_custom_path: false;
+    in-out property <string> error_message: "";
+    in-out property <bool> show_consent_modal: false;
+
+    callback download_cdm();
+    callback choose_custom_path();
+    callback clear_custom_path();
+    callback dismiss_consent();
+}

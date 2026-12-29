@@ -42,23 +42,23 @@ msgstr "Filter songs..."
 msgid "Card Title"
 msgstr "Card Title"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/callbacks.slint:115
 msgid "Title"
 msgstr "Title"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/callbacks.slint:123
 msgid "Date"
 msgstr "Date"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/callbacks.slint:131
 msgid "Album"
 msgstr "Album"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/callbacks.slint:139
 msgid "Track Number"
 msgstr "Track Number"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/callbacks.slint:147
 msgid "Artist"
 msgstr "Artist"
 
@@ -82,7 +82,7 @@ msgstr "Show Lyrics"
 msgid "Save as playlist"
 msgstr "Save as playlist"
 
-#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:165
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:135
 msgid "Clear"
 msgstr "Clear"
 
@@ -1566,4 +1566,75 @@ msgstr ""
 
 #: ui/slint/src/settings/update_section_mobile.slint:113
 msgid "Opt in to beta and pre-release Moosync versions"
+msgstr ""
+
+#: ui/slint/src/common/pill_button_mobile.slint:10
+msgid "Loading"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:29
+msgid "Widevine CDM Required"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:47
+msgid ""
+"Playing DRM-protected tracks requires Google's official Widevine CDM library "
+"(~5–15 MB). Moosync will download and verify it from official distribution "
+"servers."
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:87
+msgid "Downloading Widevine CDM"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:92
+msgid "Downloading Widevine CDM..."
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:105
+msgid "Cancel Widevine Download"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:114
+msgid "Download Widevine CDM"
+msgstr ""
+
+#: ui/slint/src/settings/text_array_input_mobile.slint:58
+msgid "Refreshing extension registries"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:32
+msgid "Widevine DRM"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:49
+msgid "Widevine CDM Status"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:54
+msgid "{} — {}"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:57
+msgid "Not installed. Download the official CDM or select a local library."
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:75
+msgid "Download CDM"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:83
+msgid "Choose Library..."
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:84
+msgid "Choose Widevine Library"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:93
+msgid "Reset"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:94
+msgid "Reset Widevine Library"
 msgstr ""

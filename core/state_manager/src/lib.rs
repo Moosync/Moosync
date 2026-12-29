@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
+use cache::{CacheCrypto, CacheError};
 use database::Database;
 use file_scanner::ScannerHolder;
+use preferences::PreferenceConfig;
 use tokio::runtime::Handle;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
@@ -52,6 +54,24 @@ pub struct StateManager {
 
     runtime: Handle,
     pub hooks: Arc<tokio::sync::Mutex<Vec<Arc<dyn hooks::Hook>>>>,
+}
+
+struct PreferenceCacheCrypto(Arc<PreferenceConfig>);
+
+impl CacheCrypto for PreferenceCacheCrypto {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        self.0
+            .encrypt_bytes(plaintext)
+            .map_err(|err| CacheError::Crypto(err.to_string()))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        self.0
+            .decrypt_bytes(ciphertext)
+            .map_err(|err| CacheError::Crypto(err.to_string()))
+    }
 }
 
 impl StateManager {
@@ -133,6 +153,9 @@ impl StateManager {
         let mut plugins = PluginRegistry::new();
         init_all_plugins(&mut plugins, &context);
         cache::set_backend(plugins.get::<Database>());
+        cache::set_crypto(Arc::new(PreferenceCacheCrypto(
+            plugins.get::<PreferenceConfig>(),
+        )));
 
         let interceptors = Interceptors::default();
         let runtime = Handle::current();

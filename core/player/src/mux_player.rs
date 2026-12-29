@@ -151,12 +151,18 @@ fn details_from_response(
     let duration = resp
         .duration
         .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32));
-    let playback_url = playback_url_from_response(&resp);
-    let src = ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key);
+    let is_widevine = resp.widevine.is_some();
+    let playback_url = if is_widevine {
+        None
+    } else {
+        Some(playback_url_from_response(&resp))
+    };
+    let src = ValidSrc::new_url_with_cache_key(resp.url, resp.decryption_key, resp.cache_key)
+        .with_widevine(resp.widevine);
     (
         ResolvedSongDetails {
             duration,
-            playback_url: Some(playback_url),
+            playback_url,
         },
         src,
     )
@@ -348,6 +354,7 @@ impl MuxPlayer {
                 url,
                 decryption_key,
                 cache_key,
+                widevine,
             } => {
                 let resolved_key = cache_key
                     .as_deref()
@@ -356,11 +363,15 @@ impl MuxPlayer {
                     .to_string();
                 *self.active_cache_key.write().unwrap() = Some(resolved_key);
                 let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-                let status = audio_cache.cache_status(
-                    url.as_ref(),
-                    cache_key.as_deref(),
-                    decryption_key.as_deref(),
-                );
+                let status = if widevine.is_some() {
+                    audio_cache.cache_status_widevine(url.as_ref(), cache_key.as_deref())
+                } else {
+                    audio_cache.cache_status(
+                        url.as_ref(),
+                        cache_key.as_deref(),
+                        decryption_key.as_deref(),
+                    )
+                };
                 self.set_cache_status(Self::format_cache_status(status));
             }
         }
@@ -617,24 +628,28 @@ impl MuxPlayer {
         action: &mut ResolutionAction<'_>,
         candidates: Vec<(usize, Arc<dyn AudioPlayerContext>)>,
         src: &ValidSrc<'_>,
-        tried: &mut HashSet<(String, String)>,
+        tried: &mut HashSet<(String, String, bool)>,
+        is_fresh: bool,
         mut failed_extensions: Option<&mut HashSet<String>>,
-    ) -> Option<(usize, Arc<dyn AudioPlayerContext>)> {
+    ) -> Result<Option<(usize, Arc<dyn AudioPlayerContext>)>, PlayerError> {
         let src_key = src.inner().into_owned();
         for (idx, player) in candidates {
-            let attempt_key = (player.get_id().to_string(), src_key.clone());
+            let attempt_key = (player.get_id().to_string(), src_key.clone(), is_fresh);
             if !tried.contains(&attempt_key) {
                 if !player.can_play(src).await {
                     tried.insert(attempt_key);
                 } else {
                     match action {
-                        ResolutionAction::SelectOnly => return Some((idx, player)),
+                        ResolutionAction::SelectOnly => return Ok(Some((idx, player))),
                         ResolutionAction::Load(transition) => {
                             match self
                                 .activate_player_for_src(transition, idx, &player, src)
                                 .await
                             {
-                                Ok(()) => return Some((idx, player)),
+                                Ok(()) => return Ok(Some((idx, player))),
+                                Err(PlayerError::WidevineConsentRequired) => {
+                                    return Err(PlayerError::WidevineConsentRequired);
+                                }
                                 Err(err) => {
                                     tracing::error!(
                                         "Failed to set src on player {}: {:?}",
@@ -655,7 +670,7 @@ impl MuxPlayer {
                 }
             }
         }
-        None
+        Ok(None)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -675,8 +690,8 @@ impl MuxPlayer {
         let mut action = ResolutionAction::Load(transition);
         let mut tried = HashSet::new();
         if self
-            .try_candidate_players(&mut action, candidates, &src, &mut tried, None)
-            .await
+            .try_candidate_players(&mut action, candidates, &src, &mut tried, false, None)
+            .await?
             .is_some()
         {
             return Ok(());
@@ -687,9 +702,11 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn load(&self, song: &Song) -> Result<(), PlayerError> {
         let src = get_valid_src(song)?;
-        self.load_src(src)
-            .await
-            .map_err(|_| PlayerError::NoPlayerFound(Box::new(song.clone())))
+        match self.load_src(src).await {
+            Ok(()) => Ok(()),
+            Err(PlayerError::WidevineConsentRequired) => Err(PlayerError::WidevineConsentRequired),
+            Err(_) => Err(PlayerError::NoPlayerFound(Box::new(song.clone()))),
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -724,7 +741,13 @@ impl MuxPlayer {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn has_completely_cached_src(&self, song: &Song) -> bool {
         let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-        get_cached_expired_src(song, audio_cache.as_ref()).is_some()
+        if get_cached_expired_src(song, audio_cache.as_ref()).is_some() {
+            return true;
+        }
+        song.song
+            .as_ref()
+            .and_then(|s| s.id.as_deref())
+            .is_some_and(|id| audio_cache.load_offline_widevine_src(id).is_some())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -745,6 +768,23 @@ impl MuxPlayer {
         self.load_song_with_details(song).await.map(|_| ())
     }
 
+    /// Resolves an existing playback URL or an unexpired encrypted Widevine
+    /// prefetch sidecar.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn existing_src_with_widevine_cache(
+        &self,
+        song: &Song,
+        audio_cache: &dyn AudioCacheContext,
+    ) -> Option<(ValidSrc<'static>, ResolvedSongDetails)> {
+        if let Ok(src) = get_valid_src(song) {
+            return Some((src.into_owned(), ResolvedSongDetails::default()));
+        }
+        let song_id = song.song.as_ref()?.id.as_deref()?;
+        let resp = audio_cache.load_prefetched_widevine(song_id)?;
+        let (details, src) = details_from_response(resp);
+        Some((src, details))
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     async fn resolve_song_pipeline(
         &self,
@@ -754,10 +794,12 @@ impl MuxPlayer {
     ) -> Result<ResolvedTarget, PlayerError> {
         let current_idx = self.active_idx_for_action(action);
         let mut tried = HashSet::new();
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        let song_id = song.song.as_ref().and_then(|s| s.id.as_deref());
 
-        // 1. Check if we already have a playback url/valid src, if yes try to
-        //    play it
-        if let Ok(src) = get_valid_src(song) {
+        if let Some((src, details)) =
+            self.existing_src_with_widevine_cache(song, audio_cache.as_ref())
+        {
             let url_extension = match src {
                 ValidSrc::Url { .. } => song.song.as_ref().and_then(|s| s.extension.clone()),
                 ValidSrc::Path(_) => None,
@@ -765,30 +807,32 @@ impl MuxPlayer {
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
-                .try_candidate_players(action, candidates, &src, &mut tried, None)
-                .await
+                .try_candidate_players(action, candidates, &src, &mut tried, false, None)
+                .await?
             {
                 return Ok(ResolvedTarget {
                     idx,
                     player,
-                    src: src.into_owned(),
+                    src,
                     url_extension,
                     fallback_extension: None,
-                    details: ResolvedSongDetails::default(),
+                    details,
                 });
             }
         }
 
-        // 2. If no, check if the same extension which gave us the song can
-        //    resolve the URL, if yes then get the URL from that extension and
-        //    play it
         if let Ok(response) = self.source_resolver.resolve(song, is_prefetch).await {
+            if let Some(id) = song_id
+                && response.widevine.is_some()
+            {
+                audio_cache.store_prefetched_widevine(id, &response);
+            }
             let (details, src) = details_from_response(response);
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
-                .try_candidate_players(action, candidates, &src, &mut tried, None)
-                .await
+                .try_candidate_players(action, candidates, &src, &mut tried, true, None)
+                .await?
             {
                 return Ok(ResolvedTarget {
                     idx,
@@ -801,20 +845,20 @@ impl MuxPlayer {
             }
         }
 
-        // 2b. If resolution failed, fall back to an expired playback URL when
-        //     it is completely cached on disk.
-        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref()) {
+        let offline_src = get_cached_expired_src(song, audio_cache.as_ref())
+            .map(ValidSrc::into_owned)
+            .or_else(|| song_id.and_then(|id| audio_cache.load_offline_widevine_src(id)));
+        if let Some(src) = offline_src {
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
-                .try_candidate_players(action, candidates, &src, &mut tried, None)
-                .await
+                .try_candidate_players(action, candidates, &src, &mut tried, false, None)
+                .await?
             {
                 return Ok(ResolvedTarget {
                     idx,
                     player,
-                    src: src.into_owned(),
+                    src,
                     url_extension: song.song.as_ref().and_then(|s| s.extension.clone()),
                     fallback_extension: None,
                     details: ResolvedSongDetails::default(),
@@ -830,16 +874,14 @@ impl MuxPlayer {
             .and_then(|s| s.url.as_deref())
             .map(ValidSrc::new_url);
 
-        // 3. If no, check if the extension implements Player provider scope, if
-        //    yes try to play the song through that extension (rely on can_play)
         if let Some(ref target_id) = origin_player_id
             && let Some(ref src) = candidate_src
         {
             let candidates = self
                 .ordered_candidate_players(current_idx, PlayerCandidateFilter::OnlyId(target_id));
             if let Some((idx, player)) = self
-                .try_candidate_players(action, candidates, src, &mut tried, None)
-                .await
+                .try_candidate_players(action, candidates, src, &mut tried, false, None)
+                .await?
             {
                 return Ok(ResolvedTarget {
                     idx,
@@ -886,10 +928,12 @@ impl MuxPlayer {
         action: &mut ResolutionAction<'_>,
         song: &Song,
         blacklist: &mut HashSet<String>,
-        tried: &mut HashSet<(String, String)>,
+        tried: &mut HashSet<(String, String, bool)>,
         is_prefetch: bool,
-    ) -> Option<ResolvedTarget> {
+    ) -> Result<Option<ResolvedTarget>, PlayerError> {
         let current_idx = self.active_idx_for_action(action);
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        let song_id = song.song.as_ref().and_then(|s| s.id.as_deref());
         loop {
             let excluded: Vec<String> = blacklist.iter().cloned().collect();
             let Ok(resolved) = self
@@ -897,25 +941,32 @@ impl MuxPlayer {
                 .resolve_fallback_excluding(song, is_prefetch, &excluded)
                 .await
             else {
-                return None;
+                return Ok(None);
             };
+            if let Some(id) = song_id
+                && resolved.response.widevine.is_some()
+            {
+                audio_cache.store_prefetched_widevine(id, &resolved.response);
+            }
             let (details, src) = details_from_response(resolved.response);
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
-                .try_candidate_players(action, candidates, &src, tried, None)
-                .await
+                .try_candidate_players(action, candidates, &src, tried, true, None)
+                .await?
             {
-                return Some(ResolvedTarget {
+                return Ok(Some(ResolvedTarget {
                     idx,
                     player,
                     src,
                     url_extension: resolved.extension.clone(),
                     fallback_extension: resolved.extension,
                     details,
-                });
+                }));
             }
-            let extension = resolved.extension?;
+            let Some(extension) = resolved.extension else {
+                return Ok(None);
+            };
             blacklist.insert(extension);
         }
     }
@@ -926,29 +977,34 @@ impl MuxPlayer {
         action: &mut ResolutionAction<'_>,
         blacklist: &mut HashSet<String>,
         candidate_src: Option<&ValidSrc<'_>>,
-        tried: &mut HashSet<(String, String)>,
-    ) -> Option<ResolvedTarget> {
-        let src = candidate_src?;
+        tried: &mut HashSet<(String, String, bool)>,
+    ) -> Result<Option<ResolvedTarget>, PlayerError> {
+        let Some(src) = candidate_src else {
+            return Ok(None);
+        };
         let current_idx = self.active_idx_for_action(action);
         let candidates = self.ordered_candidate_players(
             current_idx,
             PlayerCandidateFilter::OtherExtensions(blacklist),
         );
-        let (idx, player) = self
-            .try_candidate_players(action, candidates, src, tried, Some(blacklist))
-            .await?;
+        let Some((idx, player)) = self
+            .try_candidate_players(action, candidates, src, tried, false, Some(blacklist))
+            .await?
+        else {
+            return Ok(None);
+        };
         let fallback_extension = player
             .get_id()
             .strip_prefix("extension:")
             .map(str::to_string);
-        Some(ResolvedTarget {
+        Ok(Some(ResolvedTarget {
             idx,
             player,
             src: src.clone().into_owned(),
             url_extension: None,
             fallback_extension,
             details: ResolvedSongDetails::default(),
-        })
+        }))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -958,18 +1014,18 @@ impl MuxPlayer {
         song: &Song,
         blacklist: &mut HashSet<String>,
         candidate_src: Option<&ValidSrc<'_>>,
-        tried: &mut HashSet<(String, String)>,
+        tried: &mut HashSet<(String, String, bool)>,
         is_prefetch: bool,
     ) -> Result<ResolvedTarget, PlayerError> {
         if let Some(resolved) = self
             .try_fallback_url_resolvers(action, song, blacklist, tried, is_prefetch)
-            .await
+            .await?
         {
             return Ok(resolved);
         }
         if let Some(resolved) = self
             .try_fallback_player_providers(action, blacklist, candidate_src, tried)
-            .await
+            .await?
         {
             return Ok(resolved);
         }
@@ -1020,26 +1076,34 @@ impl MuxPlayer {
         let current_idx = self.active_idx.load(Ordering::Acquire);
         let mut action = ResolutionAction::SelectOnly;
         let mut tried = HashSet::new();
-        if let Ok(src) = get_valid_src(song) {
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
+        if let Some((src, _)) = self.existing_src_with_widevine_cache(song, audio_cache.as_ref()) {
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
-            if self
-                .try_candidate_players(&mut action, candidates, &src, &mut tried, None)
-                .await
-                .is_some()
-            {
+            if matches!(
+                self.try_candidate_players(&mut action, candidates, &src, &mut tried, false, None)
+                    .await,
+                Ok(Some(_))
+            ) {
                 return true;
             }
         }
-        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref()) {
+        let offline_src = get_cached_expired_src(song, audio_cache.as_ref())
+            .map(ValidSrc::into_owned)
+            .or_else(|| {
+                song.song
+                    .as_ref()
+                    .and_then(|s| s.id.as_deref())
+                    .and_then(|id| audio_cache.load_offline_widevine_src(id))
+            });
+        if let Some(src) = offline_src {
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
-            if self
-                .try_candidate_players(&mut action, candidates, &src, &mut tried, None)
-                .await
-                .is_some()
-            {
+            if matches!(
+                self.try_candidate_players(&mut action, candidates, &src, &mut tried, false, None)
+                    .await,
+                Ok(Some(_))
+            ) {
                 return true;
             }
         }

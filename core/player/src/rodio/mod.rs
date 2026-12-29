@@ -22,6 +22,8 @@ pub(crate) mod prefetch;
 #[cfg(test)]
 mod prefetch_test;
 pub(crate) mod sabr;
+pub mod widevine;
+mod widevine_decoder;
 
 #[cfg(target_os = "linux")]
 mod pulse_monitor;

@@ -55,6 +55,7 @@ pub mod settings;
 pub mod test_utils;
 pub mod updater;
 pub mod utils;
+pub mod widevine;
 mod window_info;
 
 #[cfg(test)]
@@ -63,6 +64,8 @@ mod lib_test;
 mod pages_test;
 #[cfg(test)]
 mod updater_test;
+#[cfg(test)]
+mod widevine_test;
 #[cfg(test)]
 mod window_info_test;
 
@@ -1245,6 +1248,7 @@ fn setup_ui(main_window: &MainWindow, state_manager: &StateManager) {
     setup_player_events(main_window, state_manager);
     settings::setup_settings(main_window, state_manager);
     updater::setup_updater(main_window, state_manager);
+    widevine::setup_widevine(main_window, state_manager);
     accounts::AccountsHandler::setup(main_window, state_manager);
     accounts::AccountsHandler::setup_uri_scheme(main_window, state_manager);
 }

@@ -4,11 +4,16 @@ use std::{
 };
 
 use songs_proto::moosync::types::{PlaybackUrl, Song};
+use tracing::debug;
 use types::prelude::SongsExt;
 
-use crate::{autoplay::AutoplayHandler, mux_player::MuxPlayer, player_data_state::PlayerDataState};
+use crate::{
+    autoplay::AutoplayHandler, mux_player::MuxPlayer, player_data_state::PlayerDataState,
+    source::get_valid_src,
+};
 
 const MAX_PREFETCH_FAILURES: u32 = 2;
+const MAX_VERIFIED_SRCS: usize = 64;
 
 #[derive(Default)]
 struct PrefetchFailureTracker {
@@ -37,6 +42,7 @@ pub(crate) struct PrefetchHandler {
     player_data: PlayerDataState,
     autoplay: AutoplayHandler,
     failures: PrefetchFailureTracker,
+    verified_srcs: Mutex<HashSet<String>>,
 }
 
 impl PrefetchHandler {
@@ -46,6 +52,7 @@ impl PrefetchHandler {
             player_data,
             autoplay,
             failures: PrefetchFailureTracker::default(),
+            verified_srcs: Mutex::new(HashSet::new()),
         }
     }
 
@@ -57,10 +64,17 @@ impl PrefetchHandler {
             .filter(|ext| !ext.is_empty())
     }
 
+    /// Clears failure and verified-source caches for `song` before playback.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn reset_for_song(&self, song: &Song) {
         if let Some(provider) = Self::song_provider(song) {
             self.failures.reset(provider);
+        }
+        if let Ok(src) = get_valid_src(song) {
+            self.verified_srcs
+                .lock()
+                .unwrap()
+                .remove(src.inner().as_ref());
         }
     }
 
@@ -96,6 +110,7 @@ impl PrefetchHandler {
         }
     }
 
+    /// Prefetches playback URLs for upcoming queue and autoplay tracks.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn prefetch_upcoming(&self, player: &MuxPlayer) {
         let resolver = player.get_resolver();
@@ -110,13 +125,28 @@ impl PrefetchHandler {
         }
     }
 
+    /// Resolves and caches a fresh playback URL for `song` unless already
+    /// playable or provider-blocked.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn resolve_for_prefetch(
         &self,
         player: &MuxPlayer,
         song: &Song,
     ) -> Result<Option<PlaybackUrl>, ()> {
+        let existing_src = get_valid_src(song).ok().map(|s| s.inner().into_owned());
+        if let Some(ref src) = existing_src
+            && self.verified_srcs.lock().unwrap().contains(src)
+        {
+            return Ok(None);
+        }
         if player.has_playable_existing_src(song).await {
+            if let Some(src) = existing_src {
+                let mut verified = self.verified_srcs.lock().unwrap();
+                if verified.len() >= MAX_VERIFIED_SRCS {
+                    verified.clear();
+                }
+                verified.insert(src);
+            }
             return Ok(None);
         }
         let provider = Self::song_provider(song);
@@ -127,7 +157,8 @@ impl PrefetchHandler {
         }
         let details = match player.resolve_song_for_prefetch(song).await {
             Ok(details) => details,
-            Err(_) => {
+            Err(err) => {
+                debug!("Prefetch playback resolution failed: {:?}", err);
                 if let Some(provider) = provider {
                     self.failures.record_failure(provider);
                 }

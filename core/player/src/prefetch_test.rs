@@ -5,21 +5,25 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
+    time::Duration,
 };
 
 use async_trait::async_trait;
-use extensions_proto::moosync::types::PlaybackDetailsRequestedResponse;
+use extensions_proto::moosync::types::{
+    PlaybackDetailsRequestedResponse, PlayerState, player_event::Event as PlayerEvent,
+};
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc::UnboundedSender};
 use types::{prelude::SongsExt, subscription::SubscriberList};
 
 use crate::{
     autoplay::AutoplayHandler,
-    context::{DummyAudioPlayerContext, DummyPersistContext},
+    context::{AudioPlayerContext, DummyAudioPlayerContext, DummyPersistContext},
+    error::PlayerError,
     mux_player::MuxPlayer,
     player_data_state::PlayerDataState,
     prefetch::PrefetchHandler,
-    source::{FallbackResolution, SourceResolver},
+    source::{FallbackResolution, SourceResolver, ValidSrc},
 };
 
 struct MockPrefetchResolver {
@@ -394,4 +398,82 @@ async fn test_prefetch_upcoming_interleaves_queue_and_autoplay_and_updates_both(
             .map(|pb| pb.url.as_str()),
         Some("https://example.com/a1.mp3")
     );
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_upcoming_caches_verified_can_play_across_ticks() {
+    struct CountingCanPlayPlayer {
+        can_play_calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl AudioPlayerContext for CountingCanPlayPlayer {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_id(&self) -> &str { "extension:app.moosync.spotify" }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn play(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn pause(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn stop(&self) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_volume(&self, _volume: u8) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn get_volume(&self) -> Result<u8, PlayerError> { Ok(100) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn seek(&self, _pos: Duration) -> Result<(), PlayerError> { Ok(()) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn get_current_pos(&self) -> Result<Duration, PlayerError> { Ok(Duration::ZERO) }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
+            Ok(PlayerState::Stopped)
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn can_play(&self, src: &ValidSrc<'_>) -> bool {
+            self.can_play_calls.fetch_add(1, Ordering::SeqCst);
+            src.inner().starts_with("spotify:track:")
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn set_src<'a>(
+            &self,
+            _src: ValidSrc<'a>,
+            _events_tx: UnboundedSender<PlayerEvent>,
+        ) -> Result<(), PlayerError> {
+            Ok(())
+        }
+    }
+
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let current = make_song("curr", "youtube");
+    let mut spotify_song = make_song("sp_1", "app.moosync.spotify");
+    spotify_song.song.as_mut().unwrap().playback_url = Some(PlaybackUrl {
+        url: "spotify:track:123".to_string(),
+        ..Default::default()
+    });
+    state.clear_and_set(vec![current, spotify_song]);
+    let prefetch = PrefetchHandler::new(state, AutoplayHandler::new());
+    let resolver = Arc::new(MockPrefetchResolver::new(&[]));
+    let counting_player = Arc::new(CountingCanPlayPlayer {
+        can_play_calls: AtomicUsize::new(0),
+    });
+    let player = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![counting_player.clone()]);
+    player.set_resolver(resolver.clone());
+
+    prefetch.prefetch_upcoming(&player).await;
+    prefetch.prefetch_upcoming(&player).await;
+    prefetch.prefetch_upcoming(&player).await;
+
+    assert_eq!(counting_player.can_play_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(resolver.calls.load(Ordering::SeqCst), 0);
 }

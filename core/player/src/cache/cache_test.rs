@@ -665,3 +665,59 @@ fn test_widevine_persistent_license_and_encrypted_sidecar_roundtrip() {
     assert!(offline_before_complete.is_none());
     assert!(offline_after_complete.is_some());
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_http_cache_fmp4_fragment_seeks_avoid_range_thrashing() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let total_size = 1536 * 1024;
+    let payload: Vec<u8> = (0..total_size).map(|i| (i % 251) as u8).collect();
+    let cache_dir = TempDir::new("audio_cache_fmp4_seeks").unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/track.mp4"))
+            .respond_with(RangeResponder {
+                data: payload.clone(),
+                hits: Arc::clone(&hits),
+            })
+            .mount(&server)
+            .await;
+        server
+    });
+    let url = format!("{}/track.mp4", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    cache_ctx.register_key(&url, "fmp4-probe-1");
+    let mut stream = cache_ctx
+        .open_stream(&url, None)
+        .expect("open_stream failed");
+    let offsets = [
+        320 * 1024u64,
+        640 * 1024,
+        960 * 1024,
+        1280 * 1024,
+        1440 * 1024,
+    ];
+    let mut reads = Vec::new();
+    let mut buf = [0u8; 32];
+
+    for offset in offsets {
+        stream.seek(SeekFrom::Start(offset)).unwrap();
+        stream.read_exact(&mut buf).unwrap();
+        reads.push((offset as usize, buf));
+    }
+    stream.seek(SeekFrom::Start(32 * 1024)).unwrap();
+    stream.read_exact(&mut buf).unwrap();
+    reads.push((32 * 1024, buf));
+
+    for (offset, actual) in reads {
+        assert_eq!(&actual[..], &payload[offset..offset + 32]);
+    }
+    assert!(
+        hits.load(Ordering::SeqCst) <= 2,
+        "expected <= 2 HTTP requests, got {}",
+        hits.load(Ordering::SeqCst)
+    );
+}

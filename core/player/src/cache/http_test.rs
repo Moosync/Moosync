@@ -9,7 +9,7 @@ use tracing_test::traced_test;
 
 use super::{
     downloader::{CacheState, SessionShared},
-    http::{ThroughputTracker, should_interrupt_for_seek},
+    http::{SeekInterrupt, ThroughputTracker, classify_seek_interrupt, should_interrupt_for_seek},
     sparse_file::SparseCacheFile,
 };
 
@@ -126,4 +126,39 @@ fn test_should_interrupt_for_seek_respects_adaptive_threshold() {
     assert!(interrupt_beyond);
     assert!(interrupt_backward);
     assert!(!interrupt_no_range);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_classify_seek_interrupt_defers_small_forward_seeks_before_throughput_measured() {
+    let tracker = ThroughputTracker::new();
+    let small_forward = build_shared_session(true, Some(10));
+    let large_forward = build_shared_session(true, Some(40));
+    let backward = build_shared_session(true, Some(2));
+
+    let small_result = classify_seek_interrupt(&small_forward, 0, TEST_CHUNK_SIZE, &tracker, true);
+    let large_result = classify_seek_interrupt(&large_forward, 0, TEST_CHUNK_SIZE, &tracker, true);
+    let backward_result = classify_seek_interrupt(&backward, 5, TEST_CHUNK_SIZE, &tracker, true);
+
+    assert_eq!(small_result, SeekInterrupt::None);
+    assert_eq!(large_result, SeekInterrupt::Forward);
+    assert_eq!(backward_result, SeekInterrupt::Backward);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_classify_seek_interrupt_blocks_forward_when_disabled_but_allows_backward() {
+    let mut tracker = ThroughputTracker::new();
+    tracker.record_ttfb(Duration::from_millis(300));
+    tracker.record_transfer(4 * 1024 * 1024, Duration::from_secs(1));
+    let far_forward = build_shared_session(true, Some(40));
+    let backward = build_shared_session(true, Some(2));
+
+    let forward_result = classify_seek_interrupt(&far_forward, 0, TEST_CHUNK_SIZE, &tracker, false);
+    let backward_result = classify_seek_interrupt(&backward, 5, TEST_CHUNK_SIZE, &tracker, false);
+
+    assert_eq!(forward_result, SeekInterrupt::None);
+    assert_eq!(backward_result, SeekInterrupt::Backward);
 }

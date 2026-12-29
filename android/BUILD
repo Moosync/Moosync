@@ -2,7 +2,7 @@ load("@rules_android//rules:rules.bzl", "android_binary")
 load("@rules_cc//cc:defs.bzl", "cc_import")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library", "kt_android_local_test")
 load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_import", "kt_jvm_library", "kt_jvm_test")
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//:version.bzl", "ANDROID_VERSION_CODE", "VERSION")
 
@@ -152,18 +152,29 @@ cc_import(
     }),
 )
 
+py_library(
+    name = "elf_align_lib",
+    srcs = ["elf_align.py"],
+)
+
+py_test(
+    name = "elf_align_test",
+    srcs = ["elf_align_test.py"],
+    deps = [":elf_align_lib"],
+)
+
 py_binary(
     name = "extract_ld_linux",
     srcs = ["extract_ld_linux.py"],
-    deps = ["@extensions_sdk//tools:elf_align_lib"],
+    deps = [":elf_align_lib"],
 )
 
 py_test(
     name = "extract_ld_linux_test",
     srcs = ["extract_ld_linux_test.py"],
     deps = [
+        ":elf_align_lib",
         ":extract_ld_linux",
-        "@extensions_sdk//tools:elf_align_lib",
     ],
 )
 

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-12-28 13:52\n"
+"PO-Revision-Date: 2026-12-29 14:35\n"
 "Language: fi_FI\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -1157,131 +1157,131 @@ msgstr "Vahvista Uloskirjautuminen"
 
 #: ui/slint/src/main_content/albums_mobile.slint:11
 msgid "No albums"
-msgstr ""
+msgstr "Ei albumeja"
 
 #: ui/slint/src/main_content/artists_mobile.slint:11
 msgid "No artists"
-msgstr ""
+msgstr "Ei artisteja"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:69
 msgid "Release to remove"
-msgstr ""
+msgstr "Vapauta poistaaksesi"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:69
 msgid "Remove"
-msgstr ""
+msgstr "Poista"
 
 #: ui/slint/src/main_content/queue_page_mobile.slint:923
 msgid "Reorder queue"
-msgstr ""
+msgstr "Järjestä jono uudelleen"
 
 #: ui/slint/src/settings/cache_props.slint:69
 msgid "Audio Stream Cache"
-msgstr ""
+msgstr "Äänen Lähetyksen Välimuisti"
 
 #: ui/slint/src/settings/cache_props.slint:88
 msgid "Cached remote song audio chunks for offline and seekable playback"
-msgstr ""
+msgstr "Välimuistissa kauko-kappaleen äänipalat offline-tilaan ja etsimään soittoa"
 
 #: ui/slint/src/settings/cache_props.slint:114
 msgid "Files on disk in the cache directory not recorded in the cache database"
-msgstr ""
+msgstr "Välimuistin hakemistoon kuuluvia levyjä ei ole tallennettu välimuistin tietokantaan"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:32
 msgid "Live Logs"
-msgstr ""
+msgstr "Elävät Lokit"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:50
 msgid "Resume"
-msgstr ""
+msgstr "Jatka"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:106
 msgid "Filter text..."
-msgstr ""
+msgstr "Suodata tekstiä..."
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:114
 msgid "Filter source / span / crate..."
-msgstr ""
+msgstr "Suodata lähde / span / laatikko..."
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:126
 msgid "From HH:MM:SS"
-msgstr ""
+msgstr "Lähettäjä HH:MM:SS"
 
 #: ui/slint/src/settings/log_viewer_mobile.slint:135
 msgid "To HH:MM:SS"
-msgstr ""
+msgstr "TT:MM:S:lle"
 
 #: ui/slint/src/settings/log_viewer.slint:155
 msgid "Text"
-msgstr ""
+msgstr "Teksti"
 
 #: ui/slint/src/settings/log_viewer.slint:156
 msgid "Search message..."
-msgstr ""
+msgstr "Etsi viestiä..."
 
 #: ui/slint/src/settings/log_viewer.slint:165
 msgid "Source"
-msgstr ""
+msgstr "Lähde"
 
 #: ui/slint/src/settings/log_viewer.slint:166
 msgid "Origin, target, file:line, span..."
-msgstr ""
+msgstr "Alkuperä, kohde, tiedosto:line, span..."
 
 #: ui/slint/src/settings/log_viewer.slint:199
 msgid "Crate:"
-msgstr ""
+msgstr "Valmistus:"
 
 #: ui/slint/src/settings/log_viewer.slint:265
 msgid "From"
-msgstr ""
+msgstr "Alkaen"
 
 #: ui/slint/src/settings/log_viewer.slint:275
 msgid "To"
-msgstr ""
+msgstr "Vastaanottaja"
 
 #: ui/slint/src/settings/log_viewer.slint:294
 msgid "No log entries match the current filters."
-msgstr ""
+msgstr "Nykyisiä suodattimia ei vastaa lokia."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:270
 msgid "SECURITY WARNING: WEBVIEW SESSION CAPTURE"
-msgstr ""
+msgstr "TURVALLISUUDEN VAROITUS: WEBVIEW SESSION KAPTURI"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:278
 msgid "This extension may open a WebView login window and capture these exact browser keys. Research whether you trust this extension and understand what each key stands for."
-msgstr ""
+msgstr "Tämä laajennus voi avata WebView-kirjautumisikkunan ja tallentaa nämä tarkat selaimen avaimet. Tutki, luotatko tähän laajennukseen ja ymmärrät mitä kukin avain edustaa."
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:288
 msgid "Local Storage"
-msgstr ""
+msgstr "Paikallinen Tallennustila"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:288
 msgid "IndexedDB"
-msgstr ""
+msgstr "Indeksoitu DB"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:288
 msgid "Cookie"
-msgstr ""
+msgstr "Eväste"
 
 #: ui/slint/src/common/extension_details_modal_mobile.slint:296
 msgid "Origin: "
-msgstr ""
+msgstr "Alkuperä: "
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:88
 msgid "WebView Login Warning"
-msgstr ""
+msgstr "WebView- Kirjautumisvaroitus"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:104
 msgid "Close WebView Login Warning"
-msgstr ""
+msgstr "Sulje WebView Kirjautumisvaroitus"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:133
 msgid "Waiting for WebView login"
-msgstr ""
+msgstr "Odotetaan WebView kirjautumista"
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:139
 msgid "Complete sign-in in the WebView window. Only approved keys will be captured."
-msgstr ""
+msgstr "Suorita sisäänkirjautuminen WebView- ikkunassa. Vain hyväksytyt näppäimet tallennetaan."
 
 #: ui/slint/src/common/webview_login_modal_mobile.slint:170
 msgid "READ CAREFULLY BEFORE CONTINUING"

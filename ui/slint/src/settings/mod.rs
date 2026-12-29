@@ -1,3 +1,6 @@
+use std::{fs, io::ErrorKind, path::Path};
+
+use ::extensions::extension_data_dir;
 use extensions_proto::moosync::types::{PreferenceArgs, PreferenceChangedRequest};
 use preferences::keys::{
     AUTO_STARTUP, CUSTOM_TITLEBAR, I18N_LANGUAGE, LOG_CUSTOM_FILTER, LOG_LEVEL,
@@ -282,6 +285,87 @@ async fn notify_extension_preference_changed(key: &str, state_manager: &StateMan
     }
 }
 
+const MAX_EXTENSION_PREF_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const EXTENSION_PREF_FILES_DIR: &str = "pref_files";
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn sanitize_pref_file_name(ext_key: &str) -> Option<String> {
+    if ext_key.is_empty() {
+        return None;
+    }
+    let valid = ext_key
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if !valid {
+        return None;
+    }
+    Some(ext_key.to_string())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn sync_extension_pref_file(
+    ext_data_dir: &Path,
+    ext_key: &str,
+    picked_path: &str,
+) -> Result<String, String> {
+    let safe_name = sanitize_pref_file_name(ext_key)
+        .ok_or_else(|| format!("Invalid extension preference file key: {ext_key}"))?;
+    let pref_files_dir = ext_data_dir.join(EXTENSION_PREF_FILES_DIR);
+    let dest = pref_files_dir.join(safe_name);
+
+    let trimmed = picked_path.trim();
+    if trimmed.is_empty() {
+        if let Err(err) = fs::remove_file(&dest) {
+            if err.kind() != ErrorKind::NotFound {
+                return Err(format!("Failed to remove preference file {dest:?}: {err}"));
+            }
+        }
+        return Ok(String::new());
+    }
+
+    let metadata = fs::metadata(trimmed)
+        .map_err(|err| format!("Failed to read metadata for {trimmed}: {err}"))?;
+    if !metadata.is_file() {
+        return Err(format!("Selected path is not a regular file: {trimmed}"));
+    }
+    if metadata.len() > MAX_EXTENSION_PREF_FILE_BYTES {
+        return Err(format!(
+            "Selected file exceeds maximum allowed size of {} bytes",
+            MAX_EXTENSION_PREF_FILE_BYTES
+        ));
+    }
+
+    fs::create_dir_all(&pref_files_dir)
+        .map_err(|err| format!("Failed to create directory {pref_files_dir:?}: {err}"))?;
+    fs::copy(trimmed, &dest)
+        .map_err(|err| format!("Failed to copy {trimmed} to {dest:?}: {err}"))?;
+    Ok(trimmed.to_string())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn sync_extension_single_file_pref(
+    key: &str,
+    value_string: &str,
+    state_manager: &StateManager,
+) -> Result<String, String> {
+    let Some(rest) = key.strip_prefix("ext:") else {
+        return Ok(value_string.to_string());
+    };
+    let Some((pkg, ext_key)) = rest.split_once(':') else {
+        return Err(format!("Invalid extension preference key: {key}"));
+    };
+    let ext_dir = state_manager
+        .get_extension_handler()
+        .extensions_dir
+        .join(pkg);
+    let Some(ext_data_dir) = extension_data_dir(&ext_dir, pkg) else {
+        return Err(format!(
+            "Unable to resolve data directory for extension {pkg}"
+        ));
+    };
+    sync_extension_pref_file(&ext_data_dir, ext_key, value_string)
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 pub async fn handle_preference_change(
     key: String,
@@ -321,8 +405,28 @@ pub async fn handle_preference_change(
     let pref_type =
         PreferenceType::try_from(item.pref_type).unwrap_or(PreferenceType::TextInputGroup);
 
-    let val =
-        compute_updated_preference_value(&item, value_string, value_bool, value_number, value_list);
+    let effective_value_string = if pref_type == PreferenceType::SingleFileInput
+        && !item.validation.is_empty()
+        && key.starts_with("ext:")
+    {
+        match sync_extension_single_file_pref(&key, &value_string, &state_manager) {
+            Ok(synced) => synced,
+            Err(err) => {
+                tracing::error!("Failed to sync extension preference file for {key}: {err}");
+                return;
+            }
+        }
+    } else {
+        value_string
+    };
+
+    let val = compute_updated_preference_value(
+        &item,
+        effective_value_string,
+        value_bool,
+        value_number,
+        value_list,
+    );
     item.value = Some(PreferenceValue { value: Some(val) });
 
     if let Err(e) = config.save(item) {

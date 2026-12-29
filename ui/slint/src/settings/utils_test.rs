@@ -1,3 +1,8 @@
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use preferences_proto::moosync::types::{
     PreferenceItem as ProtoPreferenceItem, PreferenceOption as ProtoPreferenceOption,
     PreferenceType as ProtoPreferenceType, PreferenceValue, StatusDot as ProtoStatusDot,
@@ -6,7 +11,10 @@ use preferences_proto::moosync::types::{
 use slint::Model;
 use tracing_test::traced_test;
 
-use crate::{PreferenceItem, PreferenceOption, PreferenceType, StatusDotColor, StatusDotItem};
+use crate::{
+    PreferenceItem, PreferenceOption, PreferenceType, StatusDotColor, StatusDotItem,
+    settings::{sanitize_pref_file_name, sync_extension_pref_file},
+};
 
 #[test]
 #[traced_test]
@@ -308,4 +316,64 @@ fn test_default_value_used_as_placeholder_when_empty() {
     };
     let ui_explicit_ph: PreferenceItem = item_explicit_placeholder.into();
     assert_eq!(ui_explicit_ph.placeholder.as_str(), "Enter host URL");
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_sanitize_pref_file_name() {
+    let valid_underscore = sanitize_pref_file_name("wvd_file");
+    let valid_hyphen = sanitize_pref_file_name("my-file-1");
+    let empty = sanitize_pref_file_name("");
+    let traversal = sanitize_pref_file_name("../secret");
+    let slash = sanitize_pref_file_name("dir/file");
+
+    assert_eq!(valid_underscore.as_deref(), Some("wvd_file"));
+    assert_eq!(valid_hyphen.as_deref(), Some("my-file-1"));
+    assert_eq!(empty, None);
+    assert_eq!(traversal, None);
+    assert_eq!(slash, None);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_sync_extension_pref_file_copy_reject_and_clear() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base_dir = std::env::temp_dir().join(format!(
+        "moosync_pref_file_test_{}_{}",
+        std::process::id(),
+        stamp
+    ));
+    let data_dir = base_dir.join("data");
+    let src_dir = base_dir.join("src");
+    let src_file = src_dir.join("device.wvd");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(&src_file, b"wvd-payload-bytes").unwrap();
+    let dest_file = data_dir.join("pref_files").join("wvd_file");
+
+    let copied = sync_extension_pref_file(&data_dir, "wvd_file", src_file.to_str().unwrap());
+    let missing = sync_extension_pref_file(
+        &data_dir,
+        "wvd_file",
+        base_dir.join("missing.wvd").to_str().unwrap(),
+    );
+    let dir_err = sync_extension_pref_file(&data_dir, "wvd_file", src_dir.to_str().unwrap());
+    let bad_key = sync_extension_pref_file(&data_dir, "../bad", src_file.to_str().unwrap());
+    let cleared = sync_extension_pref_file(&data_dir, "wvd_file", "");
+    let cleared_again = sync_extension_pref_file(&data_dir, "wvd_file", "");
+    let dest_exists_after_clear = dest_file.exists();
+
+    assert_eq!(copied.as_deref(), Ok(src_file.to_str().unwrap()));
+    assert!(missing.is_err());
+    assert!(dir_err.is_err());
+    assert!(bad_key.is_err());
+    assert_eq!(cleared.as_deref(), Ok(""));
+    assert_eq!(cleared_again.as_deref(), Ok(""));
+    assert!(!dest_exists_after_clear);
+
+    let _ = fs::remove_dir_all(&base_dir);
 }

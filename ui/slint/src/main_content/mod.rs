@@ -4,6 +4,7 @@ pub(crate) mod all_songs;
 pub(crate) mod artist_content;
 pub(crate) mod artists;
 pub(crate) mod explore;
+pub(crate) mod explore_feed;
 pub(crate) mod genre_content;
 pub(crate) mod genres;
 pub(crate) mod lyrics_sync;
@@ -23,6 +24,8 @@ mod all_songs_test;
 mod artist_content_test;
 #[cfg(test)]
 mod artists_test;
+#[cfg(test)]
+mod explore_feed_test;
 #[cfg(test)]
 mod explore_test;
 #[cfg(test)]

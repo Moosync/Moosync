@@ -1638,3 +1638,21 @@ msgstr ""
 #: ui/slint/src/settings/widevine_section.slint:94
 msgid "Reset Widevine Library"
 msgstr ""
+
+#: ui/slint/src/main_content/explore_mobile.slint:141
+msgid "Refreshing recommendations"
+msgstr ""
+
+#: ui/slint/src/main_content/explore_mobile.slint:209
+msgid "No recommendations yet"
+msgstr ""
+
+#: ui/slint/src/main_content/explore_mobile.slint:217
+msgid ""
+"Listen to a few tracks or enable a music provider extension to get "
+"personalized picks."
+msgstr ""
+
+#: ui/slint/src/types/context_menu.slint:162
+msgid "Not interested"
+msgstr ""

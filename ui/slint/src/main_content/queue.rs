@@ -7,7 +7,7 @@ use std::{
 
 use extensions_proto::moosync::types::ExtensionProviderScope;
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, VecModel};
-use songs_proto::moosync::types::Song;
+use songs_proto::moosync::types::{PlaybackSource, Song};
 use state_manager::StateManager;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
@@ -25,9 +25,9 @@ use crate::{
     },
     pages::PageHandler,
     utils::{
-        IntoVec, LazySongVecModel, build_queue_context_menu_items, dispatch_song_context_action,
-        fetch_song_lyrics, generate_blurred_cover_disk_cache, load_image, make_lazy_song_model,
-        save_queue,
+        IntoVec, LazySongVecModel, build_queue_context_menu_items,
+        dispatch_song_context_action_with_origin, fetch_song_lyrics,
+        generate_blurred_cover_disk_cache, load_image, make_lazy_song_model, save_queue,
     },
 };
 
@@ -484,6 +484,33 @@ impl QueuePageHandler {
                     });
                 handles.push(ch_song);
 
+                let main_window_weak_meta = main_window_weak.clone();
+                let cache_dir_meta = cache_dir.clone();
+                let ch_song_meta =
+                    player_handler
+                        .player_data
+                        .on_song_metadata_updated
+                        .listen(move |song| {
+                            let main_window_weak = main_window_weak_meta.clone();
+                            let cache_dir = cache_dir_meta.clone();
+                            tokio::spawn(
+                                async move {
+                                    let blurred_path =
+                                        Self::resolve_blurred_cover(Some(&song), &cache_dir).await;
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(main_window) = main_window_weak.upgrade() {
+                                            Self::update_ui_blurred_cover(
+                                                &main_window,
+                                                &blurred_path,
+                                            );
+                                        }
+                                    });
+                                }
+                                .in_current_span(),
+                            );
+                        });
+                handles.push(ch_song_meta);
+
                 let mw_weak_queue = main_window_weak.clone();
                 let player_handler_queue = state_manager.get_player_handler();
                 let sm_queue = state_manager.clone();
@@ -771,7 +798,7 @@ impl QueuePageHandler {
         crate::slint_cb!(
             self.main_window.global::<ContextMenuCallbacks>(),
             on_get_queue_menu_items,
-            move |song_models, idx| {
+            move |song_models, idx, is_autoplay| {
                 let Some(main_window) = main_window_weak.upgrade() else {
                     return ModelRc::default();
                 };
@@ -781,6 +808,7 @@ impl QueuePageHandler {
                     state_manager.clone(),
                     &song_models,
                     idx,
+                    is_autoplay,
                 )
             }
         );
@@ -790,14 +818,18 @@ impl QueuePageHandler {
         crate::slint_cb!(
             self.main_window.global::<ContextMenuCallbacks>(),
             on_queue_action,
-            move |song_models, idx, action_id| {
+            move |song_models, idx, is_autoplay, action_id| {
                 if action_id == "play_now" {
-                    let queue_idx = idx as usize;
+                    let target_idx = idx as usize;
                     let state_manager = state_manager.clone();
                     tokio::spawn(
                         async move {
                             let player = state_manager.get_player_handler();
-                            player.play_index(queue_idx).await;
+                            if is_autoplay {
+                                player.play_autoplay_index(target_idx).await;
+                            } else {
+                                player.play_index(target_idx).await;
+                            }
                         }
                         .in_current_span(),
                     );
@@ -805,23 +837,35 @@ impl QueuePageHandler {
                 }
 
                 if action_id == "remove_from_queue" {
-                    let queue_idx = idx as usize;
+                    let target_idx = idx as usize;
                     let state_manager = state_manager.clone();
                     tokio::spawn(
                         async move {
                             let player = state_manager.get_player_handler();
-                            player.remove_from_queue(queue_idx).await;
+                            if is_autoplay {
+                                player
+                                    .autoplay
+                                    .take_at(target_idx, player.player_data.queue_song_ids());
+                            } else {
+                                player.remove_from_queue(target_idx).await;
+                            }
                         }
                         .in_current_span(),
                     );
                     return;
                 }
 
-                dispatch_song_context_action(
+                let origin = if is_autoplay {
+                    PlaybackSource::Autoplay
+                } else {
+                    PlaybackSource::Queue
+                };
+                dispatch_song_context_action_with_origin(
                     &main_window_weak,
                     &state_manager,
                     &song_models,
                     action_id.as_str(),
+                    origin,
                 );
             }
         );

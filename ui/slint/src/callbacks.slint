@@ -180,8 +180,8 @@ export global ContextMenuCallbacks {
     pure callback get_song_menu_items([SongModel]) -> [ContextMenuItem];
     callback song_action([SongModel], string);
 
-    pure callback get_queue_menu_items([SongModel], int) -> [ContextMenuItem];
-    callback queue_action([SongModel], int, string);
+    pure callback get_queue_menu_items([SongModel], int, bool) -> [ContextMenuItem];
+    callback queue_action([SongModel], int, bool, string);
 
     pure callback get_playlist_menu_items([PlaylistModel]) -> [ContextMenuItem];
     callback playlist_action([PlaylistModel], string);

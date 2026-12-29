@@ -1,13 +1,23 @@
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use database::PlaybackSessionRecord;
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use slint_app::{
     AlbumContentPageProps, AlbumModel, AlbumsPageProps, AllSongsPageProps, AppCallbacks, AppProps,
-    ArtistContentPageProps, ArtistModel, ArtistsPageProps, ExtensionProviderItem, MainWindow,
-    Pages, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, SongModel, UtilCallbacks,
-    test_utils::integration::{create_test_song, integration_test, wait_until},
+    ArtistContentPageProps, ArtistModel, ArtistsPageProps, ContextMenuCallbacks, ExplorePageProps,
+    ExtensionProviderItem, MainWindow, Pages, PlaylistContentPageProps, PlaylistModel,
+    PlaylistsPageProps, SavePlaylistState, SongModel, UtilCallbacks,
+    test_utils::integration::{click_element, create_test_song, integration_test, wait_until},
 };
-use songs_proto::moosync::types::Playlist;
+use songs_proto::moosync::types::{
+    AnalyticsQueryOptions, Artist, InnerSong, PlaybackSource, Playlist, Song,
+};
 use state_manager::StateManager;
+use tempdir::TempDir;
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn do_view_all_songs(main_window: MainWindow, state_manager: StateManager) {
@@ -431,26 +441,135 @@ async fn do_context_menu_add_to_playlist_new(
     let song_model = SongModel::from(song);
     let song_models = ModelRc::new(VecModel::from(vec![song_model]));
 
-    let callbacks = main_window.global::<slint_app::ContextMenuCallbacks>();
+    let callbacks = main_window.global::<ContextMenuCallbacks>();
     let items = callbacks.invoke_get_song_menu_items(song_models.clone());
     assert!(items.row_count() > 0);
 
     callbacks.invoke_song_action(song_models, "add_to_playlist:__new__".into());
 
-    let opened = wait_until(|| {
-        main_window
-            .global::<slint_app::SavePlaylistState>()
-            .get_show_modal()
-    })
-    .await;
+    let opened = wait_until(|| main_window.global::<SavePlaylistState>().get_show_modal()).await;
     assert!(opened);
     assert_eq!(
         main_window
-            .global::<slint_app::SavePlaylistState>()
+            .global::<SavePlaylistState>()
             .get_songs()
             .row_count(),
         1
     );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_explore_rediscover_and_not_interested(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let temp_dir = TempDir::new("explore_rediscover_e2e").unwrap();
+    let audio_path = temp_dir.path().join("rediscover_track.mp3");
+    fs::write(&audio_path, b"audio").unwrap();
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("rediscover_e2e_1".to_string()),
+            title: Some("Rediscover Anthem".to_string()),
+            path: Some(audio_path.to_string_lossy().into_owned()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Classic Artist".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let stale_ts = now - 20 * 86_400;
+    let database = state_manager.get_database();
+    database
+        .record_playback_session(PlaybackSessionRecord {
+            song: &song,
+            started_at: stale_ts,
+            listened_seconds: 180.0,
+            completed: true,
+            skipped: false,
+            source: PlaybackSource::Manual,
+            session_id: Some(1),
+            replayed: false,
+        })
+        .await
+        .unwrap();
+
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_active_page_changed(Pages::Explore);
+
+    let loaded = wait_until(|| {
+        let props = main_window.global::<ExplorePageProps>();
+        !props.get_is_loading()
+            && props.get_active_songs().row_count() == 1
+            && props.get_selected_provider_key() == "builtin:rediscover"
+    })
+    .await;
+    assert!(loaded);
+
+    let chip_found = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Rediscover").count() == 1
+    })
+    .await;
+    assert!(chip_found);
+    let track_found = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Rediscover Anthem").count() == 1
+    })
+    .await;
+    assert!(track_found);
+
+    let refresh_buttons: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Refresh").collect();
+    assert_eq!(refresh_buttons.len(), 1);
+    click_element(&refresh_buttons[0]).await;
+    let reloaded = wait_until(|| {
+        let props = main_window.global::<ExplorePageProps>();
+        !props.get_is_loading() && props.get_active_songs().row_count() == 1
+    })
+    .await;
+    assert!(reloaded);
+
+    let song_models = ModelRc::new(VecModel::from(vec![SongModel::from(song)]));
+    let callbacks = main_window.global::<ContextMenuCallbacks>();
+    let menu_items = callbacks.invoke_get_song_menu_items(song_models.clone());
+    let has_not_interested = (0..menu_items.row_count()).any(|i| {
+        menu_items
+            .row_data(i)
+            .is_some_and(|item| item.action_id == "not_interested")
+    });
+    assert!(has_not_interested);
+
+    callbacks.invoke_song_action(song_models, "not_interested".into());
+
+    let cleared = wait_until(|| {
+        main_window
+            .global::<ExplorePageProps>()
+            .get_active_songs()
+            .row_count()
+            == 0
+    })
+    .await;
+    assert!(cleared);
+    let track_unmounted = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Rediscover Anthem").count() == 0
+    })
+    .await;
+    assert!(track_unmounted);
+
+    let analytics = database
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let entry = analytics
+        .songs
+        .iter()
+        .find(|item| item.song_id == "rediscover_e2e_1");
+    assert_eq!(entry.map(|item| item.feedback), Some(-1));
 }
 
 integration_test!(
@@ -467,4 +586,5 @@ integration_test!(
     test_get_selected_songs => do_get_selected_songs,
     test_has_active_extension_providers => do_has_active_extension_providers,
     test_context_menu_add_to_playlist_new => do_context_menu_add_to_playlist_new,
+    test_explore_rediscover_and_not_interested => do_explore_rediscover_and_not_interested,
 );

@@ -1,7 +1,11 @@
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use songs_proto::moosync::types::{Playlist, Song};
 use state_manager::StateManager;
+use tracing::error;
 
 use super::save_local_image_as_webp;
 
@@ -16,7 +20,7 @@ fn resolve_cover(state_manager: &StateManager, cover_path: &str) -> Option<Strin
     let converted =
         save_local_image_as_webp(Path::new(trimmed_cover), &state_manager.get_cache_dir());
     if converted.is_none() {
-        tracing::error!(
+        error!(
             "Failed to convert playlist cover '{}' to webp",
             trimmed_cover
         );
@@ -58,7 +62,20 @@ pub async fn save_queue(
     };
 
     let database = state_manager.get_database();
-    if let Err(e) = database.create_playlist_with_songs(playlist, &songs).await {
-        tracing::error!("Failed to save playlist: {:?}", e);
+    match database.create_playlist_with_songs(playlist, &songs).await {
+        Ok(added_songs) => {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|dur| dur.as_secs() as i64)
+                .unwrap_or(0);
+            for song in added_songs {
+                if let Err(err) = database.record_playlist_add(&song, now).await {
+                    error!("Failed to record playlist add analytics: {:?}", err);
+                }
+            }
+        }
+        Err(e) => {
+            error!("Failed to save playlist: {:?}", e);
+        }
     }
 }

@@ -1,166 +1,166 @@
-use extensions::{Extension, ExtensionGroupExt};
-use extensions_proto::moosync::types::{
-    ExtensionDetail, ExtensionProviderScope, RequestedRecommendationsRequest,
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use futures::StreamExt;
-use slint::{ComponentHandle, ModelRc, VecModel};
-use songs_proto::moosync::types::Song;
+
+use slint::{ComponentHandle, Weak};
 use state_manager::StateManager;
-use tracing::Instrument;
+use tracing::debug;
 
 use crate::{
-    AppProps, ExplorePageProps, MainWindow, Pages, ProviderRecommendations, SongModel,
-    error::UiError,
+    AppProps, ExplorePageProps, MainWindow, Pages,
+    main_content::explore_feed::{play_active_feed, start_fetch, sync_active_feed},
     pages::PageHandler,
-    utils::{IntoVec, make_lazy_song_model},
 };
 
-type RecommendationItem = (ExtensionDetail, Vec<Song>);
-
+/// Manages Explore page callbacks, lifecycle, and recommendation feed
+/// coordination.
 pub struct ExplorePageHandler {
     main_window: MainWindow,
     state_manager: StateManager,
+    fetch_generation: Arc<AtomicU64>,
+    has_loaded: Arc<AtomicBool>,
 }
 
 impl ExplorePageHandler {
+    /// Creates a new `ExplorePageHandler` bound to the given window and state
+    /// manager.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(main_window: &MainWindow, state_manager: &StateManager) -> Self {
         Self {
             main_window: main_window.clone_strong(),
             state_manager: state_manager.clone(),
+            fetch_generation: Arc::new(AtomicU64::new(0)),
+            has_loaded: Arc::new(AtomicBool::new(false)),
         }
     }
 
+    /// Invalidates cached Explore state and refreshes immediately when Explore
+    /// is active.
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn fetch_extension_recommendations(ext: &Extension) -> Result<Vec<Song>, UiError> {
-        let resp = ext
-            .get_recommendations(RequestedRecommendationsRequest {
-                refresh: false,
-                related_songs: vec![],
-            })
-            .await?;
-        Ok(resp.songs)
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn build_provider_recommendation(
-        main_window: &MainWindow,
-        state_manager: &StateManager,
-        item: RecommendationItem,
-    ) -> ProviderRecommendations {
-        let (detail, songs) = item;
-        let pkg = &detail.package_name;
-        let song_models = songs
-            .into_iter()
-            .map(|mut s| {
-                if !pkg.is_empty() {
-                    if let Some(inner) = s.song.as_mut() {
-                        if inner.extension.is_none() {
-                            inner.extension = Some(pkg.clone());
-                        }
-                    }
-                }
-                SongModel::from(s)
-            })
-            .collect::<Vec<SongModel>>();
-        let mapped_songs = make_lazy_song_model(main_window, state_manager, song_models);
-        ProviderRecommendations {
-            provider_name: detail.name.into(),
-            provider_extension: detail.package_name.into(),
-            songs: mapped_songs,
-        }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn append_recommendation(
-        main_window: &MainWindow,
-        state_manager: &StateManager,
-        item: RecommendationItem,
+    fn invalidate_cache(
+        main_window_weak: Weak<MainWindow>,
+        state_manager: StateManager,
+        fetch_generation: Arc<AtomicU64>,
+        has_loaded: Arc<AtomicBool>,
     ) {
-        let props = main_window.global::<ExplorePageProps>();
-        let mut list = props.get_provider_recommendations().into_vec();
-        list.push(Self::build_provider_recommendation(
-            main_window,
-            state_manager,
-            item,
-        ));
-        props.set_provider_recommendations(ModelRc::new(VecModel::from(list)));
+        has_loaded.store(false, Ordering::SeqCst);
+        fetch_generation.fetch_add(1, Ordering::SeqCst);
+        let weak_for_fetch = main_window_weak.clone();
+        let _ = main_window_weak.upgrade_in_event_loop(move |main_window| {
+            if main_window.global::<AppProps>().get_active_page() == Pages::Explore {
+                has_loaded.store(true, Ordering::SeqCst);
+                start_fetch(weak_for_fetch, state_manager, fetch_generation, false);
+            }
+        });
     }
 }
 
 impl PageHandler for ExplorePageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_show(&self) {
-        tracing::debug!("ExplorePage: on_show triggered");
-        let props = self.main_window.global::<ExplorePageProps>();
-        props.set_provider_recommendations(ModelRc::default());
-        props.set_is_loading(true);
-
-        tokio::spawn({
-            let state_manager = self.state_manager.clone();
-            let main_window_weak = self.main_window.as_weak();
-            async move {
-                let ext_handler = state_manager.get_extension_handler();
-                let rec_extensions = ext_handler
-                    .get_extensions_with_scope(ExtensionProviderScope::Recommendations)
-                    .await;
-
-                let mut stream = rec_extensions.with(|ext| {
-                    async move {
-                        (
-                            ext.clone(),
-                            Self::fetch_extension_recommendations(&ext).await,
-                        )
-                    }
-                    .in_current_span()
-                });
-
-                while let Some((ext, res)) = stream.next().await {
-                    let detail = ext.get_extension_detail();
-                    match res {
-                        Ok(songs) => {
-                            if !songs.is_empty() {
-                                let state_manager_ui = state_manager.clone();
-                                let _ =
-                                    main_window_weak.upgrade_in_event_loop(move |main_window| {
-                                        if main_window.global::<AppProps>().get_active_page()
-                                            != Pages::Explore
-                                        {
-                                            return;
-                                        }
-                                        Self::append_recommendation(
-                                            &main_window,
-                                            &state_manager_ui,
-                                            (detail, songs),
-                                        );
-                                    });
-                            }
-                        }
-                        Err(e) => {
-                            tracing::error!(
-                                "Failed to fetch recommendations from extension '{}': {:?}",
-                                detail.package_name,
-                                e
-                            );
-                        }
-                    }
-                }
-
-                let _ = main_window_weak.upgrade_in_event_loop(move |main_window| {
+    fn initialize(&self) {
+        let weak_select = self.main_window.as_weak();
+        crate::slint_cb!(
+            self.main_window.global::<ExplorePageProps>(),
+            on_select_provider,
+            move |key| {
+                if let Some(main_window) = weak_select.upgrade() {
                     main_window
                         .global::<ExplorePageProps>()
-                        .set_is_loading(false);
-                });
+                        .set_selected_provider_key(key);
+                    sync_active_feed(&main_window, false);
+                }
             }
-            .in_current_span()
+        );
+
+        let weak_refresh = self.main_window.as_weak();
+        let state_manager_refresh = self.state_manager.clone();
+        let generation_refresh = Arc::clone(&self.fetch_generation);
+        let loaded_refresh = Arc::clone(&self.has_loaded);
+        crate::slint_cb!(
+            self.main_window.global::<ExplorePageProps>(),
+            on_refresh,
+            move || {
+                loaded_refresh.store(true, Ordering::SeqCst);
+                start_fetch(
+                    weak_refresh.clone(),
+                    state_manager_refresh.clone(),
+                    Arc::clone(&generation_refresh),
+                    true,
+                );
+            }
+        );
+
+        let weak_play = self.main_window.as_weak();
+        let state_manager_play = self.state_manager.clone();
+        crate::slint_cb!(
+            self.main_window.global::<ExplorePageProps>(),
+            on_play_all,
+            move || {
+                if let Some(main_window) = weak_play.upgrade() {
+                    play_active_feed(&main_window, &state_manager_play, false);
+                }
+            }
+        );
+
+        let weak_shuffle = self.main_window.as_weak();
+        let state_manager_shuffle = self.state_manager.clone();
+        crate::slint_cb!(
+            self.main_window.global::<ExplorePageProps>(),
+            on_shuffle_all,
+            move || {
+                if let Some(main_window) = weak_shuffle.upgrade() {
+                    play_active_feed(&main_window, &state_manager_shuffle, true);
+                }
+            }
+        );
+
+        let extension_handler = self.state_manager.get_extension_handler();
+        let weak_extension = self.main_window.as_weak();
+        let state_manager_extension = self.state_manager.clone();
+        let generation_extension = Arc::clone(&self.fetch_generation);
+        let loaded_extension = Arc::clone(&self.has_loaded);
+        let _ = extension_handler.on_extensions_updated.listen(move |()| {
+            Self::invalidate_cache(
+                weak_extension.clone(),
+                state_manager_extension.clone(),
+                Arc::clone(&generation_extension),
+                Arc::clone(&loaded_extension),
+            );
+        });
+
+        let weak_account = self.main_window.as_weak();
+        let state_manager_account = self.state_manager.clone();
+        let generation_account = Arc::clone(&self.fetch_generation);
+        let loaded_account = Arc::clone(&self.has_loaded);
+        let _ = extension_handler.on_accounts_updated.listen(move |_| {
+            Self::invalidate_cache(
+                weak_account.clone(),
+                state_manager_account.clone(),
+                Arc::clone(&generation_account),
+                Arc::clone(&loaded_account),
+            );
         });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn on_show(&self) {
+        debug!("ExplorePage: on_show triggered");
+        if self.has_loaded.load(Ordering::SeqCst) {
+            sync_active_feed(&self.main_window, true);
+            return;
+        }
+        self.has_loaded.store(true, Ordering::SeqCst);
+        start_fetch(
+            self.main_window.as_weak(),
+            self.state_manager.clone(),
+            Arc::clone(&self.fetch_generation),
+            false,
+        );
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) {
-        tracing::debug!("ExplorePage: on_hide clearing recommendations");
-        let props = self.main_window.global::<ExplorePageProps>();
-        props.set_provider_recommendations(ModelRc::default());
-        props.set_is_loading(false);
+        debug!("ExplorePage: on_hide preserving recommendations");
     }
 }

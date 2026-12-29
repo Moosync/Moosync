@@ -51,9 +51,17 @@ async fn test_build_queue_context_menu_items(
     let state_manager = sm;
     let song_models = ModelRc::default();
 
-    let items = build_queue_context_menu_items(&main_window, state_manager, &song_models, 0);
+    let items =
+        build_queue_context_menu_items(&main_window, state_manager.clone(), &song_models, 0, false);
+    let autoplay_items =
+        build_queue_context_menu_items(&main_window, state_manager, &song_models, 0, true);
 
     assert_eq!(items.row_count(), 2);
+    assert_eq!(autoplay_items.row_count(), 3);
+    assert_eq!(
+        autoplay_items.row_data(2).unwrap().action_id.as_str(),
+        "not_interested"
+    );
 }
 
 #[rstest]

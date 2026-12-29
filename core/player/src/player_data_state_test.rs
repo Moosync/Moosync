@@ -5,7 +5,7 @@ use std::sync::{
 
 use extensions_proto::moosync::types::player_event::Event;
 use player_proto::moosync::types::{PlayerData, RepeatMode};
-use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
+use songs_proto::moosync::types::{InnerSong, PlaybackSource, PlaybackUrl, Song};
 
 use crate::{
     context::{DummyPersistContext, PersistContext},
@@ -199,4 +199,59 @@ fn test_update_prefetched_playback_url_updates_queue_and_autoplay_and_persists()
             .map(|pb| pb.url.as_str()),
         Some("https://example.com/a1.mp3")
     );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_update_song_in_queue_emits_metadata_updated_not_song_changed() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    state.clear_and_set(vec![make_song("q1")]);
+    let changed_count = Arc::new(AtomicUsize::new(0));
+    let metadata_count = Arc::new(AtomicUsize::new(0));
+    let changed_clone = Arc::clone(&changed_count);
+    let metadata_clone = Arc::clone(&metadata_count);
+    let _c = state.on_song_changed.listen(move |_| {
+        changed_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let _m = state.on_song_metadata_updated.listen(move |_| {
+        metadata_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let mut updated = make_song("q1");
+    updated.song.as_mut().unwrap().title = Some("Updated Title".to_string());
+
+    state.update_song_in_queue(&updated);
+
+    assert_eq!(changed_count.load(Ordering::SeqCst), 0);
+    assert_eq!(metadata_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        state.current_song().unwrap().song.unwrap().title.as_deref(),
+        Some("Updated Title")
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_playback_sources_stay_synced_across_queue_mutations() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+
+    state.clear_and_set_with_origin(vec![make_song("s1")], PlaybackSource::Playlist);
+    state.append_songs_with_origin(vec![make_song("s2")], PlaybackSource::Search);
+    state.insert_songs_next_with_origin(vec![make_song("s3")], PlaybackSource::Explore);
+    state.promote_next_song_with_origin(make_song("s4"), PlaybackSource::Autoplay);
+
+    assert_eq!(state.playback_source_at(0), PlaybackSource::Playlist);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+    assert_eq!(state.playback_source_at(2), PlaybackSource::Explore);
+    assert_eq!(state.playback_source_at(3), PlaybackSource::Search);
+
+    state.reorder(3, 0);
+    assert_eq!(state.playback_source_at(0), PlaybackSource::Search);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+
+    state.remove_at_index(0);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+
+    state.clear_except_current();
+    assert_eq!(state.queue_len(), 1);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
 }

@@ -2,11 +2,15 @@ use extensions_proto::moosync::types::{
     ContextMenuActionRequest, ContextMenuReturnType, ExtensionCommand, ExtensionCommandResponse,
     RequestedAlbumSongsResponse, RequestedArtistSongsResponse,
     RequestedPlaylistContextMenuResponse, RequestedPlaylistSongsResponse,
-    RequestedPlaylistsResponse, RequestedRecommendationsResponse, RequestedSearchResultResponse,
-    RequestedSongContextMenuResponse, RequestedSongFromIdResponse, extension_command,
-    extension_command_response,
+    RequestedPlaylistsResponse, RequestedRecommendationsRequest, RequestedRecommendationsResponse,
+    RequestedSearchResultResponse, RequestedSongContextMenuResponse, RequestedSongFromIdResponse,
+    extension_command, extension_command_response,
 };
 use songs_proto::moosync::types::{Album, Artist, Playlist, Song};
+
+/// Maximum number of excluded song IDs or keys sent to an extension per
+/// request.
+pub const MAX_RECOMMENDATION_EXCLUSIONS: usize = 200;
 
 pub trait Sanitize {
     fn sanitize(self, ext_name: &str) -> Self;
@@ -28,8 +32,24 @@ impl Sanitize for extension_command::Event {
     fn sanitize(self, ext_name: &str) -> Self {
         match self {
             Self::ContextMenuAction(req) => Self::ContextMenuAction(req.sanitize(ext_name)),
+            Self::RequestedRecommendations(req) => {
+                Self::RequestedRecommendations(req.sanitize(ext_name))
+            }
             other => other,
         }
+    }
+}
+
+impl Sanitize for RequestedRecommendationsRequest {
+    /// Caps exclusion lists while preserving song ID prefixes produced by
+    /// `sanitize_song`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn sanitize(mut self, _ext_name: &str) -> Self {
+        self.exclude_song_ids
+            .truncate(MAX_RECOMMENDATION_EXCLUSIONS);
+        self.exclude_titles_artists
+            .truncate(MAX_RECOMMENDATION_EXCLUSIONS);
+        self
     }
 }
 

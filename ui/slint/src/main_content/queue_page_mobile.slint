@@ -30,6 +30,7 @@ component QueueItemMobile inherits Rectangle {
     in property <SongModel> song;
     in property <int> model-idx;
     in property <bool> is-active: false;
+    in property <bool> is_autoplay: false;
     in property <bool> is-ghost: false;
     in property <bool> draggable: true;
     in property <length> swipe_x: 0px;
@@ -201,11 +202,11 @@ component QueueItemMobile inherits Rectangle {
     context_menu := ContextMenuMobile {
         lazy: true;
         get_items => {
-            ContextMenuCallbacks.get_queue_menu_items([song], root.model-idx)
+            ContextMenuCallbacks.get_queue_menu_items([song], root.model-idx, root.is_autoplay)
         }
         clicked => { root.clicked(); }
         selected(action_id) => {
-            ContextMenuCallbacks.queue_action([song], root.model-idx, action_id);
+            ContextMenuCallbacks.queue_action([song], root.model-idx, root.is_autoplay, action_id);
         }
     }
 }
@@ -897,6 +898,7 @@ export component QueuePageMobile inherits Rectangle {
                                             song: mapped-song;
                                             model-idx: mapped-idx;
                                             is-active: false;
+                                            is_autoplay: true;
                                             is-ghost: root.drag_source_autoplay ? (root.drag_target_autoplay ? (mapped-idx == root.drag-source-idx && autoplay-idx == root.drag-target-idx) : (autoplay-idx == root.drag-source-idx)) : false;
                                             draggable: true;
                                             swipe_x: is_swiped_row ? root.active_swipe_x : 0px;

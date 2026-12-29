@@ -1,4 +1,10 @@
 pub mod analytics;
+mod analytics_aggregation;
+#[cfg(test)]
+mod analytics_aggregation_test;
+mod analytics_query;
+#[cfg(test)]
+mod analytics_query_test;
 pub mod cache;
 #[cfg(test)]
 mod cache_test;
@@ -23,5 +29,6 @@ mod utils_test;
 
 pub use analytics::{
     PagedArtistAnalytics, PagedGenreAnalytics, PagedListeningHistory, PagedSongAnalytics,
+    PlaybackSessionRecord,
 };
 pub use database::{Database, DatabaseInterceptor, InterceptedDatabase};

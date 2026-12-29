@@ -26,6 +26,10 @@ rust_library(
     name = "database",
     srcs = [
         "src/analytics.rs",
+        "src/analytics_aggregation.rs",
+        "src/analytics_aggregation_test.rs",
+        "src/analytics_query.rs",
+        "src/analytics_query_test.rs",
         "src/cache.rs",
         "src/cache_test.rs",
         "src/database.rs",

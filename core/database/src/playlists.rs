@@ -5,19 +5,27 @@ use tracing::{info, trace, warn};
 use types::prelude::SongsExt;
 use uuid::Uuid;
 
-use crate::{entities::EntityRepository, error::DatabaseError, pool::DbPools};
+use crate::{
+    entities::EntityRepository, error::DatabaseError, pool::DbPools, songs::SongRepository,
+};
 
 #[derive(Clone)]
 pub struct PlaylistRepository {
     pools: DbPools,
     entities: EntityRepository,
+    songs: SongRepository,
 }
 
 impl PlaylistRepository {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(pools: DbPools) -> Self {
         let entities = EntityRepository::new(pools.clone());
-        Self { pools, entities }
+        let songs = SongRepository::new(pools.clone());
+        Self {
+            pools,
+            entities,
+            songs,
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -85,7 +93,7 @@ impl PlaylistRepository {
         &self,
         playlist: Playlist,
         songs: &[Song],
-    ) -> Result<(), DatabaseError> {
+    ) -> Result<Vec<Song>, DatabaseError> {
         let playlist_id = match self.create_playlist(playlist.clone()).await {
             Ok(id) => id,
             Err(e) => {
@@ -97,7 +105,7 @@ impl PlaylistRepository {
             }
         };
         if songs.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         self.add_to_playlist(&playlist_id, songs).await
     }
@@ -138,27 +146,48 @@ impl PlaylistRepository {
         Ok(count > 0)
     }
 
+    /// Ensures target songs exist in `allsongs` (hidden if newly added) and
+    /// returns only songs newly linked into `playlist_bridge`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn add_to_playlist(&self, id: &str, songs: &[Song]) -> Result<(), DatabaseError> {
+    pub async fn add_to_playlist(
+        &self,
+        id: &str,
+        songs: &[Song],
+    ) -> Result<Vec<Song>, DatabaseError> {
         trace!("Adding to playlist");
-        for s in songs {
-            if s.song.is_none() {
-                continue;
-            }
-            let sid = s.get_id().unwrap_or_default();
-            if let Err(e) = sqlx::query!(
-                "INSERT INTO playlist_bridge (playlist, song) VALUES (?1, ?2)",
-                id,
-                sid,
+        let mut valid_songs: Vec<Song> =
+            songs.iter().filter(|s| s.song.is_some()).cloned().collect();
+        if valid_songs.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        self.songs
+            .ensure_songs_exist_hidden(&mut valid_songs)
+            .await?;
+
+        let mut newly_added = Vec::new();
+        for song in valid_songs {
+            let sid = song.get_id().unwrap_or_default();
+            match sqlx::query(
+                "INSERT INTO playlist_bridge (playlist, song) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
             )
+            .bind(id)
+            .bind(sid.as_ref())
             .execute(&self.pools.write)
             .await
             {
-                warn!("Failed to add {:?} to playlist: {:?}", s, e);
+                Ok(result) => {
+                    if result.rows_affected() > 0 {
+                        newly_added.push(song);
+                    }
+                }
+                Err(e) => {
+                    warn!("Failed to add {:?} to playlist: {:?}", song, e);
+                }
             }
         }
-        info!("Added to playlist");
-        Ok(())
+        info!("Added {} songs to playlist", newly_added.len());
+        Ok(newly_added)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

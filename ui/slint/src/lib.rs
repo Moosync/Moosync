@@ -24,7 +24,7 @@ use player_proto::moosync::types::RepeatMode;
 #[cfg(not(target_os = "android"))]
 use preferences::keys::{MINIMIZE_TO_TRAY, PreferenceItemExt};
 use slint::{Image, Model, ModelRc, VecModel};
-use songs_proto::moosync::types::Song;
+use songs_proto::moosync::types::{PlaybackSource, Song};
 use state_manager::StateManager;
 use tokio::runtime::Builder;
 #[cfg(target_os = "android")]
@@ -37,8 +37,8 @@ use crate::utils::android::get_android_context;
 use crate::{
     pages::{NavigationManager, PageLifecycleManager},
     utils::{
-        find_cached_or_local_image, load_image, load_or_fetch_image, resolve_image,
-        update_lazy_model_item,
+        find_cached_or_local_image, load_image, load_or_fetch_image, playback_source_for_page,
+        resolve_image, update_lazy_model_item,
     },
 };
 
@@ -607,16 +607,23 @@ fn setup_song_cbs(
     lifecycle: Rc<RefCell<PageLifecycleManager>>,
 ) {
     let sm = state_manager.clone();
+    let main_window_weak_play = main_window.as_weak();
     crate::slint_cb!(
         main_window.global::<AppCallbacks>(),
         on_play_song,
         move |song_model| {
             let song = Song::from(song_model);
+            let origin = main_window_weak_play
+                .upgrade()
+                .map(|window| {
+                    playback_source_for_page(window.global::<AppProps>().get_active_page())
+                })
+                .unwrap_or(PlaybackSource::Manual);
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let queue = sm.get_player_handler();
-                    queue.play_now(vec![song]).await;
+                    queue.play_now_with_origin(vec![song], origin).await;
                 }
                 .in_current_span(),
             );
@@ -624,16 +631,23 @@ fn setup_song_cbs(
     );
 
     let sm = state_manager.clone();
+    let main_window_weak_add = main_window.as_weak();
     crate::slint_cb!(
         main_window.global::<AppCallbacks>(),
         on_add_song_to_queue,
         move |song_model| {
             let song = Song::from(song_model);
+            let origin = main_window_weak_add
+                .upgrade()
+                .map(|window| {
+                    playback_source_for_page(window.global::<AppProps>().get_active_page())
+                })
+                .unwrap_or(PlaybackSource::Manual);
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let queue = sm.get_player_handler();
-                    queue.add_to_queue(vec![song]).await;
+                    queue.add_to_queue_with_origin(vec![song], origin).await;
                 }
                 .in_current_span(),
             );
@@ -651,8 +665,10 @@ fn setup_song_cbs(
                 .filter_map(|i| song_models.row_data(i))
                 .map(Song::from)
                 .collect::<Vec<_>>();
+            let mut origin = PlaybackSource::Manual;
             if let Some(window) = main_window_weak.upgrade() {
                 let active_page = window.global::<AppProps>().get_active_page();
+                origin = playback_source_for_page(active_page);
                 if lifecycle_song_detail.borrow().handle_song_detail_action(
                     active_page,
                     action,
@@ -667,10 +683,10 @@ fn setup_song_cbs(
                     let queue = sm.get_player_handler();
                     match action {
                         SongDetailAction::Play => {
-                            queue.play_now(songs).await;
+                            queue.play_now_with_origin(songs, origin).await;
                         }
                         SongDetailAction::AddToQueue => {
-                            queue.add_to_queue(songs).await;
+                            queue.add_to_queue_with_origin(songs, origin).await;
                         }
                     }
                 }
@@ -890,6 +906,19 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
                 .on_song_changed
                 .listen(move |song| {
                     apply_current_song(mw_weak_song.clone(), sm_song.clone(), song);
+                });
+
+            let main_window_weak_meta = main_window_weak.clone();
+            let state_manager_meta = state_manager.clone();
+            player_handler
+                .player_data
+                .on_song_metadata_updated
+                .listen(move |song| {
+                    apply_current_song(
+                        main_window_weak_meta.clone(),
+                        state_manager_meta.clone(),
+                        Some(song),
+                    );
                 });
 
             let mw_weak_repeat = main_window_weak.clone();

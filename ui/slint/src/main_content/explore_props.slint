@@ -1,6 +1,14 @@
-import { ProviderRecommendations } from "../types/song_view.slint";
+import { ProviderRecommendations, SongModel } from "../types/song_view.slint";
 
 export global ExplorePageProps {
-    in-out property <[ProviderRecommendations]> provider-recommendations;
+    in-out property <[ProviderRecommendations]> provider_recommendations;
+    in-out property <string> selected_provider_key: "builtin:for_you";
+    in-out property <[SongModel]> active_songs;
+    in-out property <string> active_subtitle;
     in-out property <bool> is_loading: false;
+
+    callback select_provider(string);
+    callback refresh();
+    callback play_all();
+    callback shuffle_all();
 }

@@ -10,7 +10,9 @@ use async_trait::async_trait;
 use rand::Rng;
 use songs_proto::moosync::types::{PlaybackUrl, Song};
 use tracing::Instrument;
-use types::{prelude::SongsExt, subscription::SubscriberList};
+use types::{
+    prelude::SongsExt, recommendations::song_title_artist_key, subscription::SubscriberList,
+};
 
 pub const DEFAULT_PLAY_HISTORY_LIMIT: usize = 15;
 pub const DEFAULT_AUTOPLAY_WEIGHT: u8 = 50;
@@ -69,6 +71,8 @@ impl AutoplayState {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_weight(&mut self, weight: u8) { self.weight = weight.min(100); }
 
+    /// Records a song as the most recently played autoplay seed, moving
+    /// already-present tracks to the MRU back of the deque.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn record_history(&mut self, song: Song, max_len: usize) {
         if max_len == 0 {
@@ -78,9 +82,16 @@ impl AutoplayState {
         let id = song.get_id().map(|id| id.into_owned());
         if let Some(ref song_id) = id {
             if self.history_ids.contains(song_id) {
-                return;
+                if let Some(pos) = self
+                    .history
+                    .iter()
+                    .position(|existing| existing.get_id().as_deref() == Some(song_id.as_str()))
+                {
+                    self.history.remove(pos);
+                }
+            } else {
+                self.history_ids.insert(song_id.clone());
             }
-            self.history_ids.insert(song_id.clone());
         }
 
         while self.history.len() >= max_len {
@@ -103,25 +114,64 @@ impl AutoplayState {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn queue_len(&self) -> usize { self.queue.len() }
 
+    /// Appends songs to the autoplay queue, deduplicating by song ID and
+    /// normalized `(title, primary_artist)`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn append_queue(&mut self, songs: Vec<Song>, exclude_ids: &HashSet<String>) -> usize {
-        let mut seen: HashSet<String> = self
+        let mut seen_ids: HashSet<String> = self
             .queue
             .iter()
             .filter_map(|s| s.get_id().map(|id| id.into_owned()))
             .collect();
+        let mut seen_keys: HashSet<String> = self
+            .queue
+            .iter()
+            .filter_map(song_title_artist_key)
+            .collect();
         let initial_len = self.queue.len();
         for song in songs {
-            let Some(song_id) = song.get_id().map(|id| id.into_owned()) else {
+            let song_id = song
+                .get_id()
+                .map(|id| id.into_owned())
+                .filter(|id| !id.is_empty());
+            let title_artist = song_title_artist_key(&song);
+            let id_blocked = song_id
+                .as_ref()
+                .is_some_and(|id| exclude_ids.contains(id) || seen_ids.contains(id));
+            let key_blocked = title_artist
+                .as_ref()
+                .is_some_and(|key| seen_keys.contains(key));
+            if !id_blocked && !key_blocked {
+                if let Some(id) = song_id {
+                    seen_ids.insert(id);
+                }
+                if let Some(key) = title_artist {
+                    seen_keys.insert(key);
+                }
                 self.queue.push(song);
-                continue;
-            };
-            if exclude_ids.contains(&song_id) || !seen.insert(song_id) {
-                continue;
             }
-            self.queue.push(song);
         }
         self.queue.len() - initial_len
+    }
+
+    /// Removes all queued autoplay songs matching any given song ID or
+    /// normalized `title|artist` key.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn remove_matching(
+        &mut self,
+        song_ids: &HashSet<String>,
+        title_artist_keys: &HashSet<String>,
+    ) -> usize {
+        let initial_len = self.queue.len();
+        self.queue.retain(|song| {
+            let id_match = song
+                .get_id()
+                .is_some_and(|id| song_ids.contains(id.as_ref()));
+            let key_match =
+                song_title_artist_key(song).is_some_and(|key| title_artist_keys.contains(&key));
+            !id_match && !key_match
+        });
+        initial_len - self.queue.len()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -274,9 +324,8 @@ impl AutoplayHandler {
         song
     }
 
-    /// Picks a candidate autoplay track for prequeuing without removing it from
-    /// the queue yet. Call `take_by_id` once playback actually transitions
-    /// to the prequeued track.
+    /// Picks a candidate autoplay track for prequeuing without removing it.
+    /// Call `take_by_id` once playback transitions to the prequeued track.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn peek_next(&self, at_queue_end: bool) -> Option<Song> {
         let state = self.state.read().unwrap();
@@ -286,9 +335,8 @@ impl AutoplayHandler {
         state.peek_first()
     }
 
-    /// Consumes a previously peeked autoplay song by ID when its transition
-    /// activates, emitting queue updates and refilling recommendations if
-    /// needed.
+    /// Consumes a peeked autoplay song by ID, emitting queue updates and
+    /// refilling if needed.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn take_by_id(&self, song_id: &str, exclude_ids: HashSet<String>) -> Option<Song> {
         let (song, remaining) = {
@@ -336,6 +384,42 @@ impl AutoplayHandler {
         updated
     }
 
+    /// Seeds autoplay history in oldest-to-newest order without triggering an
+    /// immediate recommendation fetch.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn seed_history(&self, songs: Vec<Song>) {
+        let mut state = self.state.write().unwrap();
+        for song in songs {
+            state.record_history(song, DEFAULT_PLAY_HISTORY_LIMIT);
+        }
+    }
+
+    /// Removes autoplay entries matching any suppressed song ID or normalized
+    /// `title|artist` key and notifies subscribers if the queue changed.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn remove_matching(
+        &self,
+        song_ids: &HashSet<String>,
+        title_artist_keys: &HashSet<String>,
+    ) -> usize {
+        let (removed, remaining) = {
+            let mut state = self.state.write().unwrap();
+            let removed = state.remove_matching(song_ids, title_artist_keys);
+            let remaining = if removed > 0 {
+                state.queue()
+            } else {
+                Vec::new()
+            };
+            (removed, remaining)
+        };
+        if removed > 0 {
+            self.on_queue_updated.emit(remaining);
+        }
+        removed
+    }
+
+    /// Records a played song into seed history and triggers an autoplay refill
+    /// if needed.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn record_and_maybe_fetch(&self, song: Song, exclude_ids: HashSet<String>) {
         self.state
@@ -345,8 +429,10 @@ impl AutoplayHandler {
         self.maybe_fetch(exclude_ids);
     }
 
+    /// Triggers an asynchronous autoplay refill when enabled and below the
+    /// threshold.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn maybe_fetch(&self, exclude_ids: HashSet<String>) {
+    pub fn maybe_fetch(&self, exclude_ids: HashSet<String>) {
         let related_songs = {
             let state = self.state.read().unwrap();
             if !state.is_enabled() || state.queue_len() >= DEFAULT_AUTOPLAY_REFILL_THRESHOLD {

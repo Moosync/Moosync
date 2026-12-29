@@ -79,11 +79,7 @@ async fn test_setup_widevine_dismiss_and_clear_custom_path(
 
     setup_widevine(&main_window, &sm);
     let state = main_window.global::<WidevineState>();
-    let loaded_custom = sm
-        .get_player_handler()
-        .widevine()
-        .custom_path()
-        .is_some();
+    let loaded_custom = sm.get_player_handler().widevine().custom_path().is_some();
     state.set_show_consent_modal(true);
     state.invoke_dismiss_consent();
     let modal_after_dismiss = state.get_show_consent_modal();
@@ -91,12 +87,7 @@ async fn test_setup_widevine_dismiss_and_clear_custom_path(
 
     assert!(loaded_custom);
     assert!(!modal_after_dismiss);
-    assert!(
-        sm.get_player_handler()
-            .widevine()
-            .custom_path()
-            .is_none()
-    );
+    assert!(sm.get_player_handler().widevine().custom_path().is_none());
     assert_eq!(
         sm.get_preference_config()
             .load(&WIDEVINE_CDM_PATH)

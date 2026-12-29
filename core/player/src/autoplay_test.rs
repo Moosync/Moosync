@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
+use songs_proto::moosync::types::{Artist, InnerSong, PlaybackUrl, Song};
 use types::prelude::SongsExt;
 
 use crate::autoplay::{
@@ -94,7 +94,7 @@ fn test_record_history_deduplicates_and_caps_at_limit() {
     let history = state.history_songs();
     assert_eq!(history.len(), DEFAULT_PLAY_HISTORY_LIMIT);
     assert_eq!(history.first().unwrap().get_id().as_deref(), Some("5"));
-    assert_eq!(history.last().unwrap().get_id().as_deref(), Some("19"));
+    assert_eq!(history.last().unwrap().get_id().as_deref(), Some("10"));
 
     state.record_history(make_song("0"), DEFAULT_PLAY_HISTORY_LIMIT);
     let history_after = state.history_songs();
@@ -349,4 +349,84 @@ fn test_autoplay_update_prefetched_playback_url_updates_without_emitting() {
             .and_then(|s| s.playback_url.as_ref())
             .is_none()
     );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_append_queue_deduplicates_by_normalized_title_and_artist() {
+    let mut state = AutoplayState::new();
+    let song_a = Song {
+        song: Some(InnerSong {
+            id: Some("sp:1".to_string()),
+            title: Some("Midnight City".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("M83".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let song_b = Song {
+        song: Some(InnerSong {
+            id: Some("yt:9".to_string()),
+            title: Some("  midnight   city ".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some(" m83 ".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let added = state.append_queue(vec![song_a, song_b], &HashSet::new());
+
+    assert_eq!(added, 1);
+    assert_eq!(state.queue_len(), 1);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_handler_remove_matching_removes_by_id_and_key_and_emits() {
+    let song_a = Song {
+        song: Some(InnerSong {
+            id: Some("sp:1".to_string()),
+            title: Some("Keep Me".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Artist A".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let song_b = Song {
+        song: Some(InnerSong {
+            id: Some("yt:2".to_string()),
+            title: Some("Dismissed Track".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Artist B".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let handler = AutoplayHandler::new_with_queue(vec![song_a, song_b, make_song("id_match")]);
+    let emitted = Arc::new(AtomicUsize::new(0));
+    let emitted_clone = Arc::clone(&emitted);
+    let _sub = handler.on_queue_updated.listen(move |_| {
+        emitted_clone.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let removed = handler.remove_matching(
+        &HashSet::from(["id_match".to_string()]),
+        &HashSet::from(["dismissed track|artist b".to_string()]),
+    );
+
+    assert_eq!(removed, 2);
+    assert_eq!(emitted.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.get_queue().len(), 1);
+    assert_eq!(handler.get_queue()[0].get_id().as_deref(), Some("sp:1"));
 }

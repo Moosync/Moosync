@@ -27,7 +27,7 @@ use preferences_proto::moosync::types::{
 use prost::Message;
 use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
 use tokio::runtime::Handle;
-use tracing::Instrument;
+use tracing::{Instrument, error};
 use types::prelude::{ScopeListExt, SongsExt};
 
 use crate::{
@@ -382,8 +382,17 @@ impl ReplyHandler for StateReplyHandler {
         songs: Vec<Song>,
     ) -> Result<bool, ExtensionError> {
         let db = self.state_manager.get_database();
-        block_on_async(db.add_to_playlist(&playlist_id, &songs))
+        let added = block_on_async(db.add_to_playlist(&playlist_id, &songs))
             .map_err(|e| ExtensionError::Sanitize(e.to_string()))?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|dur| dur.as_secs() as i64)
+            .unwrap_or(0);
+        for song in added {
+            if let Err(err) = block_on_async(db.record_playlist_add(&song, now)) {
+                error!("Failed to record playlist add analytics: {:?}", err);
+            }
+        }
         Ok(true)
     }
 

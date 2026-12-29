@@ -222,9 +222,19 @@ message RequestedSearchResultResponse {
   repeated Album albums = 4;
 }
 
+enum RecommendationContext {
+  RECOMMENDATION_CONTEXT_UNSPECIFIED = 0;
+  RECOMMENDATION_CONTEXT_EXPLORE = 1;
+  RECOMMENDATION_CONTEXT_AUTOPLAY = 2;
+}
+
 message RequestedRecommendationsRequest {
   bool refresh = 1;
   repeated Song related_songs = 2;
+  optional RecommendationContext context = 3;
+  repeated string exclude_song_ids = 4;
+  repeated string exclude_titles_artists = 5;
+  optional uint32 limit = 6;
 }
 
 message RequestedRecommendationsResponse {

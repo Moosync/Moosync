@@ -3,11 +3,18 @@ use std::{sync::Arc, time::Duration};
 use assertables::{assert_len_eq_x, assert_ok};
 use i_slint_backend_testing::ElementHandle;
 use rstest::rstest;
-use slint::{ComponentHandle, Model};
-use songs_proto::moosync::types::{InnerSong, LyricLine, Lyrics, PlaybackUrl, Playlist, Song};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use songs_proto::moosync::types::{
+    AnalyticsQueryOptions, InnerSong, LyricLine, Lyrics, PlaybackSource, PlaybackUrl, Playlist,
+    Song,
+};
+use state_manager::StateManager;
 use tracing_test::traced_test;
+#[cfg(target_os = "android")]
+use types::android::AndroidJNIContext;
 use types::{
     player::{AudioCacheContext, AudioCacheStatus, CachedStream},
+    plugin::PluginContext,
     subscription::SubscriberList,
 };
 
@@ -307,16 +314,138 @@ async fn test_queue_page_handler_context_menu(
     let song_models = slint::ModelRc::new(slint::VecModel::from(vec![song_model]));
 
     let menu_callbacks = main_window.global::<ContextMenuCallbacks>();
-    let items = menu_callbacks.invoke_get_queue_menu_items(song_models.clone(), 0);
+    let items = menu_callbacks.invoke_get_queue_menu_items(song_models.clone(), 0, false);
     assert!(items.row_count() > 0);
 
-    menu_callbacks.invoke_queue_action(song_models.clone(), 0, "play_now".into());
+    menu_callbacks.invoke_queue_action(song_models.clone(), 0, false, "play_now".into());
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(player_handler.player_data.get_current_idx(), 0);
 
-    menu_callbacks.invoke_queue_action(song_models.clone(), 0, "remove_from_queue".into());
+    menu_callbacks.invoke_queue_action(song_models.clone(), 0, false, "remove_from_queue".into());
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(player_handler.player_data.get_queue().len(), 0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_autoplay_context_menu_actions(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext {
+        _temp_dir,
+        sm: state_manager,
+    } = state_manager_fixture;
+    let autoplay_song_1 = Song {
+        song: Some(InnerSong {
+            id: Some("ap_ctx_1".to_string()),
+            title: Some("Autoplay Track 1".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let autoplay_song_2 = Song {
+        song: Some(InnerSong {
+            id: Some("ap_ctx_2".to_string()),
+            title: Some("Autoplay Track 2".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let autoplay_song_3 = Song {
+        song: Some(InnerSong {
+            id: Some("ap_ctx_3".to_string()),
+            title: Some("Autoplay Track 3".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    state_manager
+        .get_player_handler()
+        .player_data
+        .set_autoplay_queue(vec![
+            autoplay_song_1.clone(),
+            autoplay_song_2.clone(),
+            autoplay_song_3.clone(),
+        ]);
+    drop(state_manager);
+
+    let test_dir = _temp_dir.path().to_path_buf();
+    let restarted = StateManager::new_with_context(PluginContext {
+        data_dir: test_dir.clone(),
+        cache_dir: test_dir.clone(),
+        tmp_dir: test_dir,
+        #[cfg(target_os = "android")]
+        android_context: AndroidJNIContext::default(),
+    })
+    .expect("failed to restart state manager");
+    let player_handler = restarted.get_player_handler();
+    let handler = QueuePageHandler::new(&main_window, &restarted);
+    handler.initialize();
+    let model_1 = ModelRc::new(VecModel::from(vec![SongModel::from(autoplay_song_1)]));
+    let model_2 = ModelRc::new(VecModel::from(vec![SongModel::from(autoplay_song_2)]));
+    let model_3 = ModelRc::new(VecModel::from(vec![SongModel::from(autoplay_song_3)]));
+
+    let menu_callbacks = main_window.global::<ContextMenuCallbacks>();
+    let items = menu_callbacks.invoke_get_queue_menu_items(model_1.clone(), 0, true);
+    let has_not_interested = (0..items.row_count()).any(|i| {
+        items
+            .row_data(i)
+            .is_some_and(|item| item.action_id == "not_interested")
+    });
+    assert!(has_not_interested);
+
+    menu_callbacks.invoke_queue_action(model_1, 0, true, "not_interested".into());
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let remaining_after_dismiss = player_handler.autoplay.get_queue();
+    assert_eq!(remaining_after_dismiss.len(), 2);
+    assert_eq!(
+        remaining_after_dismiss[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.id.as_deref()),
+        Some("ap_ctx_2")
+    );
+    let analytics = restarted
+        .get_database()
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let dismissed = analytics
+        .songs
+        .iter()
+        .find(|entry| entry.song_id == "ap_ctx_1");
+    assert_eq!(dismissed.map(|entry| entry.feedback), Some(-1));
+
+    menu_callbacks.invoke_queue_action(model_2, 0, true, "remove_from_queue".into());
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let remaining_after_remove = player_handler.autoplay.get_queue();
+    assert_eq!(remaining_after_remove.len(), 1);
+    assert_eq!(
+        remaining_after_remove[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.id.as_deref()),
+        Some("ap_ctx_3")
+    );
+
+    menu_callbacks.invoke_queue_action(model_3, 0, true, "play_now".into());
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(player_handler.autoplay.get_queue().len(), 0);
+    assert_eq!(
+        player_handler
+            .player_data
+            .current_song()
+            .and_then(|s| s.song)
+            .and_then(|s| s.id),
+        Some("ap_ctx_3".to_string())
+    );
+    assert_eq!(
+        player_handler.player_data.current_playback_source(),
+        PlaybackSource::Autoplay
+    );
 }
 
 #[rstest]

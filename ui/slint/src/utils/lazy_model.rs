@@ -403,6 +403,23 @@ impl<T: LazyModel + 'static> LazySongVecModel<T> {
         }
     }
 
+    /// Appends `new_items` to the end of the model without perturbing existing
+    /// rendered rows.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn append_items(&self, new_items: Vec<T>) {
+        if new_items.is_empty() {
+            return;
+        }
+        let added = new_items.len();
+        let old_len = {
+            let mut array = self.array.borrow_mut();
+            let old_len = array.len();
+            array.extend(new_items);
+            old_len
+        };
+        self.notify.row_added(old_len, added);
+    }
+
     /// Returns the maximum number of decoded cover images retained in memory.
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn max_len(&self) -> usize { self.limits.max_len() }

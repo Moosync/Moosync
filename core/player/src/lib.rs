@@ -37,7 +37,7 @@ use std::{
     time::Duration,
 };
 
-pub use autoplay::{AutoplayHandler, AutoplayResolver};
+pub use autoplay::{AutoplayHandler, AutoplayResolver, DEFAULT_PLAY_HISTORY_LIMIT};
 pub use cache::{DiskAudioCacheContext, NoopAudioCacheContext};
 pub use context::{AudioPlayerContext, RodioPlayerContext};
 #[cfg(any(test, debug_assertions))]
@@ -49,7 +49,7 @@ pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
 use prefetch::PrefetchHandler;
 pub use rodio::widevine::{CdmSource, CdmStatus, WidevineError, WidevineManager};
-use songs_proto::moosync::types::Song;
+use songs_proto::moosync::types::{PlaybackSource, Song};
 use source::get_valid_src;
 pub use source::{FallbackResolution, SourceResolver};
 use tokio::{
@@ -388,16 +388,24 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn add_to_queue(&self, songs: Vec<Song>) {
+        self.add_to_queue_with_origin(songs, PlaybackSource::Manual)
+            .await;
+    }
+
+    /// Appends `songs` to the queue tagged with `origin`, starting playback if
+    /// the queue is currently empty.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn add_to_queue_with_origin(&self, songs: Vec<Song>, origin: PlaybackSource) {
         if songs.is_empty() {
             return;
         }
 
         if self.player_data.current_song().is_none() {
-            self.play_now(songs).await;
+            self.play_now_with_origin(songs, origin).await;
             return;
         }
 
-        self.player_data.append_songs(songs);
+        self.player_data.append_songs_with_origin(songs, origin);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -470,29 +478,53 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play_next(&self, songs: Vec<Song>) {
+        self.play_next_with_origin(songs, PlaybackSource::Manual)
+            .await;
+    }
+
+    /// Inserts `songs` immediately after the current track tagged with
+    /// `origin`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn play_next_with_origin(&self, songs: Vec<Song>, origin: PlaybackSource) {
         if songs.is_empty() {
             return;
         }
 
         if self.player_data.current_song().is_none() {
-            self.play_now(songs).await;
+            self.play_now_with_origin(songs, origin).await;
             return;
         }
 
         self.cancel_prequeued_next().await;
-        self.player_data.insert_songs_next(songs);
+        self.player_data
+            .insert_songs_next_with_origin(songs, origin);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn clear_and_play(&self, songs: Vec<Song>) {
+        self.clear_and_play_with_origin(songs, PlaybackSource::Manual)
+            .await;
+    }
+
+    /// Clears the queue and starts playing `songs` tagged with `origin`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn clear_and_play_with_origin(&self, songs: Vec<Song>, origin: PlaybackSource) {
         self.reset_consecutive_load_failures();
         self.cancel_prequeued_next().await;
         self.player_data.clear_and_set(Vec::new());
-        self.play_now(songs).await;
+        self.play_now_with_origin(songs, origin).await;
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn play_now(&self, songs: Vec<Song>) {
+        self.play_now_with_origin(songs, PlaybackSource::Manual)
+            .await;
+    }
+
+    /// Inserts `songs` at the active queue position tagged with `origin` and
+    /// begins playing the first inserted track.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn play_now_with_origin(&self, songs: Vec<Song>, origin: PlaybackSource) {
         if songs.is_empty() {
             return;
         }
@@ -502,8 +534,8 @@ impl PlayerHandler {
         self.player.invalidate_pending_ended();
         if self.player_data.current_song().is_none() {
             let seq = self.next_transition_seq();
-            self.player_data.clear_and_set(songs);
-            if let Err(e) = self.load_and_play_current_with_skip(seq).await {
+            self.player_data.clear_and_set_with_origin(songs, origin);
+            if let Err(e) = Box::pin(self.load_and_play_current_with_skip(seq)).await {
                 tracing::error!("Failed to play song: {:?}", e);
             }
             return;
@@ -511,8 +543,9 @@ impl PlayerHandler {
 
         self.cancel_prequeued_next().await;
         let should_crossfade = self.should_crossfade_on_skip().await;
-        self.player_data.play_now_at_current(songs);
-        self.transition_to_current_song(should_crossfade).await;
+        self.player_data
+            .play_now_at_current_with_origin(songs, origin);
+        Box::pin(self.transition_to_current_song(should_crossfade)).await;
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -767,7 +800,8 @@ impl PlayerHandler {
         else {
             return;
         };
-        self.play_now(vec![song]).await;
+        self.play_now_with_origin(vec![song], PlaybackSource::Autoplay)
+            .await;
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -778,7 +812,8 @@ impl PlayerHandler {
         else {
             return;
         };
-        self.player_data.insert_song_at(to_queue_idx, song);
+        self.player_data
+            .insert_song_at_with_origin(to_queue_idx, song, PlaybackSource::Autoplay);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -1147,9 +1182,8 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn emit_song_changed_metadata(&self, current: Option<Song>) {
-        if let Some(ref song) = current {
-            self.autoplay
-                .record_and_maybe_fetch(song.clone(), self.player_data.queue_song_ids());
+        if current.is_some() {
+            self.autoplay.maybe_fetch(self.player_data.queue_song_ids());
         }
         self.player_data.on_song_changed.emit(current);
         self.player_data
@@ -1203,9 +1237,8 @@ impl PlayerHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn trigger_song_changed(&self) -> Result<bool, PlayerError> {
         let current = self.player_data.current_song();
-        if let Some(ref song) = current {
-            self.autoplay
-                .record_and_maybe_fetch(song.clone(), self.player_data.queue_song_ids());
+        if current.is_some() {
+            self.autoplay.maybe_fetch(self.player_data.queue_song_ids());
         }
         self.player_data.on_song_changed.emit(current.clone());
         self.player_data

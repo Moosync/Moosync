@@ -1,41 +1,228 @@
 import { Theme } from "../constants.slint";
 import { ProviderRecommendations, SongModel } from "../types/song_view.slint";
-import { ProviderItem, Provider } from "./search.slint";
 import { SongListView } from "../common/song_list_view.slint";
-import { Utils } from "../utils.slint";
+import { PillButton } from "../common/pill_button.slint";
+import { IconButton } from "../common/icon_button.slint";
+import { Spinner } from "../common/spinner.slint";
+import { Button } from "../common/button.slint";
+import { Utils, DefaultIconType } from "../utils.slint";
 
 import { ExplorePageProps } from "explore_props.slint";
 
-export component ExplorePage inherits Rectangle {
-    property <int> selected-provider: 0;
+component ExploreChip inherits Button {
+    in property <string> label;
+    in property <string> provider_extension;
+    in property <bool> is_builtin: false;
+    in property <bool> active: false;
 
+    accessible-role: tab;
+    accessible-label: root.label;
+    has_custom_layout: true;
+    height: Theme.pillButtonHeight;
+    border-radius: self.height / 2;
+    background: root.active ? Theme.accent : (root.has_hover ? Theme.secondary.brighter(0.1) : Theme.secondary);
+
+    HorizontalLayout {
+        padding-left: Theme.paddingMd;
+        padding-right: Theme.paddingMd;
+        spacing: Theme.spacingSm;
+        alignment: center;
+
+        if root.is_builtin && (root.provider_extension == "builtin:for_you" || root.provider_extension == "builtin:rediscover"): VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.provider_extension == "builtin:rediscover" ? @image-url("../icons/heart.svg") : @image-url("../icons/explore.svg");
+                width: Theme.iconSizeSm;
+                height: Theme.iconSizeSm;
+                image-fit: contain;
+                colorize: root.active ? Theme.textInverse : Theme.textPrimary;
+            }
+        }
+
+        if !root.is_builtin: VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: Utils.load_image_or_default(Utils.resolve_extension_icon(root.provider_extension), DefaultIconType.Extension);
+                width: Theme.iconSizeSm;
+                height: Theme.iconSizeSm;
+                image-fit: contain;
+                colorize: Utils.resolve_extension_icon(root.provider_extension).width == 0 ? (root.active ? Theme.textInverse : Theme.textPrimary) : transparent;
+            }
+        }
+
+        Text {
+            accessible-role: none;
+            text: root.label;
+            color: root.active ? Theme.textInverse : Theme.textPrimary;
+            font-size: Theme.body;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ExplorePage inherits Rectangle {
     width: 100%;
     height: 100%;
 
     VerticalLayout {
-        spacing: Theme.spacingXxl;
+        spacing: Theme.spacingLg;
         padding: Theme.paddingMd;
 
-        Text {
-            text: @tr("Explore");
-            height: Theme.pageHeader + Theme.paddingLg;
-            font-size: Theme.pageHeader;
-            color: Theme.textPrimary;
-            font-weight: 700;
-        }
+        // Header with title, contextual subtitle, and feed actions
+        HorizontalLayout {
+            spacing: Theme.spacingMd;
+            alignment: space-between;
 
-        if (!ExplorePageProps.is_loading && ExplorePageProps.provider-recommendations.length == 0): Rectangle {
-            vertical-stretch: 1;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacingXs;
+                alignment: center;
 
-            Text {
-                text: @tr("No recommendations");
-                color: Theme.textSecondary;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                Text {
+                    text: @tr("Explore");
+                    font-size: Theme.pageHeader;
+                    color: Theme.textPrimary;
+                    font-weight: 700;
+                }
+
+                if ExplorePageProps.active_subtitle != "": Text {
+                    text: ExplorePageProps.active_subtitle;
+                    font-size: Theme.body;
+                    color: Theme.textSecondary;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: center;
+
+                PillButton {
+                    text: @tr("Play All");
+                    accessible-label: @tr("Play All");
+                    enabled: ExplorePageProps.active_songs.length > 0;
+                    clicked => {
+                        ExplorePageProps.play_all();
+                    }
+                }
+
+                IconButton {
+                    accessible-label: @tr("Shuffle");
+                    icon_source: @image-url("../icons/shuffle.svg");
+                    enabled: ExplorePageProps.active_songs.length > 0;
+                    clicked => {
+                        ExplorePageProps.shuffle_all();
+                    }
+                }
+
+                if !ExplorePageProps.is_loading: IconButton {
+                    accessible-label: @tr("Refresh");
+                    icon_source: @image-url("../icons/repeat.svg");
+                    clicked => {
+                        ExplorePageProps.refresh();
+                    }
+                }
+
+                if ExplorePageProps.is_loading: Rectangle {
+                    width: Theme.topbarIconSize;
+                    height: Theme.topbarIconSize;
+
+                    Spinner {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.iconSizeMd;
+                        height: Theme.iconSizeMd;
+                        active: true;
+                        accessible-role: progress-indicator;
+                        accessible-label: @tr("Refreshing recommendations");
+                    }
+                }
             }
         }
 
-        if (ExplorePageProps.is_loading && ExplorePageProps.provider-recommendations.length == 0): Rectangle {
+        // Single-row scrollable pill chip bar
+        if ExplorePageProps.provider_recommendations.length > 0: Flickable {
+            height: Theme.pillButtonHeight + Theme.paddingXs * 2;
+            content-width: chip_row.preferred-width;
+            content-height: self.height;
+            interactive: true;
+
+            chip_row := HorizontalLayout {
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: Theme.spacingSm;
+                padding-top: Theme.paddingXs;
+                padding-bottom: Theme.paddingXs;
+                alignment: start;
+
+                for provider[idx] in ExplorePageProps.provider_recommendations: HorizontalLayout {
+                    spacing: Theme.spacingSm;
+                    alignment: center;
+
+                    if (!provider.is_builtin && idx > 0 && ExplorePageProps.provider_recommendations[idx - 1].is_builtin): VerticalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: Theme.borderWidth;
+                            height: Theme.pillButtonHeight * 0.6;
+                            background: Theme.textSecondary.transparentize(0.6);
+                        }
+                    }
+
+                    ExploreChip {
+                        label: provider.provider-name;
+                        provider_extension: provider.provider_extension;
+                        is_builtin: provider.is_builtin;
+                        active: ExplorePageProps.selected_provider_key == provider.provider_extension;
+                        clicked => {
+                            ExplorePageProps.select_provider(provider.provider_extension);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!ExplorePageProps.is_loading && ExplorePageProps.active_songs.length == 0): Rectangle {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacingSm;
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    Image {
+                        source: @image-url("../icons/explore.svg");
+                        width: Theme.size4Xl;
+                        height: Theme.size4Xl;
+                        image-fit: contain;
+                        colorize: Theme.textSecondary;
+                    }
+                }
+
+                Text {
+                    text: @tr("No recommendations yet");
+                    font-size: Theme.subtitle;
+                    font-weight: 600;
+                    color: Theme.textPrimary;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: @tr("Listen to a few tracks or enable a music provider extension to get personalized picks.");
+                    font-size: Theme.body;
+                    color: Theme.textSecondary;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if (ExplorePageProps.is_loading && ExplorePageProps.active_songs.length == 0): Rectangle {
             vertical-stretch: 1;
 
             SongListView {
@@ -45,30 +232,12 @@ export component ExplorePage inherits Rectangle {
             }
         }
 
-        if (ExplorePageProps.provider-recommendations.length > 0): VerticalLayout {
+        if (ExplorePageProps.active_songs.length > 0): Rectangle {
             vertical-stretch: 1;
-            spacing: Theme.spacingLg;
 
-            // Provider Selector
-            FlexboxLayout {
-                for prov[idx] in ExplorePageProps.provider-recommendations: ProviderItem {
-                    provider: {
-                        name: prov.provider-name,
-                        icon: Utils.resolve_extension_icon(prov.provider_extension)
-                    };
-                    active: root.selected-provider == idx;
-                    clicked => { root.selected-provider = idx; }
-                }
-            }
-
-            // Song list for selected provider
-            Rectangle {
-                vertical-stretch: 1;
-
-                SongListView {
-                    songs: ExplorePageProps.provider-recommendations[root.selected-provider].songs;
-                    is_loading: ExplorePageProps.is_loading;
-                }
+            SongListView {
+                songs: ExplorePageProps.active_songs;
+                is_loading: ExplorePageProps.is_loading;
             }
         }
     }

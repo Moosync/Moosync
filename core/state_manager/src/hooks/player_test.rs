@@ -8,6 +8,7 @@ use std::{
 
 use assertables::assert_ok;
 use async_trait::async_trait;
+use database::PlaybackSessionRecord;
 use extensions_proto::moosync::types::{
     ExtensionManifest, HostPermission, ManifestPermissions, PlaybackDetailsRequestedResponse,
     PlayerState, WidevineConfig, player_event::Event as PlayerEvent,
@@ -17,10 +18,12 @@ use player::PlayerHandler;
 use preferences::keys::{AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY};
 use preferences_proto::moosync::types::{PreferenceItem, PreferenceValue, preference_value};
 use rstest::{fixture, rstest};
-use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song, SongType};
+use songs_proto::moosync::types::{InnerSong, PlaybackSource, PlaybackUrl, Song, SongType};
 use tempdir::TempDir;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing_test::traced_test;
+#[cfg(target_os = "android")]
+use types::android::AndroidJNIContext;
 use types::{
     player::{AudioPlayerContext, PlayerError, ValidSrc},
     plugin::PluginContext,
@@ -500,9 +503,17 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
 }
 
 #[rstest]
-#[case("https://lic.allowed.com/wv", Some("https://cert.allowed.com/cert"), true)]
+#[case(
+    "https://lic.allowed.com/wv",
+    Some("https://cert.allowed.com/cert"),
+    true
+)]
 #[case("https://evil.example.com/wv", None, false)]
-#[case("https://lic.allowed.com/wv", Some("https://evil.example.com/cert"), false)]
+#[case(
+    "https://lic.allowed.com/wv",
+    Some("https://evil.example.com/cert"),
+    false
+)]
 #[case("not-a-valid-url", None, false)]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
@@ -552,4 +563,82 @@ fn test_validate_widevine_hosts_allows_clear_response() {
     let allowed = validate_widevine_hosts(&manifest, &resp);
 
     assert!(allowed);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_on_startup_prunes_suppressed_autoplay_queue(sm_context: TestSmContext) {
+    let TestSmContext {
+        _temp_dir,
+        sm: state_manager,
+    } = sm_context;
+    let keep_song = Song {
+        song: Some(InnerSong {
+            id: Some("ap_keep".to_string()),
+            title: Some("Keep Autoplay".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let drop_song = Song {
+        song: Some(InnerSong {
+            id: Some("ap_drop".to_string()),
+            title: Some("Dismissed Autoplay".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let seed_song = Song {
+        song: Some(InnerSong {
+            id: Some("seed_hist_1".to_string()),
+            title: Some("Seed History".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let database = state_manager.get_database();
+    database
+        .set_song_feedback(&drop_song, -1, 1000)
+        .await
+        .unwrap();
+    database
+        .record_playback_session(PlaybackSessionRecord {
+            song: &seed_song,
+            started_at: 900,
+            listened_seconds: 120.0,
+            completed: true,
+            skipped: false,
+            source: PlaybackSource::Manual,
+            session_id: Some(1),
+            replayed: false,
+        })
+        .await
+        .unwrap();
+    state_manager
+        .plugins
+        .get::<PlayerHandler>()
+        .player_data
+        .set_autoplay_queue(vec![keep_song, drop_song]);
+    drop(state_manager);
+
+    let test_dir = _temp_dir.path().to_path_buf();
+    let restarted = StateManager::new_with_context(PluginContext {
+        data_dir: test_dir.clone(),
+        cache_dir: test_dir.clone(),
+        tmp_dir: test_dir,
+        #[cfg(target_os = "android")]
+        android_context: AndroidJNIContext::default(),
+    })
+    .expect("failed to restart state manager");
+    let hook = PlayerHook::new();
+
+    assert_ok!(hook.on_startup(&restarted).await);
+    let remaining = restarted.get_player_handler().autoplay.get_queue();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        remaining[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("ap_keep")
+    );
 }

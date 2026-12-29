@@ -3,10 +3,10 @@ use std::{collections::HashSet, fmt::Debug, fs, path::PathBuf, sync::Arc};
 use async_trait::async_trait;
 use cache::{CacheBackend, CacheError, DiskCacheFilter, DiskCacheRecord, ExtensionCacheStats};
 use songs_proto::moosync::types::{
-    Album, AllAnalytics, AnalyticsQueryOptions, Artist, Genre, GetSongOptions, InnerSong, Lyrics,
-    Playlist, SearchResult, Song,
+    Album, AnalyticsQueryOptions, Artist, Genre, GetSongOptions, InnerSong, Lyrics, Playlist,
+    SearchResult, Song,
 };
-use tracing::{debug, info};
+use tracing::{debug, error, info};
 use types::{
     plugin::{Plugin, PluginContext},
     subscription::SubscriberList,
@@ -15,7 +15,7 @@ use types::{
 use crate::{
     analytics::{
         AnalyticsRepository, PagedArtistAnalytics, PagedGenreAnalytics, PagedListeningHistory,
-        PagedSongAnalytics,
+        PagedSongAnalytics, PlaybackSessionRecord,
     },
     cache::CacheRepository,
     entities::EntityRepository,
@@ -56,13 +56,18 @@ impl Database {
             .await
             .expect("Failed to initialize database pools");
 
+        let analytics = AnalyticsRepository::new(pools.clone());
+        if let Err(err) = analytics.backfill_analytics_songs().await {
+            error!("Failed to backfill analytics_songs metadata: {:?}", err);
+        }
+
         info!("Created DB instance");
         Self {
             songs: SongRepository::new(pools.clone()),
             entities: EntityRepository::new(pools.clone()),
             playlists: PlaylistRepository::new(pools.clone()),
             search: SearchRepository::new(pools.clone()),
-            analytics: AnalyticsRepository::new(pools.clone()),
+            analytics,
             cache: CacheRepository::new(pools),
             on_songs_added: SubscriberList::new(),
             on_songs_removed: SubscriberList::new(),
@@ -78,12 +83,14 @@ impl Database {
         self.playlists.create_playlist(playlist).await
     }
 
+    /// Creates a playlist and links any provided songs, returning newly added
+    /// tracks.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn create_playlist_with_songs(
         &self,
         playlist: Playlist,
         songs: &[Song],
-    ) -> Result<(), DatabaseError> {
+    ) -> Result<Vec<Song>, DatabaseError> {
         self.playlists
             .create_playlist_with_songs(playlist, songs)
             .await
@@ -283,8 +290,14 @@ impl Database {
         self.songs.files_not_in_db(file_list).await
     }
 
+    /// Links `songs` into the target playlist, returning only newly linked
+    /// tracks.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn add_to_playlist(&self, id: &str, songs: &[Song]) -> Result<(), DatabaseError> {
+    pub async fn add_to_playlist(
+        &self,
+        id: &str,
+        songs: &[Song],
+    ) -> Result<Vec<Song>, DatabaseError> {
         self.playlists.add_to_playlist(id, songs).await
     }
 
@@ -367,35 +380,78 @@ impl Database {
     #[tracing::instrument(level = "debug", skip_all)]
     fn emit_song_updated(&self, song: Song) { self.on_song_updated.emit(song); }
 
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn increment_play_count(&self, id: &str) -> Result<(), DatabaseError> {
-        self.analytics.increment_play_count(id).await
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn increment_play_time(&self, id: &str, duration: f64) -> Result<(), DatabaseError> {
-        self.analytics.increment_play_time(id, duration).await
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn get_top_listened_songs(&self) -> Result<AllAnalytics, DatabaseError> {
-        self.analytics.get_top_listened_songs().await
-    }
-
+    /// Records a finalized playback session in analytics and listening history.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn record_playback_session(
         &self,
+        record: PlaybackSessionRecord<'_>,
+    ) -> Result<(), DatabaseError> {
+        self.analytics.record_playback_session(record).await
+    }
+
+    /// Sets explicit user feedback (`-1`, `0`, or `1`) on a song.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn set_song_feedback(
+        &self,
         song: &Song,
-        started_at: i64,
-        listened_seconds: f64,
-        completed: bool,
-        skipped: bool,
+        feedback: i32,
+        timestamp: i64,
     ) -> Result<(), DatabaseError> {
         self.analytics
-            .record_playback_session(song, started_at, listened_seconds, completed, skipped)
+            .set_song_feedback(song, feedback, timestamp)
             .await
     }
 
+    /// Increments playlist-add analytics for a user-initiated playlist
+    /// addition.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn record_playlist_add(
+        &self,
+        song: &Song,
+        timestamp: i64,
+    ) -> Result<(), DatabaseError> {
+        self.analytics.record_playlist_add(song, timestamp).await
+    }
+
+    /// Returns the most recent `(session_id, started_at)` pair from listening
+    /// history.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_latest_listening_session(&self) -> Result<Option<(i64, i64)>, DatabaseError> {
+        self.analytics.get_latest_listening_session().await
+    }
+
+    /// Returns `(song_ids, normalized_title_artist_keys)` for dismissed,
+    /// skipped, and recent tracks.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_suppressed_songs(
+        &self,
+        recent_since_ts: i64,
+    ) -> Result<(Vec<String>, Vec<String>), DatabaseError> {
+        self.analytics.get_suppressed_songs(recent_since_ts).await
+    }
+
+    /// Returns playable high-affinity tracks not played since
+    /// `stale_before_ts`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_rediscover_songs(
+        &self,
+        stale_before_ts: i64,
+        limit: u32,
+        active_extensions: &HashSet<String>,
+    ) -> Result<Vec<Song>, DatabaseError> {
+        self.analytics
+            .get_rediscover_songs(stale_before_ts, limit, active_extensions)
+            .await
+    }
+
+    /// Backfills `extension` and `primary_artist_norm` for legacy
+    /// `analytics_songs` rows.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn backfill_analytics_songs(&self) -> Result<u64, DatabaseError> {
+        self.analytics.backfill_analytics_songs().await
+    }
+
+    /// Queries paginated song analytics with filtering, sorting, and totals.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_song_analytics(
         &self,
@@ -404,6 +460,7 @@ impl Database {
         self.analytics.get_song_analytics(options).await
     }
 
+    /// Aggregates top artists merged across providers by normalized name.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_top_artists(
         &self,
@@ -412,6 +469,7 @@ impl Database {
         self.analytics.get_top_artists(options).await
     }
 
+    /// Aggregates top genres merged across providers by normalized slug.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_top_genres(
         &self,
@@ -420,6 +478,7 @@ impl Database {
         self.analytics.get_top_genres(options).await
     }
 
+    /// Queries paginated listening history entries ordered most-recent first.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_listening_history(
         &self,

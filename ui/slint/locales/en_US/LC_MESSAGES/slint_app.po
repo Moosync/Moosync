@@ -42,23 +42,23 @@ msgstr "Filter songs..."
 msgid "Card Title"
 msgstr "Card Title"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/callbacks.slint:115
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "Title"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/callbacks.slint:123
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "Date"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/callbacks.slint:131
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "Album"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/callbacks.slint:139
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "Track Number"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/callbacks.slint:147
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "Artist"
 
@@ -82,7 +82,7 @@ msgstr "Show Lyrics"
 msgid "Save as playlist"
 msgstr "Save as playlist"
 
-#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:135
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:165
 msgid "Clear"
 msgstr "Clear"
 
@@ -1655,4 +1655,24 @@ msgstr ""
 
 #: ui/slint/src/types/context_menu.slint:162
 msgid "Not interested"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:37
+msgid "Player Controls"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:38
+msgid "Library Controls"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Provider Access"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Account Management"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:41
+msgid "Settings Controls"
 msgstr ""

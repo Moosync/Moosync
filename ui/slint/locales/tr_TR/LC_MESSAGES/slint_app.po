@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-12-28 13:52\n"
+"PO-Revision-Date: 2026-12-30 14:47\n"
 "Language: tr_TR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -1525,5 +1525,109 @@ msgstr ""
 
 #: ui/slint/src/settings/update_section_mobile.slint:113
 msgid "Opt in to beta and pre-release Moosync versions"
+msgstr ""
+
+#: ui/slint/src/common/pill_button_mobile.slint:10
+msgid "Loading"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:29
+msgid "Widevine CDM Required"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:47
+msgid "Playing DRM-protected tracks requires Google's official Widevine CDM library (~5–15 MB). Moosync will download and verify it from official distribution servers."
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:87
+msgid "Downloading Widevine CDM"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:92
+msgid "Downloading Widevine CDM..."
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:105
+msgid "Cancel Widevine Download"
+msgstr ""
+
+#: ui/slint/src/common/widevine_consent_modal.slint:114
+msgid "Download Widevine CDM"
+msgstr ""
+
+#: ui/slint/src/settings/text_array_input_mobile.slint:58
+msgid "Refreshing extension registries"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:32
+msgid "Widevine DRM"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:49
+msgid "Widevine CDM Status"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:54
+msgid "{} — {}"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:57
+msgid "Not installed. Download the official CDM or select a local library."
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:75
+msgid "Download CDM"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:83
+msgid "Choose Library..."
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:84
+msgid "Choose Widevine Library"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:93
+msgid "Reset"
+msgstr ""
+
+#: ui/slint/src/settings/widevine_section.slint:94
+msgid "Reset Widevine Library"
+msgstr ""
+
+#: ui/slint/src/main_content/explore_mobile.slint:141
+msgid "Refreshing recommendations"
+msgstr ""
+
+#: ui/slint/src/main_content/explore_mobile.slint:209
+msgid "No recommendations yet"
+msgstr ""
+
+#: ui/slint/src/main_content/explore_mobile.slint:217
+msgid "Listen to a few tracks or enable a music provider extension to get personalized picks."
+msgstr ""
+
+#: ui/slint/src/types/context_menu.slint:162
+msgid "Not interested"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:37
+msgid "Player Controls"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:38
+msgid "Library Controls"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Provider Access"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Account Management"
+msgstr ""
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:41
+msgid "Settings Controls"
 msgstr ""
 

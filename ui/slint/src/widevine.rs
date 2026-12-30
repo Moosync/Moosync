@@ -3,7 +3,7 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc};
 use player::{CdmSource, CdmStatus, WidevineManager};
 use preferences::keys::{PreferenceItemExt, WIDEVINE_CDM_PATH};
 use preferences_proto::moosync::types::{PreferenceValue, preference_value};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use rfd::AsyncFileDialog;
 use slint::{ComponentHandle, Weak, invoke_from_event_loop};
 use state_manager::StateManager;
@@ -149,7 +149,7 @@ fn spawn_download_cdm(main_window_weak: Weak<MainWindow>, widevine: Arc<Widevine
     );
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn spawn_choose_custom_path(main_window_weak: Weak<MainWindow>, state_manager: StateManager) {
     tokio::spawn(
@@ -189,9 +189,9 @@ fn wire_widevine_callbacks(main_window: &MainWindow, state_manager: &StateManage
     let window_for_choose = main_window.as_weak();
     let state_manager_for_choose = state_manager.clone();
     slint_cb!(ui_state, on_choose_custom_path, move || {
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         spawn_choose_custom_path(window_for_choose.clone(), state_manager_for_choose.clone());
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         let _ = (&window_for_choose, &state_manager_for_choose);
     });
 

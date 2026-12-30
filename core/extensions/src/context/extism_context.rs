@@ -48,131 +48,6 @@ const WASM_TRAP_EXIT_CODE: i32 = 134;
 const MAX_CONSECUTIVE_RECOVERIES: u32 = 5;
 const RECOVERY_COOLDOWN: Duration = Duration::from_secs(30);
 
-#[tracing::instrument(level = "trace", skip_all)]
-fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
-    let y = i64::from(year) - if month <= 2 { 1 } else { 0 };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let d = i64::from(day);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-#[cfg(unix)]
-#[tracing::instrument(level = "trace", skip_all)]
-pub(crate) fn local_timezone_offset_minutes() -> i32 {
-    #[repr(C)]
-    struct CTm {
-        tm_sec: i32,
-        tm_min: i32,
-        tm_hour: i32,
-        tm_mday: i32,
-        tm_mon: i32,
-        tm_year: i32,
-        tm_wday: i32,
-        tm_yday: i32,
-        tm_isdst: i32,
-        tm_gmtoff: isize,
-        tm_zone: *const u8,
-    }
-
-    impl CTm {
-        #[tracing::instrument(level = "trace", skip_all)]
-        fn zeroed() -> Self {
-            Self {
-                tm_sec: 0,
-                tm_min: 0,
-                tm_hour: 0,
-                tm_mday: 0,
-                tm_mon: 0,
-                tm_year: 0,
-                tm_wday: 0,
-                tm_yday: 0,
-                tm_isdst: 0,
-                tm_gmtoff: 0,
-                tm_zone: std::ptr::null(),
-            }
-        }
-    }
-
-    unsafe extern "C" {
-        fn time(t: *mut i64) -> i64;
-        fn localtime_r(timep: *const i64, result: *mut CTm) -> *mut CTm;
-        fn gmtime_r(timep: *const i64, result: *mut CTm) -> *mut CTm;
-    }
-
-    let mut now = 0_i64;
-    let mut local = CTm::zeroed();
-    let mut utc = CTm::zeroed();
-    unsafe {
-        time(&mut now);
-        if localtime_r(&now, &mut local).is_null() || gmtime_r(&now, &mut utc).is_null() {
-            return 0;
-        }
-    }
-
-    let local_days = days_from_civil(
-        local.tm_year + 1900,
-        (local.tm_mon + 1).max(1) as u32,
-        local.tm_mday.max(1) as u32,
-    );
-    let utc_days = days_from_civil(
-        utc.tm_year + 1900,
-        (utc.tm_mon + 1).max(1) as u32,
-        utc.tm_mday.max(1) as u32,
-    );
-    let offset = (local_days - utc_days) * 1_440
-        + i64::from(local.tm_hour - utc.tm_hour) * 60
-        + i64::from(local.tm_min - utc.tm_min);
-    (offset as i32).clamp(-720, 840)
-}
-
-#[cfg(windows)]
-#[tracing::instrument(level = "trace", skip_all)]
-pub(crate) fn local_timezone_offset_minutes() -> i32 {
-    #[repr(C)]
-    struct SystemTime {
-        year: u16,
-        month: u16,
-        day_of_week: u16,
-        day: u16,
-        hour: u16,
-        minute: u16,
-        second: u16,
-        milliseconds: u16,
-    }
-
-    #[repr(C)]
-    struct TimeZoneInformation {
-        bias: i32,
-        standard_name: [u16; 32],
-        standard_date: SystemTime,
-        standard_bias: i32,
-        daylight_name: [u16; 32],
-        daylight_date: SystemTime,
-        daylight_bias: i32,
-    }
-
-    unsafe extern "system" {
-        fn GetTimeZoneInformation(lp_time_zone_information: *mut TimeZoneInformation) -> u32;
-    }
-
-    let mut info = unsafe { std::mem::zeroed::<TimeZoneInformation>() };
-    let zone_id = unsafe { GetTimeZoneInformation(&mut info) };
-    let extra_bias = match zone_id {
-        1 => info.standard_bias,
-        2 => info.daylight_bias,
-        _ => 0,
-    };
-    (-(info.bias + extra_bias)).clamp(-720, 840)
-}
-
-#[cfg(not(any(unix, windows)))]
-#[tracing::instrument(level = "trace", skip_all)]
-pub(crate) fn local_timezone_offset_minutes() -> i32 { 0 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PluginFailureKind {
     ApplicationError,
@@ -401,11 +276,7 @@ impl TryFrom<&Extension> for Arc<ExtismContext> {
 
         plugin_manifest = plugin_manifest
             .with_config_key("os", env::consts::OS)
-            .with_config_key("arch", env::consts::ARCH)
-            .with_config_key(
-                "tz_offset_minutes",
-                local_timezone_offset_minutes().to_string(),
-            );
+            .with_config_key("arch", env::consts::ARCH);
 
         let user_data = UserData::new(MainCommandUserData {
             package_name: package_name.clone(),
@@ -850,8 +721,7 @@ files-total-size-soft-limit = "1Gi"
                         );
 
                     #[cfg(target_os = "ios")]
-                    let plugin_builder =
-                        plugin_builder.with_wasmtime_config(interpreter_config()?);
+                    let plugin_builder = plugin_builder.with_wasmtime_config(interpreter_config()?);
 
                     let compile_result = CompiledPlugin::new(plugin_builder);
                     drop(compile_slot);

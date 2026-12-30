@@ -3,6 +3,14 @@ use songs_proto::moosync::types::{Album, Artist, Genre, InnerSong, PlaybackUrl, 
 
 use crate::utils::{db_ms_to_proto, song_type_from_str};
 
+/// Sizes that change whenever the data recommendations are based on changes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct LibraryCounts {
+    pub plays: i64,
+    pub songs: i64,
+    pub playlist_songs: i64,
+}
+
 #[derive(Debug, sqlx::FromRow)]
 pub struct DbAlbumRow {
     pub album_id: Option<String>,

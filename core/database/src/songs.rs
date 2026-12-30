@@ -112,7 +112,10 @@ impl SongRepository {
 
     /// Returns the subset of `ids` already present in `allsongs._id`.
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn fetch_existing_ids(&self, ids: &[String]) -> Result<HashSet<String>, DatabaseError> {
+    pub async fn fetch_existing_ids(
+        &self,
+        ids: &[String],
+    ) -> Result<HashSet<String>, DatabaseError> {
         let mut existing = HashSet::new();
         for chunk in ids.chunks(500) {
             let mut query_builder: QueryBuilder<'_, Sqlite> =

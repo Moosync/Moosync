@@ -65,7 +65,9 @@ rust_test(
     name = "lan_sync_test",
     crate = ":lan_sync",
     deps = [
+        "//core/types/protos:preferences_rs",
         "@crates//:keyring",
+        "@crates//:rstest",
         "@crates//:tempdir",
         "@crates//:tracing-test",
     ],

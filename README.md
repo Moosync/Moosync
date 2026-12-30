@@ -1,7 +1,5 @@
 <img align="left" width="130" height="130" src="extras/banner_logo.png" alt="moosync logo">
 
-# This is a fork of the moosync repository. The original repository can be found at https://github.com/Moosync/moosync. 
-meant to support macos, and ios
 
 # Moosync
 
@@ -20,7 +18,7 @@ meant to support macos, and ios
 - Lyrics fetch support
 - Scrobble your tracks on LastFM.
 - Get music recommendations directly from Spotify and LastFM
-- Local ML music discovery via the [Taste Explorer extension](extensions/taste_explorer/README.md) (Option 1 Audio ML + toggleable Option 3 Metadata-Lite, multi-profile clustering, no Spotify/YouTube recommender needed)
+- Local ML music discovery via the Taste Explorer extension (distributed in `moosync-exts`; Option 1 Audio ML + toggleable Option 3 Metadata-Lite, multi-profile clustering, no Spotify/YouTube recommender needed)
 - Mix and match songs from different providers in a single playlist
 - [LAN Sync](#lan-sync): keep playlists, listening history, recommendation data and settings (including extension logins) in sync across your devices on the same network, and hand over what's playing with one tap
 - Easy to use interface

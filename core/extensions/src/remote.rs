@@ -82,6 +82,28 @@ impl RemoteExtensions {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn has_fetched_official_registry(&self) -> bool {
+        self.registry_urls
+            .lock()
+            .unwrap()
+            .values()
+            .any(|url| url == DEFAULT_EXTENSION_REGISTRY)
+    }
+
+    /// Whether `manifest` came from Moosync's own registry.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_official(&self, manifest: &ExtensionManifest) -> bool {
+        let Some(registry_name) = manifest.registry.as_deref() else {
+            return false;
+        };
+        self.registry_urls
+            .lock()
+            .unwrap()
+            .get(registry_name)
+            .is_some_and(|url| url == DEFAULT_EXTENSION_REGISTRY)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_registry_key(&self, registry_name: &str) -> Result<Option<Vec<u8>>, ExtensionError> {
         let url = self
             .registry_urls

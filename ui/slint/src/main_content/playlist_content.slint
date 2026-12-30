@@ -26,7 +26,7 @@ export component PlaylistContent inherits Rectangle {
         };
         default_has_cover: PlaylistsPageProps.selected-playlist.coverPath.width > 0;
         empty_text: @tr("No playable music tracks found in this playlist");
-        show_cache_button: true;
+        show_cache_button: PlaylistContentPageProps.can_cache_playlist;
         cache_songs(songs) => {
             AppCallbacks.cache_playlist_songs(songs);
         }

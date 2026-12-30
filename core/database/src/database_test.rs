@@ -19,7 +19,7 @@ use tempdir::TempDir;
 use tracing_test::traced_test;
 use uuid::Uuid;
 
-use crate::{PlaybackSessionRecord, database::Database};
+use crate::{PlaybackSessionRecord, database::Database, models::LibraryCounts};
 
 struct TestDbContext {
     pub _temp_dir: TempDir,
@@ -3142,4 +3142,48 @@ async fn test_create_playlist_with_remote_songs_populates_entities_idempotently(
     assert_eq!(artists[0].artist_name.as_deref(), Some("Remote Artist"));
     assert_eq!(genres.len(), 1);
     assert_eq!(genres[0].genre_name.as_deref(), Some("Pop"));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_library_counts_follow_plays_songs_and_playlists() {
+    let context = db_context().await;
+    let songs = vec![
+        create_test_song("A", "/a.mp3"),
+        create_test_song("B", "/b.mp3"),
+    ];
+    let songs = context.db.insert_songs(songs).await.unwrap();
+    let playlist = Playlist {
+        playlist_name: "Saved".to_string(),
+        ..Default::default()
+    };
+    assert_ok!(
+        context
+            .db
+            .create_playlist_with_songs(playlist, &songs[..1])
+            .await
+    );
+    let play = PlaybackSessionRecord {
+        song: &songs[0],
+        started_at: 1_000,
+        listened_seconds: 60.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: None,
+        replayed: false,
+    };
+    assert_ok!(context.db.record_playback_session(play).await);
+
+    let counts = context.db.get_library_counts().await.unwrap();
+
+    assert_eq!(
+        counts,
+        LibraryCounts {
+            plays: 1,
+            songs: 2,
+            playlist_songs: 1
+        }
+    );
 }

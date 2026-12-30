@@ -926,6 +926,31 @@ impl ExtensionHandler {
             .collect()
     }
 
+    /// Waits until a running discovery pass has registered all installed
+    /// extensions.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn wait_for_discovery(&self) { self.discovery.wait().await; }
+
+    /// Finds an extension that is offered by Moosync's own registry. Other
+    /// registries may use the same package name, so they are not considered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_official_remote_extension(&self, package_name: &str) -> Option<ExtensionManifest> {
+        let config = self.config.lock().unwrap();
+        config
+            .remote_manifests
+            .iter()
+            .find(|manifest| {
+                manifest.package_name == package_name && self.remote.is_official(manifest)
+            })
+            .cloned()
+    }
+
+    /// Whether Moosync's own registry was reached since the app started.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn has_fetched_official_registry(&self) -> bool {
+        self.remote.has_fetched_official_registry()
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_extensions_with_scope(&self, scope: ExtensionProviderScope) -> ExtensionGroup {
         self.discovery.wait().await;

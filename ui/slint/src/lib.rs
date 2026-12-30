@@ -26,10 +26,10 @@ use extensions_proto::moosync::types::{
 use player_proto::moosync::types::RepeatMode;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use preferences::keys::MINIMIZE_TO_TRAY;
-use preferences::keys::{DISABLE_AUDIO_CACHE, PreferenceItemExt};
+use preferences::keys::PreferenceItemExt;
 use slint::{Image, Model, ModelRc, VecModel};
 use songs_proto::moosync::types::{GetSongOptions, PlaybackSource, Playlist, Song};
-use state_manager::StateManager;
+use state_manager::{StateManager, playlist_cache};
 #[cfg(not(target_os = "ios"))]
 use tokio::runtime::Builder;
 #[cfg(target_os = "android")]
@@ -1014,43 +1014,18 @@ fn setup_song_cbs(
                 .filter_map(|i| song_models.row_data(i))
                 .map(Song::from)
                 .collect();
-            if songs.is_empty() {
-                show_toast(
-                    &main_window_weak,
-                    "No songs in playlist to cache".to_string(),
-                );
-                return;
-            }
-            let total = songs.len();
             let sm = sm.clone();
             let weak = main_window_weak.clone();
             tokio::spawn(
                 async move {
-                    let cache_disabled = sm
-                        .get_preference_config()
-                        .load(&DISABLE_AUDIO_CACHE)
-                        .value::<bool>()
-                        .unwrap_or(false);
-                    if cache_disabled {
-                        show_toast(&weak, "Audio cache is disabled in Settings".to_string());
-                        return;
+                    let cached = playlist_cache::cache_playlist(&sm, &songs, |message| {
+                        show_toast(&weak, message);
+                    })
+                    .await;
+                    if let Err(error) = cached {
+                        tracing::error!("Failed to cache playlist: {:?}", error);
+                        show_toast(&weak, error.to_string());
                     }
-                    show_toast(&weak, format!("Caching {total} song(s)..."));
-                    let player = sm.get_player_handler();
-                    let (cached, skipped_or_cached, failed) =
-                        player.cache_songs(&songs, |_done, _all| {}).await;
-                    let summary = if failed > 0 {
-                        format!(
-                            "Cached {cached} song(s) ({skipped_or_cached} ready, {failed} failed)"
-                        )
-                    } else if cached == 0 {
-                        format!("All {total} song(s) are already cached or local")
-                    } else {
-                        format!(
-                            "Cached {cached} song(s) ({skipped_or_cached} already cached/local)"
-                        )
-                    };
-                    show_toast(&weak, summary);
                 }
                 .in_current_span(),
             );

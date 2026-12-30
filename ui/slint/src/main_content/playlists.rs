@@ -1,7 +1,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -35,10 +38,12 @@ const PLAYLISTS_CACHE_TTL: Duration = Duration::from_secs(300);
 const YOUTUBE_PROBE_CACHE_TTL: Duration = Duration::from_secs(600);
 const MAX_PLAYLIST_SAVE_PAGES: usize = 20;
 const MAX_PLAYLIST_SAVE_SONGS: usize = 1_000;
-const SPOTIFY_FREE_EXTENSION_ID: &str = "app.moosync.spotify_free";
 
 static PLAYLISTS_CACHE: LazyLock<Mutex<HashMap<PathBuf, (Instant, Vec<Playlist>)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Counts invalidations, so that a load that was already running when the
+/// playlists changed does not cache its outdated result.
+static PLAYLISTS_CACHE_GENERATION: AtomicU64 = AtomicU64::new(0);
 static YOUTUBE_PROBE_CACHE: LazyLock<Mutex<HashMap<String, (Instant, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -161,7 +166,7 @@ impl PlaylistListProvider {
 
         let prefs = state_manager.get_preference_config();
         let rec_service = state_manager.get_recommendation_service();
-        let mut taste_playlists = rec_service.get_taste_mix_playlists(&prefs);
+        let mut taste_playlists = rec_service.get_taste_mix_playlists(&prefs).await;
         for mix in &mut taste_playlists {
             if let Some(id) = mix.playlist_id.as_deref() {
                 let songs = rec_service.get_taste_mix_songs(&database, &prefs, id).await;
@@ -408,7 +413,9 @@ impl PlaylistsPageHandler {
     /// refresh fetches fresh data.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn invalidate_cache_for(cache_dir: &Path) {
-        PLAYLISTS_CACHE.lock().unwrap().remove(cache_dir);
+        let mut cache = PLAYLISTS_CACHE.lock().unwrap();
+        PLAYLISTS_CACHE_GENERATION.fetch_add(1, Ordering::SeqCst);
+        cache.remove(cache_dir);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -419,17 +426,23 @@ impl PlaylistsPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn write_cached_playlists(cache_dir: PathBuf, playlists: Vec<Playlist>) {
-        PLAYLISTS_CACHE
-            .lock()
-            .unwrap()
-            .insert(cache_dir, (Instant::now(), playlists));
+    fn playlists_cache_generation() -> u64 { PLAYLISTS_CACHE_GENERATION.load(Ordering::SeqCst) }
+
+    /// Caches `playlists` unless they were invalidated after `generation`, the
+    /// generation read before loading them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn write_cached_playlists(cache_dir: PathBuf, playlists: Vec<Playlist>, generation: u64) {
+        let mut cache = PLAYLISTS_CACHE.lock().unwrap();
+        if Self::playlists_cache_generation() == generation {
+            cache.insert(cache_dir, (Instant::now(), playlists));
+        }
     }
 
     /// Streams local playlists first, then appends extension playlists as each
     /// extension responds.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn load_playlists_incrementally(weak: Weak<MainWindow>, state_manager: StateManager) {
+        let generation = Self::playlists_cache_generation();
         let mut combined_playlists = Vec::new();
         match PlaylistListProvider::get_local_playlists(&state_manager).await {
             Ok(local) => {
@@ -504,7 +517,7 @@ impl PlaylistsPageHandler {
             }
         }
 
-        Self::write_cached_playlists(cache_dir.clone(), combined_playlists);
+        Self::write_cached_playlists(cache_dir.clone(), combined_playlists, generation);
         let _ = weak.upgrade_in_event_loop(move |main_window| {
             PlaylistListProvider::set_loading(&main_window, false);
         });
@@ -633,12 +646,22 @@ impl PlaylistsPageHandler {
             return;
         }
 
+        let extension_handler = state_manager.get_extension_handler();
         for song in &mut songs {
             if let Some(inner) = song.song.as_mut() {
                 if inner.id.as_deref().is_some_and(|id| id.trim().is_empty()) {
                     inner.id = None;
                 }
-                if inner.extension.as_deref() == Some(SPOTIFY_FREE_EXTENSION_ID) {
+                let clears_extension = inner
+                    .extension
+                    .as_deref()
+                    .and_then(|package_name| extension_handler.get_extension(package_name).ok())
+                    .is_some_and(|extension| {
+                        !extension.manifest.scopes.iter().any(|permission| {
+                            permission.scope == ExtensionProviderScope::PlaybackDetails as i32
+                        })
+                    });
+                if clears_extension {
                     inner.extension = None;
                 }
             }
@@ -789,9 +812,10 @@ impl PlaylistsPageHandler {
     pub(crate) async fn refresh_playlists(weak: Weak<MainWindow>, state_manager: StateManager) {
         let cache_dir = state_manager.get_cache_dir();
         Self::invalidate_cache_for(&cache_dir);
+        let generation = Self::playlists_cache_generation();
         match PlaylistListProvider::fetch_entities(&state_manager).await {
             Ok(playlists) => {
-                Self::write_cached_playlists(cache_dir, playlists.clone());
+                Self::write_cached_playlists(cache_dir, playlists.clone(), generation);
                 let _ = weak.upgrade_in_event_loop(move |main_window| {
                     if main_window.global::<AppProps>().get_active_page() != Pages::Playlists {
                         return;
@@ -808,6 +832,28 @@ impl PlaylistsPageHandler {
                 tracing::error!("Failed to refresh playlists: {:?}", e);
             }
         }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn has_taste_mixes(state_manager: &StateManager) -> bool {
+        state_manager
+            .get_extension_handler()
+            .get_extension(recommendations::TASTE_EXPLORER_PACKAGE)
+            .is_ok()
+    }
+
+    /// Reloads the playlists if the user is currently looking at them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn refresh_if_visible(weak: &Weak<MainWindow>, state_manager: &StateManager) {
+        let weak_refresh = weak.clone();
+        let state_manager = state_manager.clone();
+        let _ = weak.upgrade_in_event_loop(move |main_window| {
+            if main_window.global::<AppProps>().get_active_page() == Pages::Playlists {
+                tokio::spawn(
+                    Self::refresh_playlists(weak_refresh, state_manager).in_current_span(),
+                );
+            }
+        });
     }
 
     /// Wires Slint callbacks for building and dispatching playlist context menu
@@ -873,8 +919,16 @@ impl PageHandler for PlaylistsPageHandler {
         self.register_context_menu_callbacks();
         let ext_handler = self.state_manager.get_extension_handler();
         let cache_dir_ext = self.state_manager.get_cache_dir();
+        let weak_ext = self.main_window.as_weak();
+        let state_manager_ext = self.state_manager.clone();
+        let had_taste_mixes = AtomicBool::new(Self::has_taste_mixes(&self.state_manager));
         ext_handler.on_extensions_updated.listen(move |()| {
             Self::invalidate_cache_for(&cache_dir_ext);
+            let has_taste_mixes = Self::has_taste_mixes(&state_manager_ext);
+            let had_taste_mixes = had_taste_mixes.swap(has_taste_mixes, Ordering::SeqCst);
+            if has_taste_mixes && !had_taste_mixes {
+                Self::refresh_if_visible(&weak_ext, &state_manager_ext);
+            }
         });
         let cache_dir_acct = self.state_manager.get_cache_dir();
         ext_handler.on_accounts_updated.listen(move |_| {

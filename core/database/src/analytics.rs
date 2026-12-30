@@ -24,6 +24,7 @@ use crate::{
         push_song_metrics_subquery, song_metrics_order_by,
     },
     error::DatabaseError,
+    models::LibraryCounts,
     pool::DbPools,
 };
 
@@ -337,6 +338,18 @@ impl AnalyticsRepository {
 
     /// Returns the most recent `(session_id, started_at)` pair from
     /// `listening_history`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_library_counts(&self) -> Result<LibraryCounts, DatabaseError> {
+        sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM listening_history) AS plays, \
+             (SELECT COUNT(*) FROM allsongs) AS songs, \
+             (SELECT COUNT(*) FROM playlist_bridge) AS playlist_songs",
+        )
+        .fetch_one(&self.pools.read)
+        .await
+        .map_err(DatabaseError::Query)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn get_latest_listening_session(&self) -> Result<Option<(i64, i64)>, DatabaseError> {
         let row = sqlx::query(

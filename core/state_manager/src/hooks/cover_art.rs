@@ -1,8 +1,4 @@
-use std::{
-    collections::HashSet,
-    error::Error,
-    sync::Arc,
-};
+use std::{collections::HashSet, error::Error, sync::Arc};
 
 use async_trait::async_trait;
 use extensions::ExtensionGroupExt;

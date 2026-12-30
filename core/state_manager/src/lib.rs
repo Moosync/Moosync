@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use cache::{CacheCrypto, CacheError};
 use database::Database;
+use extensions::ExtensionHandler;
 use file_scanner::ScannerHolder;
 use lan_sync::LanSyncService;
 use logging::LogController;
@@ -10,6 +11,7 @@ use preferences::{
     PreferenceConfig,
     keys::{LOG_COMPONENT_PREFS, LOG_CUSTOM_FILTER, LOG_LEVEL, PreferenceItemExt, TRACY_PROFILING},
 };
+use recommendations::RecommendationService;
 use tokio::runtime::Handle;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
@@ -28,6 +30,7 @@ pub mod hooks;
 pub mod interceptors;
 mod network;
 pub mod oauth_handler;
+pub mod playlist_cache;
 mod reply_handler;
 
 #[cfg(test)]
@@ -36,6 +39,8 @@ mod lib_test;
 mod network_test;
 #[cfg(test)]
 mod oauth_test;
+#[cfg(test)]
+mod playlist_cache_test;
 
 plugin_macro::generate_plugin_system!(
     preferences::preferences::PreferenceConfig,
@@ -55,7 +60,7 @@ pub struct StateManager {
     pub(crate) plugins: Arc<PluginRegistry>,
     pub interceptors: Arc<Interceptors>,
     pub context: PluginContext,
-    recommendations: Arc<recommendations::RecommendationService>,
+    recommendations: Arc<RecommendationService>,
     lan_sync: Arc<LanSyncService>,
 
     runtime: Handle,
@@ -82,7 +87,7 @@ impl CacheCrypto for PreferenceCacheCrypto {
 
 impl StateManager {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn get_recommendation_service(&self) -> Arc<recommendations::RecommendationService> {
+    pub fn get_recommendation_service(&self) -> Arc<RecommendationService> {
         Arc::clone(&self.recommendations)
     }
 
@@ -181,6 +186,10 @@ impl StateManager {
         )
         .map_err(|err| StateManagerError::General(format!("LAN sync: {err}")))?;
 
+        let recommendations = Arc::new(RecommendationService::new(
+            plugins.get::<ExtensionHandler>(),
+        ));
+
         let hooks_vec: Vec<Arc<dyn hooks::Hook>> = vec![
             Arc::new(hooks::registries::ExtensionRegistriesHook::new()),
             Arc::new(hooks::registries::ThemeRegistriesHook::new()),
@@ -192,6 +201,7 @@ impl StateManager {
             Arc::new(hooks::cover_art::CoverArtHook::new()),
             Arc::new(hooks::oauth::OauthHook::new()),
             Arc::new(hooks::extensions::ExtensionsHook::new()),
+            Arc::new(hooks::default_extensions::DefaultExtensionsHook::new()),
             Arc::new(hooks::updater::UpdaterHook::new()),
             Arc::new(hooks::lan_sync::LanSyncHook::new()),
         ];
@@ -201,7 +211,7 @@ impl StateManager {
             plugins: Arc::new(plugins),
             interceptors: Arc::new(interceptors),
             context,
-            recommendations: Arc::new(recommendations::RecommendationService::new()),
+            recommendations,
             lan_sync,
             runtime,
             hooks,

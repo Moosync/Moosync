@@ -911,6 +911,20 @@ define_preferences! {
         subtitle: "Fetch open-source similar tracks and audio features on the fly",
         default_bool: true,
     };
+    RECOMMENDATION_EXTENSION_PROVISIONED = "recommendation_extension_provisioned" => {
+        type: ToggleGroup,
+        title: "Recommendation Extension Provisioned",
+        subtitle: "Whether the Taste Explorer extension was installed on this device before",
+        default_bool: false,
+        internal: true,
+    };
+    PLAYLIST_CACHE_EXTENSION_PROVISIONED = "playlist_cache_extension_provisioned" => {
+        type: ToggleGroup,
+        title: "Playlist Cache Extension Provisioned",
+        subtitle: "Whether the Playlist Cache extension was installed on this device before",
+        default_bool: false,
+        internal: true,
+    };
     WIDEVINE_CDM_PATH = "widevine_cdm_path" => {
         type: TextInputGroup,
         title: "Widevine CDM Library Path",

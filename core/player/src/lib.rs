@@ -1233,32 +1233,10 @@ impl PlayerHandler {
         self.player.set_audio_cache_context(context);
     }
 
-    /// Sequentially caches every remote song in `songs` to disk and returns
-    /// `(newly_cached, already_cached_or_local, failed)`.
+    /// Downloads a remote song into the audio cache. Local files are skipped.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn cache_songs<F>(&self, songs: &[Song], on_progress: F) -> (usize, usize, usize)
-    where
-        F: FnMut(usize, usize),
-    {
-        let mut on_progress = on_progress;
-        let total = songs.len();
-        let mut newly_cached = 0usize;
-        let mut already_cached = 0usize;
-        let mut failed = 0usize;
-        for (index, song) in songs.iter().enumerate() {
-            match self.player.cache_song(song).await {
-                Ok(CacheSongOutcome::Cached) => newly_cached += 1,
-                Ok(CacheSongOutcome::AlreadyCached) | Ok(CacheSongOutcome::SkippedLocal) => {
-                    already_cached += 1;
-                }
-                Err(error) => {
-                    failed += 1;
-                    tracing::warn!("Failed to cache song {:?}: {:?}", song.get_title(), error);
-                }
-            }
-            on_progress(index + 1, total);
-        }
-        (newly_cached, already_cached, failed)
+    pub async fn cache_song(&self, song: &Song) -> Result<CacheSongOutcome, PlayerError> {
+        self.player.cache_song(song).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -1,6 +1,6 @@
 # Moods & Contextual Taste Profiles
 
-Contextual mood, energy/vibe (`Upbeat`, `Balanced`, `Lowkey`, `Focus`), time-of-day, day-of-week, and language / language-mix clustering are implemented as an extension in [extensions/taste_explorer/README.md](../extensions/taste_explorer/README.md).
+Contextual mood, energy/vibe (`Upbeat`, `Balanced`, `Lowkey`, `Focus`), time-of-day, day-of-week, and language / language-mix clustering are implemented as the Taste Explorer extension in `moosync-exts`.
 
 It runs on the fly inside Moosync's WASM extension runtime with two toggleable ML modes:
 

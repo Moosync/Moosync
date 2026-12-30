@@ -1,372 +1,464 @@
-use assertables::assert_ok;
-use database::Database;
-use preferences::{
-    keys::RECOMMENDATION_ONLINE_DISCOVERY,
-    preferences::PreferenceConfig,
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
 };
-use rstest::rstest;
-use songs_proto::moosync::types::{Artist, Genre, InnerSong, Playlist, Song, SongType};
-use taste_explorer_engine::features::TrackMetadata;
+
+use assertables::{assert_err, assert_ok};
+use async_trait::async_trait;
+use base64::{Engine, prelude::BASE64_STANDARD};
+use database::Database;
+use extensions_proto::{
+    moosync::types::{CustomRequest, CustomRequestResponse},
+    struct_proto::google::protobuf::value::Kind,
+};
+use preferences::preferences::PreferenceConfig;
+use prost::Message;
+use rstest::{fixture, rstest};
+use songs_proto::moosync::types::{
+    GetSongOptions, InnerSong, Lyrics, Playlist, SearchResult, Song, SongType,
+};
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
 use crate::{
-    RecommendationService, TASTE_MIX_PREFIX, is_taste_mix_playlist_id,
-    service::{parse_seed_songs, song_to_metadata},
+    RecommendationBackend, RecommendationError, RecommendationService, SmartPlaylistInput,
 };
 
-#[rstest]
-#[case(Some("moosync_taste:taste_afternoon_focus"), true)]
-#[case(Some("favorites"), false)]
-#[case(None, false)]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_is_taste_mix_playlist_id(#[case] id: Option<&str>, #[case] expected: bool) {
-    let result = is_taste_mix_playlist_id(id);
+type Reply = Result<CustomRequestResponse, RecommendationError>;
 
-    assert_eq!(result, expected);
+#[derive(Default)]
+struct FakeBackend {
+    replies: Mutex<VecDeque<Reply>>,
+    requests: Mutex<Vec<CustomRequest>>,
 }
 
-#[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_parse_seed_songs_matches_library_and_synthesizes() {
-    let library = vec![TrackMetadata {
-        id: "lib-1".to_string(),
-        title: "Blinding Lights".to_string(),
-        artists: vec!["The Weeknd".to_string()],
-        album: None,
-        genres: Vec::new(),
-        tags: Vec::new(),
-        year: None,
-        duration_secs: None,
-        language: None,
-        recording_mbid: None,
-        artist_mbid: None,
-        acoustic: None,
-        collaborative_score: 0.5,
-        is_local: true,
-        local_path: Some("/music/blinding.mp3".to_string()),
-        cover_url: None,
-    }];
-
-    let seeds = parse_seed_songs("blinding, Morni - Chani Nattan", &library);
-
-    assert_eq!(seeds.len(), 2);
-    assert_eq!(seeds[0].id, "lib-1");
-    assert_eq!(seeds[1].title, "Morni");
-    assert_eq!(seeds[1].artists, vec!["Chani Nattan".to_string()]);
+#[async_trait]
+impl RecommendationBackend for FakeBackend {
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn request(&self, request: CustomRequest) -> Reply {
+        self.requests.lock().unwrap().push(request);
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Err(RecommendationError::NotInstalled))
+    }
 }
 
-#[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_song_to_metadata_requires_path_for_local() {
-    let remote = Song {
-        song: Some(InnerSong {
-            id: Some("remote-1".to_string()),
-            title: Some("Remote".to_string()),
-            r#type: SongType::Local as i32,
-            path: None,
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some("Artist".to_string()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
+impl FakeBackend {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn field(&self, request: usize, key: &str) -> Option<Kind> {
+        let requests = self.requests.lock().unwrap();
+        let payload = requests[request].payload.as_ref()?;
+        payload.fields.get(key)?.kind.clone()
+    }
 
-    let metadata = song_to_metadata(&remote);
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn songs(&self, request: usize, key: &str) -> Vec<Song> {
+        let Some(Kind::StringValue(encoded)) = self.field(request, key) else {
+            panic!("request {request} has no '{key}'");
+        };
+        let bytes = BASE64_STANDARD.decode(encoded).unwrap();
+        SearchResult::decode(bytes.as_slice()).unwrap().songs
+    }
 
-    assert!(!metadata.is_local);
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn request_ids(&self) -> Vec<String> {
+        let requests = self.requests.lock().unwrap();
+        requests
+            .iter()
+            .map(|request| request.request_id.clone())
+            .collect()
+    }
 }
 
-#[rstest]
-#[tokio::test]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-async fn test_get_taste_mix_playlists_returns_three_mixes() {
-    let tmp = TempDir::new("recs_test").unwrap();
-    let prefs = PreferenceConfig::new(tmp.path().to_path_buf()).unwrap();
-    let service = RecommendationService::new();
-
-    let playlists = service.get_taste_mix_playlists(&prefs);
-
-    assert_eq!(playlists.len(), 3);
-    assert!(playlists.iter().all(|playlist| {
-        playlist
-            .playlist_id
-            .as_deref()
-            .is_some_and(|id| id.starts_with(TASTE_MIX_PREFIX))
-    }));
+struct TestContext {
+    _tmp: TempDir,
+    db: Database,
+    prefs: PreferenceConfig,
+    backend: Arc<FakeBackend>,
+    service: RecommendationService,
 }
 
-#[rstest]
-#[tokio::test]
-#[traced_test]
+impl TestContext {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn reply_with(&self, replies: Vec<Reply>) {
+        self.backend.replies.lock().unwrap().extend(replies);
+    }
+}
+
+#[fixture]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_generate_recommendations_uses_local_library() {
-    let tmp = TempDir::new("recs_lib_test").unwrap();
+async fn context() -> TestContext {
+    let tmp = TempDir::new("recs_service_test").unwrap();
     let db = Database::new(tmp.path().to_path_buf()).await;
     let prefs = PreferenceConfig::new(tmp.path().to_path_buf()).unwrap();
-    let mut online_pref = RECOMMENDATION_ONLINE_DISCOVERY.clone();
-    online_pref.value = Some(preferences_proto::moosync::types::PreferenceValue {
-        value: Some(preferences_proto::moosync::types::preference_value::Value::BoolValue(false)),
-    });
-    assert_ok!(prefs.save(online_pref));
-    let song = Song {
-        song: Some(InnerSong {
-            id: Some("song-1".to_string()),
-            title: Some("Focus Track".to_string()),
-            path: Some("/music/focus.mp3".to_string()),
-            r#type: SongType::Local as i32,
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some("Artist One".to_string()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    assert_ok!(db.insert_songs(vec![song]).await);
-    let service = RecommendationService::new();
-
-    let results = service
-        .generate_recommendations(&db, &prefs, None, &[])
-        .await;
-
-    assert!(!results.is_empty());
-    assert_eq!(
-        results[0]
-            .song
-            .as_ref()
-            .and_then(|inner| inner.title.as_deref()),
-        Some("Focus Track")
-    );
+    let backend = Arc::new(FakeBackend::default());
+    let service = RecommendationService::new(backend.clone());
+    TestContext {
+        _tmp: tmp,
+        db,
+        prefs,
+        backend,
+        service,
+    }
 }
 
-#[rstest]
-#[tokio::test]
-#[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_generate_recommendations_uses_saved_local_playlists_without_history() {
-    let tmp = TempDir::new("recs_playlist_test").unwrap();
-    let db = Database::new(tmp.path().to_path_buf()).await;
-    let prefs = PreferenceConfig::new(tmp.path().to_path_buf()).unwrap();
-    let saved_playlist = Playlist {
-        playlist_name: "Imported Spotify Playlist".to_string(),
-        extension: None,
-        ..Default::default()
-    };
-    let synthwave_tracks = vec![
-        Song {
-            song: Some(InnerSong {
-                id: Some("spotify_free:track:1".to_string()),
-                title: Some("Night Drive".to_string()),
-                r#type: SongType::Url as i32,
-                ..Default::default()
-            }),
-            artists: vec![Artist {
-                artist_name: Some("Synth Artist".to_string()),
-                ..Default::default()
-            }],
-            genre: vec![Genre {
-                genre_name: Some("Synthwave".to_string()),
-                ..Default::default()
-            }],
-            ..Default::default()
-        },
-        Song {
-            song: Some(InnerSong {
-                id: Some("spotify_free:track:2".to_string()),
-                title: Some("Neon Horizon".to_string()),
-                r#type: SongType::Url as i32,
-                ..Default::default()
-            }),
-            artists: vec![Artist {
-                artist_name: Some("Synth Artist".to_string()),
-                ..Default::default()
-            }],
-            genre: vec![Genre {
-                genre_name: Some("Synthwave".to_string()),
-                ..Default::default()
-            }],
-            ..Default::default()
-        },
-    ];
-    let other_track = Song {
+fn song(id: &str) -> Song {
+    Song {
         song: Some(InnerSong {
-            id: Some("local:other:1".to_string()),
-            title: Some("Classical Piece".to_string()),
-            path: Some("/music/classical.mp3".to_string()),
+            id: Some(id.to_string()),
+            title: Some(format!("Title {id}")),
+            path: Some(format!("/music/{id}.mp3")),
             r#type: SongType::Local as i32,
             ..Default::default()
         }),
-        artists: vec![Artist {
-            artist_name: Some("Composer".to_string()),
-            ..Default::default()
-        }],
-        genre: vec![Genre {
-            genre_name: Some("Classical".to_string()),
-            ..Default::default()
-        }],
         ..Default::default()
-    };
-    assert_ok!(
-        db.create_playlist_with_songs(saved_playlist, &synthwave_tracks)
-            .await
-    );
-    assert_ok!(db.insert_songs(vec![other_track]).await);
-    let service = RecommendationService::new();
-
-    let results = service
-        .generate_recommendations(&db, &prefs, None, &[])
-        .await;
-
-    assert!(!results.is_empty());
-    let titles: Vec<&str> = results
-        .iter()
-        .filter_map(|song| song.song.as_ref()?.title.as_deref())
-        .collect();
-    assert!(titles.contains(&"Night Drive") || titles.contains(&"Neon Horizon"));
+    }
 }
 
-#[rstest]
-#[tokio::test]
-#[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_create_smart_playlist_uses_selected_library_seed_song_ids() {
-    let tmp = TempDir::new("recs_seed_ids_test").unwrap();
-    let db = Database::new(tmp.path().to_path_buf()).await;
-    let prefs = PreferenceConfig::new(tmp.path().to_path_buf()).unwrap();
-    let seed_song = Song {
-        song: Some(InnerSong {
-            id: Some("seed-id-1".to_string()),
-            title: Some("Midnight Drive".to_string()),
-            path: Some("/music/midnight.mp3".to_string()),
-            r#type: SongType::Local as i32,
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some("Kavinsky".to_string()),
-            ..Default::default()
-        }],
-        genre: vec![Genre {
-            genre_name: Some("Synthwave".to_string()),
-            ..Default::default()
-        }],
+fn reply(mime_type: &str, data: &[u8]) -> Reply {
+    Ok(CustomRequestResponse {
+        mime_type: Some(mime_type.to_string()),
+        data: Some(data.to_vec()),
+        redirect_url: None,
+    })
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn result(songs: Vec<Song>, playlists: Vec<Playlist>) -> Reply {
+    let result = SearchResult {
+        songs,
+        playlists,
         ..Default::default()
     };
-    assert_ok!(db.insert_songs(vec![seed_song]).await);
-    let service = RecommendationService::new();
-    let input = crate::SmartPlaylistInput {
-        name: String::new(),
+    reply("application/x-protobuf", &result.encode_to_vec())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn pending(task: &str) -> Reply { reply("application/x-moosync-pending", task.as_bytes()) }
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn need_library() -> Reply { reply("application/x-moosync-need-library", &[]) }
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn unknown_task() -> Reply { reply("application/x-moosync-unknown-task", &[]) }
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn smart_playlist_input() -> SmartPlaylistInput {
+    SmartPlaylistInput {
+        name: "Mine".to_string(),
         mood: "auto".to_string(),
         languages: String::new(),
         genres: String::new(),
         seed_songs: String::new(),
-        seed_song_ids: vec!["seed-id-1".to_string()],
-    };
-
-    let created = service.create_smart_playlist(&db, &prefs, input).await;
-
-    assert_ok!(&created);
-    let result = created.unwrap();
-    assert_eq!(result.playlist_name, "Smart Mix · Midnight Drive");
-    assert!(result.track_count >= 1);
+        seed_song_ids: vec!["a".to_string()],
+    }
 }
 
 #[rstest]
+#[awt]
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_generate_song_radio_and_queue_autoplay_filter_seeds() {
-    let tmp = TempDir::new("recs_radio_test").unwrap();
-    let db = Database::new(tmp.path().to_path_buf()).await;
-    let prefs = PreferenceConfig::new(tmp.path().to_path_buf()).unwrap();
-    let seed = Song {
-        song: Some(InnerSong {
-            id: Some("seed-pa-1".to_string()),
-            title: Some("Brown Munde".to_string()),
-            path: Some("/music/brown.mp3".to_string()),
-            r#type: SongType::Local as i32,
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some("AP Dhillon".to_string()),
-            ..Default::default()
-        }],
-        genre: vec![Genre {
-            genre_name: Some("Punjabi".to_string()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let match_song = Song {
-        song: Some(InnerSong {
-            id: Some("match-pa-1".to_string()),
-            title: Some("Excuses".to_string()),
-            path: Some("/music/excuses.mp3".to_string()),
-            r#type: SongType::Local as i32,
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some("AP Dhillon".to_string()),
-            ..Default::default()
-        }],
-        genre: vec![Genre {
-            genre_name: Some("Punjabi".to_string()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let unrelated = Song {
-        song: Some(InnerSong {
-            id: Some("other-cl-1".to_string()),
-            title: Some("Symphony No 5".to_string()),
-            path: Some("/music/symph.mp3".to_string()),
-            r#type: SongType::Local as i32,
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some("Beethoven".to_string()),
-            ..Default::default()
-        }],
-        genre: vec![Genre {
-            genre_name: Some("Classical".to_string()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    assert_ok!(
-        db.insert_songs(vec![seed.clone(), match_song, unrelated])
-            .await
-    );
-    let service = RecommendationService::new();
+async fn test_cached_answer_does_not_read_the_library(#[future] context: TestContext) {
+    context.reply_with(vec![result(vec![song("a")], vec![])]);
 
-    let radio = service.generate_song_radio(&db, &prefs, &seed).await;
-    let autoplay_single = service
-        .generate_queue_autoplay(&db, &prefs, std::slice::from_ref(&seed))
+    let songs = context
+        .service
+        .get_explore_recommendations(&context.db, &context.prefs)
         .await;
-    let autoplay_empty = service.generate_queue_autoplay(&db, &prefs, &[]).await;
 
-    assert!(radio.iter().all(|song| {
-        song.song.as_ref().and_then(|inner| inner.id.as_deref()) != Some("seed-pa-1")
-    }));
+    assert_eq!(songs, vec![song("a")]);
+    assert_eq!(context.backend.request_ids(), vec!["taste_explorer/run"]);
+    assert_eq!(context.backend.field(0, "library"), None);
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_library_is_sent_on_demand_and_task_is_polled(#[future] context: TestContext) {
+    assert_ok!(context.db.insert_songs(vec![song("a")]).await);
+    context.reply_with(vec![
+        need_library(),
+        pending("18446744073709551615"),
+        pending("18446744073709551615"),
+        result(vec![song("a")], vec![]),
+    ]);
+
+    let songs = context
+        .service
+        .get_taste_mix_songs(&context.db, &context.prefs, "moosync_taste:x")
+        .await;
+
+    assert_eq!(songs, vec![song("a")]);
     assert_eq!(
-        radio
-            .first()
-            .and_then(|song| song.song.as_ref())
-            .and_then(|inner| inner.title.as_deref()),
-        Some("Excuses")
+        context.backend.request_ids(),
+        vec![
+            "taste_explorer/run",
+            "taste_explorer/run",
+            "taste_explorer/poll",
+            "taste_explorer/poll"
+        ]
+    );
+    assert_eq!(context.backend.songs(1, "library").len(), 1);
+    assert_eq!(
+        context.backend.field(3, "task"),
+        Some(Kind::StringValue("18446744073709551615".to_string()))
+    );
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_library_counts_are_sent_with_the_first_request(#[future] context: TestContext) {
+    assert_ok!(context.db.insert_songs(vec![song("a"), song("b")]).await);
+
+    context
+        .service
+        .generate_queue_autoplay(&context.db, &context.prefs, &[song("a")])
+        .await;
+
+    let field = |key| context.backend.field(0, key);
+    assert_eq!(field("song_count"), Some(Kind::NumberValue(2.0)));
+    assert_eq!(field("play_count"), Some(Kind::NumberValue(0.0)));
+    assert_eq!(field("playlist_song_count"), Some(Kind::NumberValue(0.0)));
+    assert_eq!(field("library"), None);
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_saved_mix_leaves_out_removed_local_songs(#[future] context: TestContext) {
+    assert_ok!(context.db.insert_songs(vec![song("a")]).await);
+    let mut online = song("online");
+    online.song.as_mut().unwrap().r#type = SongType::Url as i32;
+    let saved = vec![song("a"), song("removed"), online.clone()];
+    context.reply_with(vec![result(saved, vec![])]);
+
+    let songs = context
+        .service
+        .get_taste_mix_songs(&context.db, &context.prefs, "moosync_taste:x")
+        .await;
+
+    assert_eq!(songs, vec![song("a"), online]);
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_restarted_extension_gets_the_whole_request_again(#[future] context: TestContext) {
+    context.reply_with(vec![
+        need_library(),
+        pending("1"),
+        unknown_task(),
+        result(vec![song("a")], vec![]),
+    ]);
+
+    let songs = context
+        .service
+        .get_explore_recommendations(&context.db, &context.prefs)
+        .await;
+
+    assert_eq!(songs, vec![song("a")]);
+    assert!(context.backend.field(3, "library").is_some());
+}
+
+#[rstest]
+#[case::always_restarting(vec![unknown_task(), unknown_task(), unknown_task()], 3)]
+#[case::outdated_extension(vec![Ok(CustomRequestResponse::default())], 1)]
+#[case::asks_for_library_again(vec![need_library(), need_library()], 2)]
+#[case::malformed_result(vec![reply("application/x-protobuf", b"\xff\xff")], 1)]
+#[case::not_installed(vec![], 1)]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_failures_give_no_songs(
+    #[future] context: TestContext,
+    #[case] replies: Vec<Reply>,
+    #[case] requests: usize,
+) {
+    let context = context.await;
+    context.reply_with(replies);
+
+    let songs = context
+        .service
+        .get_explore_recommendations(&context.db, &context.prefs)
+        .await;
+
+    assert!(songs.is_empty());
+    assert_eq!(context.backend.request_ids().len(), requests);
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_invalidation_raises_the_epoch(#[future] context: TestContext) {
+    let list = || context.service.get_taste_mix_playlists(&context.prefs);
+    list().await;
+
+    context.service.invalidate_cache();
+    list().await;
+
+    assert_eq!(
+        context.backend.field(0, "epoch"),
+        Some(Kind::NumberValue(0.0))
     );
     assert_eq!(
-        autoplay_single
-            .first()
-            .and_then(|song| song.song.as_ref())
-            .and_then(|inner| inner.title.as_deref()),
-        Some("Excuses")
+        context.backend.field(1, "epoch"),
+        Some(Kind::NumberValue(1.0))
     );
-    assert!(!autoplay_empty.is_empty());
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_default_settings_are_sent(#[future] context: TestContext) {
+    context
+        .service
+        .get_taste_mix_playlists(&context.prefs)
+        .await;
+
+    let field = |key| context.backend.field(0, key);
+    let text = |value: &str| Some(Kind::StringValue(value.to_string()));
+    assert_eq!(field("operation"), text("list_mixes"));
+    assert_eq!(field("engine_mode"), text("audio_ml"));
+    assert_eq!(field("vibe"), text("auto"));
+    assert_eq!(field("language_mode"), text("auto"));
+    assert_eq!(field("exploration_percent"), Some(Kind::NumberValue(45.0)));
+    assert_eq!(field("online_discovery"), Some(Kind::BoolValue(true)));
+    assert!(field("timezone_offset_minutes").is_some());
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_only_the_last_twenty_session_songs_are_sent(#[future] context: TestContext) {
+    for index in 0..25 {
+        context
+            .service
+            .record_session_song(&song(&index.to_string()));
+    }
+    context
+        .service
+        .get_explore_recommendations(&context.db, &context.prefs)
+        .await;
+
+    let session = context.backend.songs(0, "session");
+    assert_eq!(session.len(), 20);
+    assert_eq!(session[0], song("5"));
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_sends_the_queue_without_lyrics(#[future] context: TestContext) {
+    let mut queued = song("a");
+    queued.song.as_mut().unwrap().lyrics = Some(Lyrics::default());
+
+    context
+        .service
+        .generate_queue_autoplay(&context.db, &context.prefs, &[queued])
+        .await;
+
+    assert_eq!(context.backend.songs(0, "songs"), vec![song("a")]);
+}
+
+#[rstest]
+#[case::fewer_songs(vec![result(vec![song("a")], vec![])], "/music/a.mp3")]
+#[case::not_installed(vec![], "/music/a.mp3")]
+#[case::enriched(vec![result(vec![song("x"), song("b")], vec![])], "/music/x.mp3")]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_enrich_only_applies_complete_results(
+    #[future] context: TestContext,
+    #[case] replies: Vec<Reply>,
+    #[case] expected_first_path: &str,
+) {
+    let context = context.await;
+    context.reply_with(replies);
+    let mut songs = vec![song("a"), song("b")];
+
+    context.service.enrich_songs_metadata(&mut songs).await;
+
+    assert_eq!(songs.len(), 2);
+    assert_eq!(
+        songs[0].song.as_ref().unwrap().path.as_deref(),
+        Some(expected_first_path)
+    );
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_smart_playlist_is_saved_as_a_local_playlist(#[future] context: TestContext) {
+    assert_ok!(context.db.insert_songs(vec![song("a")]).await);
+    let generated = Playlist {
+        playlist_name: "Mine".to_string(),
+        ..Default::default()
+    };
+    context.reply_with(vec![result(vec![song("a")], vec![generated])]);
+
+    let created = context
+        .service
+        .create_smart_playlist(&context.db, &context.prefs, smart_playlist_input())
+        .await
+        .unwrap();
+
+    let saved = context
+        .db
+        .get_playlist_songs(&created.playlist_id)
+        .await
+        .unwrap();
+    let library = context
+        .db
+        .get_songs_by_options(GetSongOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        (created.playlist_name.as_str(), created.track_count),
+        ("Mine", 1)
+    );
+    assert_eq!(saved.len(), 1);
+    assert_eq!(library.len(), 1);
+}
+
+#[rstest]
+#[awt]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_smart_playlist_without_extension_creates_nothing(#[future] context: TestContext) {
+    let count = || context.db.get_playlists(Playlist::default(), false);
+    let before = count().await.unwrap().len();
+
+    let created = context
+        .service
+        .create_smart_playlist(&context.db, &context.prefs, smart_playlist_input())
+        .await;
+
+    assert_err!(&created);
+    assert!(created.unwrap_err().contains("not installed"));
+    assert_eq!(count().await.unwrap().len(), before);
 }

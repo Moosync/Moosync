@@ -2,7 +2,7 @@ use extensions::Extension;
 use extensions_proto::moosync::types::{ExtensionProviderScope, RequestedPlaylistSongsRequest};
 use slint::{ComponentHandle, ModelRc};
 use songs_proto::moosync::types::{GetSongOptions, Playlist, Song};
-use state_manager::StateManager;
+use state_manager::{StateManager, playlist_cache};
 
 use crate::{
     AppCallbacks, ExtensionProviderItem, MainWindow, PlaylistContentPageProps, PlaylistsPageProps,
@@ -171,6 +171,23 @@ impl PlaylistContentPageHandler {
 impl PageHandler for PlaylistContentPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn initialize(&self) {
+        self.main_window
+            .global::<PlaylistContentPageProps>()
+            .set_can_cache_playlist(playlist_cache::is_available(&self.state_manager));
+        let weak = self.main_window.as_weak();
+        let state_manager = self.state_manager.clone();
+        self.state_manager
+            .get_extension_handler()
+            .on_extensions_updated
+            .listen(move |()| {
+                let is_available = playlist_cache::is_available(&state_manager);
+                let _ = weak.upgrade_in_event_loop(move |main_window| {
+                    main_window
+                        .global::<PlaylistContentPageProps>()
+                        .set_can_cache_playlist(is_available);
+                });
+            });
+
         let coordinator = self.coordinator.clone();
         crate::slint_cb!(
             self.main_window.global::<AppCallbacks>(),

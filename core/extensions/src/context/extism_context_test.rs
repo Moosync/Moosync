@@ -28,7 +28,7 @@ use crate::{
     context::{
         extism_context::{
             CompileSlotGuard, ExtismContext, MAX_CONCURRENT_COMPILATIONS, PluginFailureKind,
-            classify_extism_error, interpreter_config, local_timezone_offset_minutes,
+            classify_extism_error, interpreter_config,
         },
         mod_test::MockReply,
     },
@@ -158,15 +158,6 @@ fn test_compile_slot_guard_releases_slot_on_panic() {
     let completed = rx.recv_timeout(Duration::from_secs(5));
 
     assert!(completed.is_ok());
-}
-
-#[test]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_local_timezone_offset_minutes_in_valid_range() {
-    let offset = local_timezone_offset_minutes();
-
-    assert!((-720..=840).contains(&offset));
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

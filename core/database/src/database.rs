@@ -20,6 +20,7 @@ use crate::{
     cache::CacheRepository,
     entities::EntityRepository,
     error::DatabaseError,
+    models::LibraryCounts,
     playlists::PlaylistRepository,
     pool::create_pools,
     search::SearchRepository,
@@ -486,6 +487,21 @@ impl Database {
         options: AnalyticsQueryOptions,
     ) -> Result<PagedGenreAnalytics, DatabaseError> {
         self.analytics.get_top_genres(options).await
+    }
+
+    /// Counts plays, songs and playlist entries without reading them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_library_counts(&self) -> Result<LibraryCounts, DatabaseError> {
+        self.analytics.get_library_counts().await
+    }
+
+    /// Returns the subset of `ids` that are in the library.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_existing_song_ids(
+        &self,
+        ids: &[String],
+    ) -> Result<HashSet<String>, DatabaseError> {
+        self.songs.fetch_existing_ids(ids).await
     }
 
     /// Queries paginated listening history entries ordered most-recent first.

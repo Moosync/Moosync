@@ -94,7 +94,7 @@ async fn test_playlist_list_provider_fetch_entities_success(
 
     assert_ok!(&entities_res);
     let entities = entities_res.unwrap();
-    assert_eq!(entities.len(), 4);
+    assert_eq!(entities.len(), 1);
     assert_eq!(entities[0].playlist_name.as_str(), "My Test Playlist");
 }
 

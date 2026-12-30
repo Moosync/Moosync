@@ -3,7 +3,11 @@ use std::sync::Arc;
 use cache::{CacheCrypto, CacheError};
 use database::Database;
 use file_scanner::ScannerHolder;
-use preferences::PreferenceConfig;
+use logging::LogController;
+use preferences::{
+    PreferenceConfig,
+    keys::{LOG_COMPONENT_PREFS, LOG_CUSTOM_FILTER, LOG_LEVEL, PreferenceItemExt, TRACY_PROFILING},
+};
 use tokio::runtime::Handle;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
@@ -22,7 +26,12 @@ pub mod hooks;
 pub mod interceptors;
 mod network;
 pub mod oauth_handler;
+mod reply_accounts;
 mod reply_handler;
+mod reply_library;
+mod reply_player;
+mod reply_providers;
+mod reply_settings;
 
 #[cfg(test)]
 mod lib_test;
@@ -204,6 +213,46 @@ impl StateManager {
             if let Err(e) = hook.on_delayed_startup(self).await {
                 tracing::error!("Hook on_delayed_startup error: {:?}", e);
             }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sync_logging_preferences(&self) {
+        let preferences = self.get_preference_config();
+        let global_level = preferences
+            .load(&LOG_LEVEL)
+            .value::<String>()
+            .unwrap_or_else(|| "info".to_string());
+        let custom_filter = preferences
+            .load(&LOG_CUSTOM_FILTER)
+            .value::<String>()
+            .unwrap_or_default();
+        let component_levels: Vec<(&str, String)> = LOG_COMPONENT_PREFS
+            .iter()
+            .map(|(crate_name, preference)| {
+                let level = preferences
+                    .load(preference)
+                    .value::<String>()
+                    .unwrap_or_else(|| "inherit".to_string());
+                (*crate_name, level)
+            })
+            .collect();
+        let component_refs: Vec<(&str, &str)> = component_levels
+            .iter()
+            .map(|(name, level)| (*name, level.as_str()))
+            .collect();
+        let filter =
+            LogController::build_env_filter_string(&global_level, &component_refs, &custom_filter);
+        let controller = self.get_log_controller();
+        if let Err(error) = controller.set_log_level(&filter) {
+            tracing::error!("Failed to apply log filter '{}': {}", filter, error);
+        }
+        let tracy_enabled = preferences
+            .load(&TRACY_PROFILING)
+            .value::<bool>()
+            .unwrap_or(false);
+        if let Err(error) = controller.set_tracy_profiling(tracy_enabled) {
+            tracing::error!("Failed to sync Tracy profiling state: {}", error);
         }
     }
 

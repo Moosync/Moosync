@@ -17,6 +17,7 @@ pub use extension_group::ExtensionGroup;
 pub use extensions_proto::moosync::types::ExtensionLockData;
 use extensions_proto::moosync::types::{
     AppExitRequest, ExtensionDetail, ExtensionManifest, ExtensionProviderScope, PackageName,
+    PreferenceArgs, PreferenceChangedRequest,
 };
 use icon::ExtensionIconResolver;
 use regex::{Captures, Regex};
@@ -740,6 +741,37 @@ impl ExtensionHandler {
                     );
                 }
             }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn notify_preference_changed(&self, package_name: &str, key: &str) {
+        let extension = match self.get_extension(package_name) {
+            Ok(extension) => extension,
+            Err(error) => {
+                tracing::debug!(
+                    "Skipping preference change notification for unloaded extension '{}': {:?}",
+                    package_name,
+                    error
+                );
+                return;
+            }
+        };
+        if let Err(error) = extension
+            .preference_changed(PreferenceChangedRequest {
+                preference: Some(PreferenceArgs {
+                    key: key.to_string(),
+                    value: Default::default(),
+                }),
+            })
+            .await
+        {
+            tracing::error!(
+                "Failed to notify extension '{}' of preference '{}': {:?}",
+                package_name,
+                key,
+                error
+            );
         }
     }
 

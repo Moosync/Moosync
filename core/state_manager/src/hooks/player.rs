@@ -13,9 +13,9 @@ use extensions::{
 use extensions_proto::moosync::types::{
     ExtensionManifest, ExtensionProviderScope, PlaybackDetailsRequestedRequest,
     PlaybackDetailsRequestedResponse, PlayerState, PlayerStateChangedRequest, QueueState,
-    RecommendationContext, RequestedRecommendationsRequest, SeekedRequest, SongChangedRequest,
-    SongQueueChangedRequest, VolumeChangedRequest, player_event::Event as ProtoPlayerEvent,
-    widevine_config::ServerCertificate,
+    RecommendationContext, RepeatModeChangedRequest, RequestedRecommendationsRequest,
+    SeekedRequest, SongChangedRequest, SongQueueChangedRequest, VolumeChangedRequest,
+    player_event::Event as ProtoPlayerEvent, widevine_config::ServerCertificate,
 };
 use futures::StreamExt;
 use player::{
@@ -125,6 +125,37 @@ impl PlayerHook {
                                         err
                                     );
                                 }
+                            }
+                        });
+                        while stream.next().await.is_some() {}
+                    }
+                    .in_current_span(),
+                );
+            });
+
+        let state_manager_repeat = state_manager.clone();
+        player_handler
+            .player_data
+            .on_repeat_changed
+            .listen(move |mode| {
+                let state_manager = state_manager_repeat.clone();
+                let repeat_mode = mode as i32;
+                tokio::spawn(
+                    async move {
+                        let extensions = state_manager
+                            .get_extension_handler()
+                            .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
+                            .await;
+                        let mut stream = extensions.with(|extension| async move {
+                            if let Err(err) = extension
+                                .repeat_mode_changed(RepeatModeChangedRequest { repeat_mode })
+                                .await
+                            {
+                                error!(
+                                    "Failed to notify extension {} of repeat_mode_changed: {:?}",
+                                    extension.get_package_name(),
+                                    err
+                                );
                             }
                         });
                         while stream.next().await.is_some() {}

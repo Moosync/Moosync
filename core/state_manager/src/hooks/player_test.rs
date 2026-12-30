@@ -1,6 +1,6 @@
 use std::{
     sync::{
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
         atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Duration,
@@ -15,6 +15,7 @@ use extensions_proto::moosync::types::{
     widevine_config::ServerCertificate,
 };
 use player::PlayerHandler;
+use player_proto::moosync::types::RepeatMode;
 use preferences::keys::{AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY};
 use preferences_proto::moosync::types::{PreferenceItem, PreferenceValue, preference_value};
 use rstest::{fixture, rstest};
@@ -641,4 +642,30 @@ async fn test_player_hook_on_startup_prunes_suppressed_autoplay_queue(sm_context
         remaining[0].song.as_ref().and_then(|s| s.id.as_deref()),
         Some("ap_keep")
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_emits_repeat_mode_changed_listener(sm_context: TestSmContext) {
+    let TestSmContext { sm, .. } = sm_context;
+    let player_handler = sm.plugins.get::<PlayerHandler>();
+    let hook = PlayerHook::new();
+    assert_ok!(hook.on_startup(&sm).await);
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let observed_clone = Arc::clone(&observed);
+    let _guard = player_handler
+        .player_data
+        .on_repeat_changed
+        .listen(move |mode| {
+            observed_clone.lock().unwrap().push(mode);
+        });
+
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatOnce);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    assert_eq!(*observed.lock().unwrap(), vec![RepeatMode::RepeatOnce]);
 }

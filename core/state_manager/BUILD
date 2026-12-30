@@ -53,8 +53,13 @@ rust_library(
         "src/oauth_handler.rs",
         "src/oauth_markdown.rs",
         "src/oauth_test.rs",
+        "src/reply_accounts.rs",
         "src/reply_handler.rs",
         "src/reply_handler_test.rs",
+        "src/reply_library.rs",
+        "src/reply_player.rs",
+        "src/reply_providers.rs",
+        "src/reply_settings.rs",
     ],
     crate_root = "src/lib.rs",
     proc_macro_deps = [

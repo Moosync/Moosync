@@ -6,17 +6,38 @@ use std::{
 use extensions::{ExtensionError, ReplyHandler};
 use extensions_proto::{
     moosync::types::{
-        BatchHttpRequest, BatchHttpResponse, ExtensionProviderScope, GetAnalyticsRequest,
+        AddToQueueNextRequest, AddToQueueNextResponse, AddToQueueRequest, AddToQueueResponse,
+        BatchHttpRequest, BatchHttpResponse, ClearQueueRequest, ClearQueueResponse,
+        DeletePlaylistRequest, DeletePlaylistResponse, ExtensionProviderScope, GetAnalyticsRequest,
         GetAnalyticsResponse, GetListeningHistoryRequest, GetListeningHistoryResponse,
         GetNetworkStatusResponse, GetProcessStatusRequest, GetProcessStatusResponse,
+        GetProviderAlbumSongsRequest, GetProviderAlbumSongsResponse, GetProviderArtistSongsRequest,
+        GetProviderArtistSongsResponse, GetProviderLyricsRequest, GetProviderLyricsResponse,
+        GetProviderPlaybackDetailsRequest, GetProviderPlaybackDetailsResponse,
+        GetProviderPlaylistContentRequest, GetProviderPlaylistContentResponse,
+        GetProviderPlaylistsRequest, GetProviderPlaylistsResponse,
+        GetProviderRecommendationsRequest, GetProviderRecommendationsResponse,
+        GetRepeatModeRequest, GetRepeatModeResponse, GetSettingRequest, GetSettingResponse,
         GetTopArtistsRequest, GetTopArtistsResponse, GetTopGenresRequest, GetTopGenresResponse,
-        KillProcessRequest, KillProcessResponse, NotifyPlayerEventRequest,
-        NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
-        ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
-        SpawnProcessRequest, SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse,
-        WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
-        WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest,
-        WsSendResponse,
+        KillProcessRequest, KillProcessResponse, ListAllAccountsRequest, ListAllAccountsResponse,
+        ListProvidersRequest, ListProvidersResponse, ListSettingsRequest, ListSettingsResponse,
+        MoveQueueItemRequest, MoveQueueItemResponse, NextSongRequest, NextSongResponse,
+        NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest,
+        OpenClientFdResponse, PauseRequest, PauseResponse, PerformAccountLogoutRequest,
+        PerformAccountLogoutResponse, PlayPauseRequest, PlayPauseResponse, PlayQueueIndexRequest,
+        PlayQueueIndexResponse, PlayRequest, PlayResponse, PlaySongRequest, PlaySongResponse,
+        PrevSongRequest, PrevSongResponse, ReadProcessStdoutRequest, ReadProcessStdoutResponse,
+        ReadSockRequest, ReadSockResponse, RemoveFromPlaylistRequest, RemoveFromPlaylistResponse,
+        RemoveFromQueueRequest, RemoveFromQueueResponse, RenamePlaylistRequest,
+        RenamePlaylistResponse, ResetSettingRequest, ResetSettingResponse, SearchProvidersRequest,
+        SearchProvidersResponse, SeekRequest, SeekResponse, SetRepeatRequest, SetRepeatResponse,
+        SetSettingRequest, SetSettingResponse, SetVolumeRequest, SetVolumeResponse,
+        ShuffleQueueRequest, ShuffleQueueResponse, SpawnProcessRequest, SpawnProcessResponse,
+        StartAccountLoginRequest, StartAccountLoginResponse, StopRequest, StopResponse,
+        SubmitOauthCallbackRequest, SubmitOauthCallbackResponse, SystemTimeRequest,
+        SystemTimeResponse, TriggerScanRequest, TriggerScanResponse, WriteProcessStdinRequest,
+        WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse, WsCloseRequest,
+        WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest, WsSendResponse,
     },
     struct_proto::google::protobuf::{Value as StructValue, value::Kind as StructValueKind},
 };
@@ -36,8 +57,8 @@ use crate::{
 };
 
 pub struct StateReplyHandler {
-    state_manager: StateManager,
-    runtime: Handle,
+    pub(crate) state_manager: StateManager,
+    pub(crate) runtime: Handle,
     network_status: Arc<dyn NetworkStatusProvider>,
 }
 
@@ -73,7 +94,7 @@ impl StateReplyHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn require_scope(
+    pub(crate) fn require_scope(
         &self,
         package_name: &str,
         scope: ExtensionProviderScope,
@@ -90,6 +111,17 @@ impl StateReplyHandler {
         }
         Ok(())
     }
+}
+
+macro_rules! delegate_reply {
+    ($( $method:ident => $handler:ident ( $req:ty ) -> $resp:ty );* $(;)?) => {
+        $(
+            #[tracing::instrument(level = "debug", skip_all)]
+            fn $method(&self, package_name: &str, req: $req) -> Result<$resp, ExtensionError> {
+                self.$handler(package_name, req)
+            }
+        )*
+    };
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -753,6 +785,48 @@ impl ReplyHandler for StateReplyHandler {
         Ok(GetNetworkStatusResponse {
             is_online: self.network_status.is_online(),
         })
+    }
+
+    delegate_reply! {
+        play => handle_play(PlayRequest) -> PlayResponse;
+        pause => handle_pause(PauseRequest) -> PauseResponse;
+        play_pause => handle_play_pause(PlayPauseRequest) -> PlayPauseResponse;
+        stop => handle_stop(StopRequest) -> StopResponse;
+        next_song => handle_next_song(NextSongRequest) -> NextSongResponse;
+        prev_song => handle_prev_song(PrevSongRequest) -> PrevSongResponse;
+        seek => handle_seek(SeekRequest) -> SeekResponse;
+        set_volume => handle_set_volume(SetVolumeRequest) -> SetVolumeResponse;
+        get_repeat_mode => handle_get_repeat_mode(GetRepeatModeRequest) -> GetRepeatModeResponse;
+        set_repeat => handle_set_repeat(SetRepeatRequest) -> SetRepeatResponse;
+        shuffle_queue => handle_shuffle_queue(ShuffleQueueRequest) -> ShuffleQueueResponse;
+        play_song => handle_play_song(PlaySongRequest) -> PlaySongResponse;
+        add_to_queue => handle_add_to_queue(AddToQueueRequest) -> AddToQueueResponse;
+        add_to_queue_next => handle_add_to_queue_next(AddToQueueNextRequest) -> AddToQueueNextResponse;
+        remove_from_queue => handle_remove_from_queue(RemoveFromQueueRequest) -> RemoveFromQueueResponse;
+        move_queue_item => handle_move_queue_item(MoveQueueItemRequest) -> MoveQueueItemResponse;
+        clear_queue => handle_clear_queue(ClearQueueRequest) -> ClearQueueResponse;
+        play_queue_index => handle_play_queue_index(PlayQueueIndexRequest) -> PlayQueueIndexResponse;
+        delete_playlist => handle_delete_playlist(DeletePlaylistRequest) -> DeletePlaylistResponse;
+        rename_playlist => handle_rename_playlist(RenamePlaylistRequest) -> RenamePlaylistResponse;
+        remove_from_playlist => handle_remove_from_playlist(RemoveFromPlaylistRequest) -> RemoveFromPlaylistResponse;
+        trigger_scan => handle_trigger_scan(TriggerScanRequest) -> TriggerScanResponse;
+        list_providers => handle_list_providers(ListProvidersRequest) -> ListProvidersResponse;
+        search_providers => handle_search_providers(SearchProvidersRequest) -> SearchProvidersResponse;
+        get_provider_playlists => handle_get_provider_playlists(GetProviderPlaylistsRequest) -> GetProviderPlaylistsResponse;
+        get_provider_playlist_content => handle_get_provider_playlist_content(GetProviderPlaylistContentRequest) -> GetProviderPlaylistContentResponse;
+        get_provider_playback_details => handle_get_provider_playback_details(GetProviderPlaybackDetailsRequest) -> GetProviderPlaybackDetailsResponse;
+        get_provider_recommendations => handle_get_provider_recommendations(GetProviderRecommendationsRequest) -> GetProviderRecommendationsResponse;
+        get_provider_lyrics => handle_get_provider_lyrics(GetProviderLyricsRequest) -> GetProviderLyricsResponse;
+        get_provider_artist_songs => handle_get_provider_artist_songs(GetProviderArtistSongsRequest) -> GetProviderArtistSongsResponse;
+        get_provider_album_songs => handle_get_provider_album_songs(GetProviderAlbumSongsRequest) -> GetProviderAlbumSongsResponse;
+        list_all_accounts => handle_list_all_accounts(ListAllAccountsRequest) -> ListAllAccountsResponse;
+        start_account_login => handle_start_account_login(StartAccountLoginRequest) -> StartAccountLoginResponse;
+        perform_account_logout => handle_perform_account_logout(PerformAccountLogoutRequest) -> PerformAccountLogoutResponse;
+        submit_oauth_callback => handle_submit_oauth_callback(SubmitOauthCallbackRequest) -> SubmitOauthCallbackResponse;
+        list_settings => handle_list_settings(ListSettingsRequest) -> ListSettingsResponse;
+        get_setting => handle_get_setting(GetSettingRequest) -> GetSettingResponse;
+        set_setting => handle_set_setting(SetSettingRequest) -> SetSettingResponse;
+        reset_setting => handle_reset_setting(ResetSettingRequest) -> ResetSettingResponse;
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

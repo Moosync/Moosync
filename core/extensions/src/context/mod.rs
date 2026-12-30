@@ -1,24 +1,45 @@
 use std::{fmt::Debug, sync::Mutex};
 
 use extensions_proto::moosync::types::{
-    AddPlaylistResponse, AddSongsResponse, AddToPlaylistResponse, BatchHttpRequest,
-    BatchHttpResponse, ExtensionAccountDetail, ExtensionCommand, ExtensionCommandResponse,
+    AddPlaylistResponse, AddSongsResponse, AddToPlaylistResponse, AddToQueueNextRequest,
+    AddToQueueNextResponse, AddToQueueRequest, AddToQueueResponse, BatchHttpRequest,
+    BatchHttpResponse, ClearQueueRequest, ClearQueueResponse, DeletePlaylistRequest,
+    DeletePlaylistResponse, ExtensionAccountDetail, ExtensionCommand, ExtensionCommandResponse,
     ExtensionsUpdatedResponse, GetAlbumsResponse, GetAnalyticsRequest, GetAnalyticsResponse,
     GetAppVersionResponse, GetArtistsResponse, GetCacheResponse, GetCurrentSongResponse,
     GetGenresResponse, GetListeningHistoryRequest, GetListeningHistoryResponse,
     GetNetworkStatusResponse, GetPlayerStateResponse, GetPlaylistsResponse, GetPreferenceResponse,
-    GetProcessStatusRequest, GetProcessStatusResponse, GetQueueResponse, GetSecureResponse,
-    GetSongResponse, GetTimeResponse, GetTopArtistsRequest, GetTopArtistsResponse,
-    GetTopGenresRequest, GetTopGenresResponse, GetVolumeResponse, KillProcessRequest,
-    KillProcessResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest,
-    OpenClientFdResponse, OpenExternalUrlResponse, PreferenceData, QueueState,
-    ReadProcessStdoutRequest, ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse,
-    RegisterOauthResponse, RegisterUserPreferenceResponse, RemoveSongResponse, SetAccountResponse,
-    SetCacheResponse, SetPreferenceResponse, SetSecureResponse, SpawnProcessRequest,
-    SpawnProcessResponse, SystemTimeRequest, SystemTimeResponse, UnregisterUserPreferenceResponse,
-    UpdateSongResponse, WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest,
-    WriteSockResponse, WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse,
-    WsSendRequest, WsSendResponse, main_command, main_command_response,
+    GetProcessStatusRequest, GetProcessStatusResponse, GetProviderAlbumSongsRequest,
+    GetProviderAlbumSongsResponse, GetProviderArtistSongsRequest, GetProviderArtistSongsResponse,
+    GetProviderLyricsRequest, GetProviderLyricsResponse, GetProviderPlaybackDetailsRequest,
+    GetProviderPlaybackDetailsResponse, GetProviderPlaylistContentRequest,
+    GetProviderPlaylistContentResponse, GetProviderPlaylistsRequest, GetProviderPlaylistsResponse,
+    GetProviderRecommendationsRequest, GetProviderRecommendationsResponse, GetQueueResponse,
+    GetRepeatModeRequest, GetRepeatModeResponse, GetSecureResponse, GetSettingRequest,
+    GetSettingResponse, GetSongResponse, GetTimeResponse, GetTopArtistsRequest,
+    GetTopArtistsResponse, GetTopGenresRequest, GetTopGenresResponse, GetVolumeResponse,
+    KillProcessRequest, KillProcessResponse, ListAllAccountsRequest, ListAllAccountsResponse,
+    ListProvidersRequest, ListProvidersResponse, ListSettingsRequest, ListSettingsResponse,
+    MoveQueueItemRequest, MoveQueueItemResponse, NextSongRequest, NextSongResponse,
+    NotifyPlayerEventRequest, NotifyPlayerEventResponse, OpenClientFdRequest, OpenClientFdResponse,
+    OpenExternalUrlResponse, PauseRequest, PauseResponse, PerformAccountLogoutRequest,
+    PerformAccountLogoutResponse, PlayPauseRequest, PlayPauseResponse, PlayQueueIndexRequest,
+    PlayQueueIndexResponse, PlayRequest, PlayResponse, PlaySongRequest, PlaySongResponse,
+    PreferenceData, PrevSongRequest, PrevSongResponse, QueueState, ReadProcessStdoutRequest,
+    ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, RegisterOauthResponse,
+    RegisterUserPreferenceResponse, RemoveFromPlaylistRequest, RemoveFromPlaylistResponse,
+    RemoveFromQueueRequest, RemoveFromQueueResponse, RemoveSongResponse, RenamePlaylistRequest,
+    RenamePlaylistResponse, ResetSettingRequest, ResetSettingResponse, SearchProvidersRequest,
+    SearchProvidersResponse, SeekRequest, SeekResponse, SetAccountResponse, SetCacheResponse,
+    SetPreferenceResponse, SetRepeatRequest, SetRepeatResponse, SetSecureResponse,
+    SetSettingRequest, SetSettingResponse, SetVolumeRequest, SetVolumeResponse,
+    ShuffleQueueRequest, ShuffleQueueResponse, SpawnProcessRequest, SpawnProcessResponse,
+    StartAccountLoginRequest, StartAccountLoginResponse, StopRequest, StopResponse,
+    SubmitOauthCallbackRequest, SubmitOauthCallbackResponse, SystemTimeRequest, SystemTimeResponse,
+    TriggerScanRequest, TriggerScanResponse, UnregisterUserPreferenceResponse, UpdateSongResponse,
+    WriteProcessStdinRequest, WriteProcessStdinResponse, WriteSockRequest, WriteSockResponse,
+    WsCloseRequest, WsCloseResponse, WsConnectRequest, WsConnectResponse, WsSendRequest,
+    WsSendResponse, main_command, main_command_response,
 };
 pub use extism_context::ExtismContext;
 use preferences_proto::moosync::types::PreferenceItem;
@@ -46,6 +67,17 @@ impl<'a> HostCommandContext<'a> {
             memory_cache,
         }
     }
+}
+
+macro_rules! default_reply_stubs {
+    ($( $method:ident ($req:ty) -> $resp:ty ),* $(,)?) => {
+        $(
+            #[tracing::instrument(level = "debug", skip_all)]
+            fn $method(&self, _package_name: &str, _request: $req) -> Result<$resp, ExtensionError> {
+                Err(ExtensionError::NoContext)
+            }
+        )*
+    };
 }
 
 pub trait ReplyHandler: Send + Sync + 'static {
@@ -241,6 +273,47 @@ pub trait ReplyHandler: Send + Sync + 'static {
     ) -> Result<ReadSockResponse, ExtensionError> {
         Err(ExtensionError::NoContext)
     }
+    default_reply_stubs!(
+        play(PlayRequest) -> PlayResponse,
+        pause(PauseRequest) -> PauseResponse,
+        play_pause(PlayPauseRequest) -> PlayPauseResponse,
+        stop(StopRequest) -> StopResponse,
+        next_song(NextSongRequest) -> NextSongResponse,
+        prev_song(PrevSongRequest) -> PrevSongResponse,
+        seek(SeekRequest) -> SeekResponse,
+        set_volume(SetVolumeRequest) -> SetVolumeResponse,
+        get_repeat_mode(GetRepeatModeRequest) -> GetRepeatModeResponse,
+        set_repeat(SetRepeatRequest) -> SetRepeatResponse,
+        shuffle_queue(ShuffleQueueRequest) -> ShuffleQueueResponse,
+        play_song(PlaySongRequest) -> PlaySongResponse,
+        add_to_queue(AddToQueueRequest) -> AddToQueueResponse,
+        add_to_queue_next(AddToQueueNextRequest) -> AddToQueueNextResponse,
+        remove_from_queue(RemoveFromQueueRequest) -> RemoveFromQueueResponse,
+        move_queue_item(MoveQueueItemRequest) -> MoveQueueItemResponse,
+        clear_queue(ClearQueueRequest) -> ClearQueueResponse,
+        play_queue_index(PlayQueueIndexRequest) -> PlayQueueIndexResponse,
+        delete_playlist(DeletePlaylistRequest) -> DeletePlaylistResponse,
+        rename_playlist(RenamePlaylistRequest) -> RenamePlaylistResponse,
+        remove_from_playlist(RemoveFromPlaylistRequest) -> RemoveFromPlaylistResponse,
+        trigger_scan(TriggerScanRequest) -> TriggerScanResponse,
+        list_providers(ListProvidersRequest) -> ListProvidersResponse,
+        search_providers(SearchProvidersRequest) -> SearchProvidersResponse,
+        get_provider_playlists(GetProviderPlaylistsRequest) -> GetProviderPlaylistsResponse,
+        get_provider_playlist_content(GetProviderPlaylistContentRequest) -> GetProviderPlaylistContentResponse,
+        get_provider_playback_details(GetProviderPlaybackDetailsRequest) -> GetProviderPlaybackDetailsResponse,
+        get_provider_recommendations(GetProviderRecommendationsRequest) -> GetProviderRecommendationsResponse,
+        get_provider_lyrics(GetProviderLyricsRequest) -> GetProviderLyricsResponse,
+        get_provider_artist_songs(GetProviderArtistSongsRequest) -> GetProviderArtistSongsResponse,
+        get_provider_album_songs(GetProviderAlbumSongsRequest) -> GetProviderAlbumSongsResponse,
+        list_all_accounts(ListAllAccountsRequest) -> ListAllAccountsResponse,
+        start_account_login(StartAccountLoginRequest) -> StartAccountLoginResponse,
+        perform_account_logout(PerformAccountLogoutRequest) -> PerformAccountLogoutResponse,
+        submit_oauth_callback(SubmitOauthCallbackRequest) -> SubmitOauthCallbackResponse,
+        list_settings(ListSettingsRequest) -> ListSettingsResponse,
+        get_setting(GetSettingRequest) -> GetSettingResponse,
+        set_setting(SetSettingRequest) -> SetSettingResponse,
+        reset_setting(ResetSettingRequest) -> ResetSettingResponse,
+    );
     fn batch_http_request(
         &self,
         _package_name: &str,
@@ -603,6 +676,123 @@ impl DispatchCommand for main_command::Command {
             main_command::Command::GetNetworkStatus(_) => reply_handler
                 .get_network_status(package_name)
                 .map(main_command_response::Response::GetNetworkStatus),
+            main_command::Command::Play(req) => reply_handler
+                .play(package_name, req)
+                .map(main_command_response::Response::Play),
+            main_command::Command::Pause(req) => reply_handler
+                .pause(package_name, req)
+                .map(main_command_response::Response::Pause),
+            main_command::Command::PlayPause(req) => reply_handler
+                .play_pause(package_name, req)
+                .map(main_command_response::Response::PlayPause),
+            main_command::Command::Stop(req) => reply_handler
+                .stop(package_name, req)
+                .map(main_command_response::Response::Stop),
+            main_command::Command::NextSong(req) => reply_handler
+                .next_song(package_name, req)
+                .map(main_command_response::Response::NextSong),
+            main_command::Command::PrevSong(req) => reply_handler
+                .prev_song(package_name, req)
+                .map(main_command_response::Response::PrevSong),
+            main_command::Command::Seek(req) => reply_handler
+                .seek(package_name, req)
+                .map(main_command_response::Response::Seek),
+            main_command::Command::SetVolume(req) => reply_handler
+                .set_volume(package_name, req)
+                .map(main_command_response::Response::SetVolume),
+            main_command::Command::GetRepeatMode(req) => reply_handler
+                .get_repeat_mode(package_name, req)
+                .map(main_command_response::Response::GetRepeatMode),
+            main_command::Command::SetRepeat(req) => reply_handler
+                .set_repeat(package_name, req)
+                .map(main_command_response::Response::SetRepeat),
+            main_command::Command::ShuffleQueue(req) => reply_handler
+                .shuffle_queue(package_name, req)
+                .map(main_command_response::Response::ShuffleQueue),
+            main_command::Command::PlaySong(req) => reply_handler
+                .play_song(package_name, req)
+                .map(main_command_response::Response::PlaySong),
+            main_command::Command::AddToQueue(req) => reply_handler
+                .add_to_queue(package_name, req)
+                .map(main_command_response::Response::AddToQueue),
+            main_command::Command::AddToQueueNext(req) => reply_handler
+                .add_to_queue_next(package_name, req)
+                .map(main_command_response::Response::AddToQueueNext),
+            main_command::Command::RemoveFromQueue(req) => reply_handler
+                .remove_from_queue(package_name, req)
+                .map(main_command_response::Response::RemoveFromQueue),
+            main_command::Command::MoveQueueItem(req) => reply_handler
+                .move_queue_item(package_name, req)
+                .map(main_command_response::Response::MoveQueueItem),
+            main_command::Command::ClearQueue(req) => reply_handler
+                .clear_queue(package_name, req)
+                .map(main_command_response::Response::ClearQueue),
+            main_command::Command::PlayQueueIndex(req) => reply_handler
+                .play_queue_index(package_name, req)
+                .map(main_command_response::Response::PlayQueueIndex),
+            main_command::Command::DeletePlaylist(req) => reply_handler
+                .delete_playlist(package_name, req)
+                .map(main_command_response::Response::DeletePlaylist),
+            main_command::Command::RenamePlaylist(req) => reply_handler
+                .rename_playlist(package_name, req)
+                .map(main_command_response::Response::RenamePlaylist),
+            main_command::Command::RemoveFromPlaylist(req) => reply_handler
+                .remove_from_playlist(package_name, req)
+                .map(main_command_response::Response::RemoveFromPlaylist),
+            main_command::Command::TriggerScan(req) => reply_handler
+                .trigger_scan(package_name, req)
+                .map(main_command_response::Response::TriggerScan),
+            main_command::Command::ListProviders(req) => reply_handler
+                .list_providers(package_name, req)
+                .map(main_command_response::Response::ListProviders),
+            main_command::Command::SearchProviders(req) => reply_handler
+                .search_providers(package_name, req)
+                .map(main_command_response::Response::SearchProviders),
+            main_command::Command::GetProviderPlaylists(req) => reply_handler
+                .get_provider_playlists(package_name, req)
+                .map(main_command_response::Response::GetProviderPlaylists),
+            main_command::Command::GetProviderPlaylistContent(req) => reply_handler
+                .get_provider_playlist_content(package_name, req)
+                .map(main_command_response::Response::GetProviderPlaylistContent),
+            main_command::Command::GetProviderPlaybackDetails(req) => reply_handler
+                .get_provider_playback_details(package_name, req)
+                .map(main_command_response::Response::GetProviderPlaybackDetails),
+            main_command::Command::GetProviderRecommendations(req) => reply_handler
+                .get_provider_recommendations(package_name, req)
+                .map(main_command_response::Response::GetProviderRecommendations),
+            main_command::Command::GetProviderLyrics(req) => reply_handler
+                .get_provider_lyrics(package_name, req)
+                .map(main_command_response::Response::GetProviderLyrics),
+            main_command::Command::GetProviderArtistSongs(req) => reply_handler
+                .get_provider_artist_songs(package_name, req)
+                .map(main_command_response::Response::GetProviderArtistSongs),
+            main_command::Command::GetProviderAlbumSongs(req) => reply_handler
+                .get_provider_album_songs(package_name, req)
+                .map(main_command_response::Response::GetProviderAlbumSongs),
+            main_command::Command::ListAllAccounts(req) => reply_handler
+                .list_all_accounts(package_name, req)
+                .map(main_command_response::Response::ListAllAccounts),
+            main_command::Command::StartAccountLogin(req) => reply_handler
+                .start_account_login(package_name, req)
+                .map(main_command_response::Response::StartAccountLogin),
+            main_command::Command::PerformAccountLogout(req) => reply_handler
+                .perform_account_logout(package_name, req)
+                .map(main_command_response::Response::PerformAccountLogout),
+            main_command::Command::SubmitOauthCallback(req) => reply_handler
+                .submit_oauth_callback(package_name, req)
+                .map(main_command_response::Response::SubmitOauthCallback),
+            main_command::Command::ListSettings(req) => reply_handler
+                .list_settings(package_name, req)
+                .map(main_command_response::Response::ListSettings),
+            main_command::Command::GetSetting(req) => reply_handler
+                .get_setting(package_name, req)
+                .map(main_command_response::Response::GetSetting),
+            main_command::Command::SetSetting(req) => reply_handler
+                .set_setting(package_name, req)
+                .map(main_command_response::Response::SetSetting),
+            main_command::Command::ResetSetting(req) => reply_handler
+                .reset_setting(package_name, req)
+                .map(main_command_response::Response::ResetSetting),
         }
     }
 }

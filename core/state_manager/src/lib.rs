@@ -26,12 +26,7 @@ pub mod hooks;
 pub mod interceptors;
 mod network;
 pub mod oauth_handler;
-mod reply_accounts;
 mod reply_handler;
-mod reply_library;
-mod reply_player;
-mod reply_providers;
-mod reply_settings;
 
 #[cfg(test)]
 mod lib_test;
@@ -39,8 +34,6 @@ mod lib_test;
 mod network_test;
 #[cfg(test)]
 mod oauth_test;
-#[cfg(test)]
-mod reply_handler_test;
 
 plugin_macro::generate_plugin_system!(
     preferences::preferences::PreferenceConfig,

@@ -182,6 +182,7 @@ export global UtilCallbacks {
     pure callback options_to_context_items([PreferenceOption]) -> [ContextMenuItem];
     in-out property <int> extension_icon_revision: 0;
     pure callback resolve_extension_icon(string) -> image;
+    pure callback playlist_badge(string) -> string;
 }
 
 export global ContextMenuCallbacks {

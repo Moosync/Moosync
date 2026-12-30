@@ -1,7 +1,7 @@
 import { PlaylistModel } from "../types/song_view.slint";
 import { GridPageLayoutMobile } from "../common/grid_page_layout_mobile.slint";
 import { Pages } from "../constants_mobile.slint";
-import { ContextMenuCallbacks } from "../callbacks.slint";
+import { ContextMenuCallbacks, UtilCallbacks } from "../callbacks.slint";
 import { AppProps } from "../app_props.slint";
 import { PlaylistsPageProps } from "playlists_props.slint";
 
@@ -13,6 +13,7 @@ export component PlaylistsPageMobile inherits Rectangle {
         item_title(idx) => { PlaylistsPageProps.playlists[idx].title }
         item_cover(idx) => { PlaylistsPageProps.playlists[idx].coverPath }
         item_extension(idx) => { PlaylistsPageProps.playlists[idx].extension }
+        item_badge(idx) => { UtilCallbacks.playlist_badge(PlaylistsPageProps.playlists[idx].id) }
         item_clicked(idx) => {
             PlaylistsPageProps.selected-playlist = PlaylistsPageProps.playlists[idx];
             AppProps.active_page = Pages.PlaylistContent;

@@ -4,7 +4,11 @@ import { PillButton } from "../common/pill_button.slint";
 import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
 import { SmartPlaylistState } from "../common/smart_playlist_modal_props.slint";
 import { Constants, Pages, Theme } from "../constants.slint";
-import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
+import {
+    AppCallbacks,
+    ContextMenuCallbacks,
+    UtilCallbacks,
+} from "../callbacks.slint";
 import { AppProps } from "../app_props.slint";
 
 import { PlaylistsPageProps } from "playlists_props.slint";
@@ -50,6 +54,9 @@ export component PlaylistsPage inherits Rectangle {
         }
         item_extension(idx) => {
             PlaylistsPageProps.playlists[idx].extension
+        }
+        item_badge(idx) => {
+            UtilCallbacks.playlist_badge(PlaylistsPageProps.playlists[idx].id)
         }
         item_clicked(idx) => {
             PlaylistsPageProps.selected-playlist = PlaylistsPageProps.playlists[idx];

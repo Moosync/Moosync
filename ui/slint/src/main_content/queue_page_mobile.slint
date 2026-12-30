@@ -496,7 +496,7 @@ export component QueuePageMobile inherits Rectangle {
 
         // Top Drag Handle Visual
         Rectangle {
-            height: Theme.searchBarHeight;
+            height: Theme.sizeXl;
             width: 100%;
 
             HorizontalLayout {
@@ -508,119 +508,6 @@ export component QueuePageMobile inherits Rectangle {
                     height: Theme.spacingXs;
                     border-radius: Theme.borderWidthXl;
                     background: Theme.textSecondary.with-alpha(0.5);
-                }
-            }
-        }
-
-        // Header Navigation Bar
-        HorizontalLayout {
-            alignment: center;
-
-            // Segmented Tab Switcher
-            HorizontalLayout {
-                spacing: Theme.spacingSm;
-                alignment: center;
-
-                Rectangle {
-                    height: Theme.searchBarHeight;
-                    border-radius: Theme.mobileSearchFilterRadius;
-                    background: root.active_tab == 0 ? Theme.accent.with-alpha(0.2) : transparent;
-
-                    animate background {
-                        duration: Theme.durationNormal;
-                        easing: ease-in-out;
-                    }
-
-                    TouchArea {
-                        clicked => { root.active_tab = 0; }
-                    }
-
-                    HorizontalLayout {
-                        padding-left: Theme.paddingLg;
-                        padding-right: Theme.paddingLg;
-                        alignment: center;
-
-                        Text {
-                            text: @tr("Playing");
-                            font-size: Theme.caption;
-                            font-weight: 500;
-                            color: root.active_tab == 0 ? Theme.accent : Theme.textSecondary;
-                            vertical-alignment: center;
-
-                            animate color {
-                                duration: Theme.durationNormal;
-                                easing: ease-in-out;
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    height: Theme.searchBarHeight;
-                    border-radius: Theme.mobileSearchFilterRadius;
-                    background: root.active_tab == 1 ? Theme.accent.with-alpha(0.2) : transparent;
-
-                    animate background {
-                        duration: Theme.durationNormal;
-                        easing: ease-in-out;
-                    }
-
-                    TouchArea {
-                        clicked => { root.active_tab = 1; }
-                    }
-
-                    HorizontalLayout {
-                        padding-left: Theme.paddingLg;
-                        padding-right: Theme.paddingLg;
-                        alignment: center;
-
-                        Text {
-                            text: @tr("Queue");
-                            font-size: Theme.caption;
-                            font-weight: 500;
-                            color: root.active_tab == 1 ? Theme.accent : Theme.textSecondary;
-                            vertical-alignment: center;
-
-                            animate color {
-                                duration: Theme.durationNormal;
-                                easing: ease-in-out;
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    height: Theme.searchBarHeight;
-                    border-radius: Theme.mobileSearchFilterRadius;
-                    background: root.active_tab == 2 ? Theme.accent.with-alpha(0.2) : transparent;
-
-                    animate background {
-                        duration: Theme.durationNormal;
-                        easing: ease-in-out;
-                    }
-
-                    TouchArea {
-                        clicked => { root.active_tab = 2; }
-                    }
-
-                    HorizontalLayout {
-                        padding-left: Theme.paddingLg;
-                        padding-right: Theme.paddingLg;
-                        alignment: center;
-
-                        Text {
-                            text: @tr("Lyrics");
-                            font-size: Theme.caption;
-                            font-weight: 500;
-                            color: root.active_tab == 2 ? Theme.accent : Theme.textSecondary;
-                            vertical-alignment: center;
-
-                            animate color {
-                                duration: Theme.durationNormal;
-                                easing: ease-in-out;
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -648,8 +535,7 @@ export component QueuePageMobile inherits Rectangle {
                 }
 
                 VerticalLayout {
-                    spacing: Theme.spacingLg;
-                    alignment: space-around;
+                    alignment: center;
 
                     SongDetailsMobile {
                         song: PlayerProps.current_song;
@@ -674,51 +560,6 @@ export component QueuePageMobile inherits Rectangle {
                             color: Theme.textSecondary;
                             horizontal-alignment: center;
                             overflow: elide;
-                        }
-                    }
-
-                    PlaybackProgressBarMobile {
-                        vertical-stretch: 0;
-                    }
-
-                    PlaybackControlsMobile { }
-
-                    HorizontalLayout {
-                        alignment: space-around;
-
-                        IconButton {
-                            accessible-label: @tr("Favorite");
-                            icon_source: PlayerProps.is_favorite ? @image-url("../icons/heart_filled.svg") : @image-url("../icons/heart.svg");
-                            icon_size: Theme.mobilePlayPauseIconSize;
-                            width: Theme.mobileButtonSizeLg;
-                            height: Theme.mobileButtonSizeLg;
-                            active: PlayerProps.is_favorite;
-                            clicked => {
-                                BottomBarCallbacks.toggle_favorite();
-                            }
-                        }
-
-                        IconButton {
-                            accessible-label: @tr("Devices");
-                            icon_source: @image-url("../icons/lan_sync.svg");
-                            icon_size: Theme.mobilePlayPauseIconSize;
-                            width: Theme.mobileButtonSizeLg;
-                            height: Theme.mobileButtonSizeLg;
-                            active: LanSyncState.has_online_peers;
-                            clicked => {
-                                LanSyncState.show_devices_modal = true;
-                            }
-                        }
-
-                        IconButton {
-                            accessible-label: @tr("Skip Song");
-                            icon_source: @image-url("../icons/cross.svg");
-                            icon_size: Theme.mobilePlayPauseIconSize;
-                            width: Theme.mobileButtonSizeLg;
-                            height: Theme.mobileButtonSizeLg;
-                            clicked => {
-                                BottomBarCallbacks.skip_song();
-                            }
                         }
                     }
                 }
@@ -1019,6 +860,167 @@ export component QueuePageMobile inherits Rectangle {
                 }
 
                 LyricsViewMobile { }
+            }
+        }
+
+        // Segmented Tab Switcher (anchored below artwork/content, right above progress bar)
+        HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 0;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: center;
+
+                Rectangle {
+                    height: Theme.mobileSearchFilterHeight;
+                    border-radius: Theme.mobileSearchFilterRadius;
+                    background: root.active_tab == 0 ? Theme.accent.with-alpha(0.2) : transparent;
+
+                    animate background {
+                        duration: Theme.durationNormal;
+                        easing: ease-in-out;
+                    }
+
+                    TouchArea {
+                        clicked => { root.active_tab = 0; }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.paddingLg;
+                        padding-right: Theme.paddingLg;
+                        alignment: center;
+
+                        Text {
+                            text: @tr("Playing");
+                            font-size: Theme.caption;
+                            font-weight: 500;
+                            color: root.active_tab == 0 ? Theme.accent : Theme.textSecondary;
+                            vertical-alignment: center;
+
+                            animate color {
+                                duration: Theme.durationNormal;
+                                easing: ease-in-out;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.mobileSearchFilterHeight;
+                    border-radius: Theme.mobileSearchFilterRadius;
+                    background: root.active_tab == 1 ? Theme.accent.with-alpha(0.2) : transparent;
+
+                    animate background {
+                        duration: Theme.durationNormal;
+                        easing: ease-in-out;
+                    }
+
+                    TouchArea {
+                        clicked => { root.active_tab = 1; }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.paddingLg;
+                        padding-right: Theme.paddingLg;
+                        alignment: center;
+
+                        Text {
+                            text: @tr("Queue");
+                            font-size: Theme.caption;
+                            font-weight: 500;
+                            color: root.active_tab == 1 ? Theme.accent : Theme.textSecondary;
+                            vertical-alignment: center;
+
+                            animate color {
+                                duration: Theme.durationNormal;
+                                easing: ease-in-out;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.mobileSearchFilterHeight;
+                    border-radius: Theme.mobileSearchFilterRadius;
+                    background: root.active_tab == 2 ? Theme.accent.with-alpha(0.2) : transparent;
+
+                    animate background {
+                        duration: Theme.durationNormal;
+                        easing: ease-in-out;
+                    }
+
+                    TouchArea {
+                        clicked => { root.active_tab = 2; }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.paddingLg;
+                        padding-right: Theme.paddingLg;
+                        alignment: center;
+
+                        Text {
+                            text: @tr("Lyrics");
+                            font-size: Theme.caption;
+                            font-weight: 500;
+                            color: root.active_tab == 2 ? Theme.accent : Theme.textSecondary;
+                            vertical-alignment: center;
+
+                            animate color {
+                                duration: Theme.durationNormal;
+                                easing: ease-in-out;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        PlaybackProgressBarMobile {
+            vertical-stretch: 0;
+        }
+
+        PlaybackControlsMobile {
+            vertical-stretch: 0;
+        }
+
+        HorizontalLayout {
+            alignment: space-around;
+            vertical-stretch: 0;
+
+            IconButton {
+                accessible-label: @tr("Favorite");
+                icon_source: PlayerProps.is_favorite ? @image-url("../icons/heart_filled.svg") : @image-url("../icons/heart.svg");
+                icon_size: Theme.mobilePlayPauseIconSize;
+                width: Theme.mobileButtonSizeLg;
+                height: Theme.mobileButtonSizeLg;
+                active: PlayerProps.is_favorite;
+                clicked => {
+                    BottomBarCallbacks.toggle_favorite();
+                }
+            }
+
+            IconButton {
+                accessible-label: @tr("Devices");
+                icon_source: @image-url("../icons/lan_sync.svg");
+                icon_size: Theme.mobilePlayPauseIconSize;
+                width: Theme.mobileButtonSizeLg;
+                height: Theme.mobileButtonSizeLg;
+                active: LanSyncState.has_online_peers;
+                clicked => {
+                    LanSyncState.show_devices_modal = true;
+                }
+            }
+
+            IconButton {
+                accessible-label: @tr("Skip Song");
+                icon_source: @image-url("../icons/cross.svg");
+                icon_size: Theme.mobilePlayPauseIconSize;
+                width: Theme.mobileButtonSizeLg;
+                height: Theme.mobileButtonSizeLg;
+                clicked => {
+                    BottomBarCallbacks.skip_song();
+                }
             }
         }
     }

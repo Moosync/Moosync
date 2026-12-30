@@ -730,6 +730,18 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
             img
         }
     );
+    crate::slint_cb!(
+        trace,
+        main_window.global::<UtilCallbacks>(),
+        on_playlist_badge,
+        move |playlist_id| {
+            if recommendations::is_taste_mix_playlist_id(Some(playlist_id.as_str())) {
+                "Taste Mix".into()
+            } else {
+                slint::SharedString::default()
+            }
+        }
+    );
 }
 
 #[tracing::instrument(level = "trace", skip_all)]

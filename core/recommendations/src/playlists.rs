@@ -38,72 +38,72 @@ fn preset_for_id(id: &str) -> PlaylistPreset {
     match id {
         PLAYLIST_MORNING_UPBEAT => PlaylistPreset {
             id: PLAYLIST_MORNING_UPBEAT,
-            name: "Taste Mix · Morning Upbeat",
+            name: "Morning Upbeat",
             description: "Bright, energetic clusters shaped from your morning listening profile.",
         },
         PLAYLIST_WEEKDAY_FOCUS => PlaylistPreset {
             id: PLAYLIST_WEEKDAY_FOCUS,
-            name: "Taste Mix · Weekday Focus",
+            name: "Weekday Focus",
             description: "Steady, low-distraction instrumental and focus clusters for your workday.",
         },
         PLAYLIST_AFTERNOON_FOCUS => PlaylistPreset {
             id: PLAYLIST_AFTERNOON_FOCUS,
-            name: "Taste Mix · Afternoon Focus",
+            name: "Afternoon Focus",
             description: "Calm, rhythmic tracks tuned for deep afternoon concentration.",
         },
         PLAYLIST_AFTERNOON_GROOVE => PlaylistPreset {
             id: PLAYLIST_AFTERNOON_GROOVE,
-            name: "Taste Mix · Afternoon Groove",
+            name: "Afternoon Groove",
             description: "Balanced daytime groove blending familiar favorites with fresh picks.",
         },
         PLAYLIST_EVENING_GROOVE => PlaylistPreset {
             id: PLAYLIST_EVENING_GROOVE,
-            name: "Taste Mix · Evening Groove",
+            name: "Evening Groove",
             description: "Balanced evening mix blending familiar favorites with fresh artists.",
         },
         PLAYLIST_EVENING_LOWKEY => PlaylistPreset {
             id: PLAYLIST_EVENING_LOWKEY,
-            name: "Taste Mix · Evening Unwind",
+            name: "Evening Unwind",
             description: "Warm, lowkey tracks to ease out of the day.",
         },
         PLAYLIST_LATE_NIGHT_LOWKEY => PlaylistPreset {
             id: PLAYLIST_LATE_NIGHT_LOWKEY,
-            name: "Taste Mix · Late Night Lowkey",
+            name: "Late Night Lowkey",
             description: "Calm, ambient, and chill clusters tailored for late-night wind-down.",
         },
         PLAYLIST_MIDNIGHT_FOCUS => PlaylistPreset {
             id: PLAYLIST_MIDNIGHT_FOCUS,
-            name: "Taste Mix · Midnight Focus",
+            name: "Midnight Focus",
             description: "Quiet, atmospheric focus tracks for late-night work or reading.",
         },
         PLAYLIST_WEEKEND_UPBEAT => PlaylistPreset {
             id: PLAYLIST_WEEKEND_UPBEAT,
-            name: "Taste Mix · Weekend Upbeat",
+            name: "Weekend Upbeat",
             description: "High-energy daytime picks shaped for weekends.",
         },
         PLAYLIST_WEEKEND_CHILL => PlaylistPreset {
             id: PLAYLIST_WEEKEND_CHILL,
-            name: "Taste Mix · Weekend Chill",
+            name: "Weekend Chill",
             description: "Easygoing lowkey tracks for a slow weekend afternoon.",
         },
         PLAYLIST_WEEKEND_ENERGY => PlaylistPreset {
             id: PLAYLIST_WEEKEND_ENERGY,
-            name: "Taste Mix · Weekend Energy",
+            name: "Weekend Energy",
             description: "Upbeat weekend night clusters blended for maximum energy and variety.",
         },
         PLAYLIST_LANGUAGE_MIX => PlaylistPreset {
             id: PLAYLIST_LANGUAGE_MIX,
-            name: "Taste Mix · Language Blend",
+            name: "Language Blend",
             description: "Evenly weaves your preferred (or top) languages into one cohesive queue.",
         },
         PLAYLIST_DISCOVERY_WEEKLY => PlaylistPreset {
             id: PLAYLIST_DISCOVERY_WEEKLY,
-            name: "Taste Mix · Discovery Weekly",
+            name: "Discovery Weekly",
             description: "High-exploration mix that prioritizes brand-new artists across your clusters.",
         },
         _ => PlaylistPreset {
             id: PLAYLIST_RIGHT_NOW,
-            name: "Taste Mix · Right Now",
+            name: "Right Now",
             description: "Auto-blends your current time of day, day of week, vibe, and language habits.",
         },
     }

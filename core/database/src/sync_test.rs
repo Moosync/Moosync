@@ -1,8 +1,9 @@
-use songs_proto::moosync::types::{InnerSong, Playlist, Song, SongType};
+use songs_proto::moosync::types::{InnerSong, PlaybackSource, Playlist, Song, SongType};
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
 use crate::{
+    analytics::PlaybackSessionRecord,
     database::Database,
     sync::{HistoryRow, KIND_HISTORY, KIND_PLAYLIST, KIND_PREFERENCE, LocalSongQuery},
 };
@@ -51,7 +52,7 @@ fn history(uid: &str, song_id: &str, listened: f64, skipped: bool) -> HistoryRow
         completed: !skipped,
         skipped,
         replayed: false,
-        playback_origin: None,
+        source: PlaybackSource::Playlist,
         song_data: None,
     }
 }
@@ -59,7 +60,7 @@ fn history(uid: &str, song_id: &str, listened: f64, skipped: bool) -> HistoryRow
 #[tokio::test]
 #[traced_test]
 async fn playlist_changes_are_logged_by_triggers() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     let before = db.sync.max_seq().await.unwrap();
 
     let id = db
@@ -95,7 +96,7 @@ async fn playlist_changes_are_logged_by_triggers() {
 #[tokio::test]
 #[traced_test]
 async fn pending_for_peer_excludes_changes_from_that_peer() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     db.sync
         .record_local_change(KIND_PREFERENCE, "theme", false)
         .await
@@ -128,7 +129,7 @@ async fn pending_for_peer_excludes_changes_from_that_peer() {
 #[tokio::test]
 #[traced_test]
 async fn local_edit_after_apply_clears_source() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     db.sync
         .record_applied(KIND_PREFERENCE, "k", 10, false, "peer-a")
         .await
@@ -151,7 +152,7 @@ async fn local_edit_after_apply_clears_source() {
 #[tokio::test]
 #[traced_test]
 async fn peers_round_trip_and_watermark_never_moves_back() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     db.sync
         .upsert_peer("p1", "Phone", Some("192.168.1.4"), Some(47616), 5)
         .await
@@ -178,7 +179,7 @@ async fn peers_round_trip_and_watermark_never_moves_back() {
 #[tokio::test]
 #[traced_test]
 async fn replace_playlist_writes_order_and_unresolved() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     let songs = db
         .insert_songs(vec![
             local_song("A", "/a.mp3", "ha"),
@@ -240,7 +241,7 @@ async fn replace_playlist_writes_order_and_unresolved() {
 #[tokio::test]
 #[traced_test]
 async fn find_local_song_matches_by_hash_then_title() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     let songs = db
         .insert_songs(vec![local_song("Song", "/s.mp3", "hash-1")])
         .await
@@ -281,7 +282,7 @@ async fn find_local_song_matches_by_hash_then_title() {
 #[tokio::test]
 #[traced_test]
 async fn apply_history_is_idempotent_and_updates_analytics() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     let event = history("uid-1", "song-x", 120.0, false);
 
     assert!(db.sync.apply_history(&event).await.unwrap());
@@ -295,6 +296,7 @@ async fn apply_history_is_idempotent_and_updates_analytics() {
 
     let stored = db.sync.get_history("uid-1").await.unwrap().unwrap();
     assert_eq!(stored.song_id, "song-x");
+    assert_eq!(stored.source, PlaybackSource::Playlist);
     assert!(stored.completed);
 
     let analytics = db.get_song_analytics(Default::default()).await.unwrap();
@@ -314,13 +316,22 @@ async fn apply_history_is_idempotent_and_updates_analytics() {
 #[tokio::test]
 #[traced_test]
 async fn local_playback_session_gets_sync_uid() {
-    let TestDbContext { db, .. } = db_context().await;
+    let TestDbContext { _temp_dir, db } = db_context().await;
     let mut song = local_song("Played", "/p.mp3", "hp");
     song.song.as_mut().unwrap().id = Some("played-id".to_string());
 
-    db.record_playback_session(&song, 1_700_000_000_000, 60.0, true, false)
-        .await
-        .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &song,
+        started_at: 1_700_000_000_000,
+        listened_seconds: 60.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Search,
+        session_id: None,
+        replayed: false,
+    })
+    .await
+    .unwrap();
 
     let pending = db.sync.pending_for_peer("peer", 0).await.unwrap();
     let history_entry = pending
@@ -334,5 +345,6 @@ async fn local_playback_session_gets_sync_uid() {
         .unwrap()
         .unwrap();
     assert_eq!(stored.song_id, "played-id");
+    assert_eq!(stored.source, PlaybackSource::Search);
     assert!(stored.song_data.is_some());
 }

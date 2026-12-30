@@ -1,0 +1,104 @@
+import { Theme } from "../constants.slint";
+import { PillButton } from "../common/pill_button.slint";
+import { Spinner } from "../common/spinner.slint";
+import { WidevineState, WidevineUiStatus } from "../common/widevine_props.slint";
+
+export component WidevineSection inherits Rectangle {
+    background: Theme.secondary;
+    border-radius: Theme.borderRadiusMd;
+    min-width: 0px;
+    height: section_layout.preferred-height;
+
+    section_layout := VerticalLayout {
+        padding: Theme.paddingMd;
+        spacing: Theme.spacingMd;
+        min-width: 0px;
+
+        HorizontalLayout {
+            spacing: Theme.spacingMd;
+            alignment: space-between;
+            min-width: 0px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: Theme.spacingXs;
+
+                HorizontalLayout {
+                    spacing: Theme.spacingSm;
+                    alignment: start;
+
+                    Text {
+                        text: @tr("Widevine DRM");
+                        font-size: Theme.modelTitle;
+                        font-weight: 600;
+                        color: Theme.textPrimary;
+                    }
+
+                    if WidevineState.cdm_version != "": Text {
+                        text: "v" + WidevineState.cdm_version;
+                        font-size: Theme.body;
+                        font-weight: 700;
+                        color: Theme.accent;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    accessible-role: text;
+                    accessible-label: @tr("Widevine CDM Status");
+                    text: WidevineState.status == WidevineUiStatus.Downloading ? @tr("Downloading Widevine CDM...") :
+                        WidevineState.status == WidevineUiStatus.Error ? WidevineState.error_message :
+                        WidevineState.status == WidevineUiStatus.Ready ? (
+                            WidevineState.cdm_path != "" ?
+                                @tr("{} — {}", WidevineState.source_label, WidevineState.cdm_path) :
+                                WidevineState.source_label
+                        ) :
+                        @tr("Not installed. Download the official CDM or select a local library.");
+                    font-size: Theme.caption;
+                    color: WidevineState.status == WidevineUiStatus.Error ? Theme.danger : Theme.textSecondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: end;
+
+                if WidevineState.status == WidevineUiStatus.Downloading: Spinner {
+                    accessible-role: progress-indicator;
+                    accessible-label: @tr("Downloading Widevine CDM");
+                    active: true;
+                }
+
+                if WidevineState.status == WidevineUiStatus.Missing || WidevineState.status == WidevineUiStatus.Error: PillButton {
+                    text: @tr("Download CDM");
+                    accessible-label: @tr("Download CDM");
+                    clicked => {
+                        WidevineState.download_cdm();
+                    }
+                }
+
+                if WidevineState.status != WidevineUiStatus.Downloading: PillButton {
+                    text: @tr("Choose Library...");
+                    accessible-label: @tr("Choose Widevine Library");
+                    filled: false;
+                    is_neutral: true;
+                    clicked => {
+                        WidevineState.choose_custom_path();
+                    }
+                }
+
+                if WidevineState.has_custom_path && WidevineState.status != WidevineUiStatus.Downloading: PillButton {
+                    text: @tr("Reset");
+                    accessible-label: @tr("Reset Widevine Library");
+                    filled: false;
+                    is_neutral: true;
+                    clicked => {
+                        WidevineState.clear_custom_path();
+                    }
+                }
+            }
+        }
+    }
+}

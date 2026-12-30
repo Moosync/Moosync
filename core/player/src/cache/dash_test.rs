@@ -11,7 +11,8 @@ use wiremock::{
 
 use super::{
     dash::{
-        DashCacheDownloader, DashSegment, extract_default_kid, is_dash_url, parse_vod_dash_manifest,
+        DashCacheDownloader, DashSegment, audio_codec_preference_rank, extract_default_kid,
+        is_dash_url, is_supported_audio_codec, parse_vod_dash_manifest,
     },
     downloader::{CacheDownloader, ChunkCacheSession},
     reader::CachedHttpReader,
@@ -347,7 +348,8 @@ fn test_dash_cache_downloader_in_memory_encrypted_stream() {
     let data_url = format!("data:application/dash+xml;base64,{}", STANDARD.encode(xml));
     let key_hash = Some(hash_key("00112233445566778899aabbccddeeff"));
 
-    let session = ChunkCacheSession::open_in_memory(data_url, 0, key_hash).expect("open memory");
+    let session =
+        ChunkCacheSession::open_in_memory(data_url, 0, key_hash, false).expect("open memory");
     let mut reader = CachedHttpReader::new(session);
     let mut output = Vec::new();
     reader
@@ -358,4 +360,29 @@ fn test_dash_cache_downloader_in_memory_encrypted_stream() {
         output,
         [init_bytes.as_slice(), seg1_bytes.as_slice()].concat()
     );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_supported_audio_codec_and_preference_rank() {
+    let aac_ok = is_supported_audio_codec(Some("mp4a.40.2"));
+    let alac_ok = is_supported_audio_codec(Some("alac"));
+    let eac3_ok = is_supported_audio_codec(Some("ec-3"));
+    let opus_ok = is_supported_audio_codec(Some("opus"));
+    let flac_ok = is_supported_audio_codec(Some("flac"));
+    let none_ok = is_supported_audio_codec(None);
+    let ac4_ok = is_supported_audio_codec(Some("ac-4"));
+    let dtsc_ok = is_supported_audio_codec(Some("dtsc"));
+    let aac_rank = audio_codec_preference_rank(Some("mp4a.40.2"));
+    let alac_rank = audio_codec_preference_rank(Some("alac"));
+
+    assert!(aac_ok);
+    assert!(alac_ok);
+    assert!(eac3_ok);
+    assert!(opus_ok);
+    assert!(flac_ok);
+    assert!(none_ok);
+    assert!(!ac4_ok);
+    assert!(!dtsc_ok);
+    assert!(aac_rank >= alac_rank);
 }

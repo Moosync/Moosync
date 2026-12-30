@@ -38,3 +38,24 @@ fn test_scrobble_session_triggers_once_after_20_seconds() {
             .is_none()
     );
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_scrobble_session_updates_metadata_in_place_without_resetting() {
+    let start = Instant::now();
+    let mut session = ScrobbleSession::new(make_song("s1"), true, start);
+    let mut updated = make_song("s1");
+    updated.song.as_mut().unwrap().title = Some("Resolved Title".to_string());
+    let unrelated = make_song("s2");
+
+    session.update_song_metadata(updated);
+    session.update_song_metadata(unrelated);
+    let scrobbled = session.take_scrobble_if_ready(start + Duration::from_secs(21));
+
+    assert_eq!(
+        scrobbled
+            .and_then(|song| song.song)
+            .and_then(|inner| inner.title),
+        Some("Resolved Title".to_string())
+    );
+}

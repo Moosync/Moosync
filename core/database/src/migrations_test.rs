@@ -19,7 +19,7 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(migration_count, 5);
+    assert_eq!(migration_count, 7);
 
     let tables: Vec<String> =
         sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table'")
@@ -47,6 +47,14 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
         assert!(tables.contains(&table.to_string()), "missing table {table}");
     }
 
+    let trigger_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='delete_analytics_on_song_delete'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(trigger_count, 0);
+
     run_migrations(&pool)
         .await
         .expect("second migration run failed");
@@ -55,5 +63,5 @@ async fn test_run_migrations_creates_schema_and_is_idempotent() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(migration_count_second_run, 5);
+    assert_eq!(migration_count_second_run, 7);
 }

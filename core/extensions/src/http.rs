@@ -9,8 +9,9 @@ use tracing::Instrument;
 
 use crate::errors::ExtensionError;
 
+/// Checks whether `host` is permitted by an extension's manifest `hosts` list.
 #[tracing::instrument(level = "trace", skip_all)]
-pub(crate) fn is_host_allowed(host: &str, allowed_hosts: Option<&[String]>) -> bool {
+pub fn is_host_allowed(host: &str, allowed_hosts: Option<&[String]>) -> bool {
     let Some(allowed) = allowed_hosts else {
         return false;
     };

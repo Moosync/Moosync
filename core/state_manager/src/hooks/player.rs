@@ -2,22 +2,25 @@ use std::{
     collections::{HashMap, HashSet},
     error::Error,
     sync::{Arc, LazyLock, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use async_trait::async_trait;
-use cache::{CacheCategory, CacheManager};
-use extensions::ExtensionGroupExt;
+use cache::{CacheBackend, CacheCategory, CacheManager};
+use extensions::{
+    ExtensionGroupExt, http::is_host_allowed, sanitize::MAX_RECOMMENDATION_EXCLUSIONS,
+};
 use extensions_proto::moosync::types::{
-    ExtensionProviderScope, PlaybackDetailsRequestedRequest, PlaybackDetailsRequestedResponse,
-    PlayerState, PlayerStateChangedRequest, QueueState, RequestedRecommendationsRequest,
+    ExtensionManifest, ExtensionProviderScope, PlaybackDetailsRequestedRequest,
+    PlaybackDetailsRequestedResponse, PlayerState, PlayerStateChangedRequest, QueueState,
+    RecommendationContext, RepeatModeChangedRequest, RequestedRecommendationsRequest,
     SeekedRequest, SongChangedRequest, SongQueueChangedRequest, VolumeChangedRequest,
-    player_event::Event as ProtoPlayerEvent,
+    player_event::Event as ProtoPlayerEvent, widevine_config::ServerCertificate,
 };
 use futures::StreamExt;
 use player::{
-    AutoplayResolver, DiskAudioCacheContext, FallbackResolution, NoopAudioCacheContext,
-    PlayerHandler, SourceResolver, error::PlayerError,
+    AutoplayResolver, DEFAULT_PLAY_HISTORY_LIMIT, DiskAudioCacheContext, FallbackResolution,
+    NoopAudioCacheContext, PlayerHandler, SourceResolver, error::PlayerError,
 };
 use preferences::keys::{
     AUTOPLAY_WEIGHT, CACHE_MAX_SIZE_AUDIO_MB, CACHE_MAX_SIZE_BLURRED_COVER_MB,
@@ -29,13 +32,21 @@ use preferences::keys::{
     RECOMMENDATION_ONLINE_DISCOVERY, RECOMMENDATION_PREFERRED_GENRES,
     RECOMMENDATION_PREFERRED_LANGUAGES, RECOMMENDATION_VIBE, VOLUME_NORMALIZATION,
 };
-use songs_proto::moosync::types::{Song, SongType};
+use songs_proto::moosync::types::{AnalyticsQueryOptions, Song, SongType};
+use tokio::time::timeout;
 use tracing::{Instrument, error, warn};
-use types::player::{AudioPlayerContext, PlaybackAudioConfig};
+use types::{
+    player::{AudioPlayerContext, PlaybackAudioConfig},
+    recommendations::{DEFAULT_MAX_PER_ARTIST, RecommendationBlender},
+};
+use url::Url;
 
 use super::Hook;
 use crate::StateManager;
 
+const AUTOPLAY_RECOMMENDATION_TIMEOUT: Duration = Duration::from_secs(12);
+const AUTOPLAY_RECOMMENDATION_LIMIT: u32 = 30;
+const SUPPRESSION_RECENT_WINDOW_SECS: i64 = 86_400;
 const YOUTUBE_EXTENSION_ID: &str = "app.moosync.youtube.js";
 const YOUTUBE_SEARCH_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -128,7 +139,7 @@ async fn search_youtube_video_id(song: &Song) -> Option<String> {
         return Some(cached);
     }
 
-    let mut search_url = url::Url::parse("https://www.youtube.com/results").ok()?;
+    let mut search_url = Url::parse("https://www.youtube.com/results").ok()?;
     search_url
         .query_pairs_mut()
         .append_pair("search_query", &query);
@@ -161,6 +172,14 @@ async fn search_youtube_video_id(song: &Song) -> Option<String> {
     Some(video_id)
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
+fn current_unix_timestamp() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|dur| dur.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 pub struct PlayerHook;
 
 impl Default for PlayerHook {
@@ -179,11 +198,6 @@ impl PlayerHook {
             .player_data
             .on_song_changed
             .listen(move |song| {
-                if let Some(ref current_song) = song {
-                    sm_song
-                        .get_recommendation_service()
-                        .record_session_song(current_song);
-                }
                 let sm = sm_song.clone();
                 tokio::spawn(
                     async move {
@@ -243,6 +257,37 @@ impl PlayerHook {
                                         err
                                     );
                                 }
+                            }
+                        });
+                        while stream.next().await.is_some() {}
+                    }
+                    .in_current_span(),
+                );
+            });
+
+        let state_manager_repeat = state_manager.clone();
+        player_handler
+            .player_data
+            .on_repeat_changed
+            .listen(move |mode| {
+                let state_manager = state_manager_repeat.clone();
+                let repeat_mode = mode as i32;
+                tokio::spawn(
+                    async move {
+                        let extensions = state_manager
+                            .get_extension_handler()
+                            .get_extensions_with_scope(ExtensionProviderScope::PlayerDataEvents)
+                            .await;
+                        let mut stream = extensions.with(|extension| async move {
+                            if let Err(err) = extension
+                                .repeat_mode_changed(RepeatModeChangedRequest { repeat_mode })
+                                .await
+                            {
+                                error!(
+                                    "Failed to notify extension {} of repeat_mode_changed: {:?}",
+                                    extension.get_package_name(),
+                                    err
+                                );
                             }
                         });
                         while stream.next().await.is_some() {}
@@ -447,11 +492,57 @@ struct ExtensionAutoplayResolver {
     state_manager: StateManager,
 }
 
+impl ExtensionAutoplayResolver {
+    /// Loads suppressed song IDs and keys for autoplay wire and client
+    /// filtering.
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn load_exclusions(&self) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
+        let database = self.state_manager.get_database();
+        let recent_since = current_unix_timestamp().saturating_sub(SUPPRESSION_RECENT_WINDOW_SECS);
+        let (suppressed_ids, suppressed_keys) =
+            match database.get_suppressed_songs(recent_since).await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    error!(
+                        "Failed to query suppressed songs for autoplay recommendations: {:?}",
+                        err
+                    );
+                    (Vec::new(), Vec::new())
+                }
+            };
+
+        let wire_exclude_ids = suppressed_ids
+            .iter()
+            .take(MAX_RECOMMENDATION_EXCLUSIONS)
+            .cloned()
+            .collect();
+        let wire_exclude_keys = suppressed_keys
+            .iter()
+            .take(MAX_RECOMMENDATION_EXCLUSIONS)
+            .cloned()
+            .collect();
+        (
+            suppressed_ids,
+            suppressed_keys,
+            wire_exclude_ids,
+            wire_exclude_keys,
+        )
+    }
+}
+
 #[async_trait]
 impl AutoplayResolver for ExtensionAutoplayResolver {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_recommendations(&self, related_songs: Vec<Song>) -> Vec<Song> {
-        let mut collected = self
+        let (suppressed_ids, suppressed_keys, wire_exclude_ids, wire_exclude_keys) =
+            self.load_exclusions().await;
+        let mut blender = RecommendationBlender::new(
+            suppressed_ids.into_iter().collect(),
+            suppressed_keys.into_iter().collect(),
+            DEFAULT_MAX_PER_ARTIST,
+        );
+
+        let ranked = self
             .state_manager
             .get_recommendation_service()
             .generate_queue_autoplay(
@@ -460,9 +551,9 @@ impl AutoplayResolver for ExtensionAutoplayResolver {
                 &related_songs,
             )
             .await;
-
-        if !collected.is_empty() {
-            return collected;
+        let built_in = blender.filter_ranked(ranked);
+        if !built_in.is_empty() {
+            return built_in;
         }
 
         let extensions = self
@@ -471,33 +562,50 @@ impl AutoplayResolver for ExtensionAutoplayResolver {
             .get_extensions_with_scope(ExtensionProviderScope::Recommendations)
             .await;
 
-        let mut stream = extensions.with(|ext| {
+        let mut stream = extensions.with(|extension| {
             let related = related_songs.clone();
+            let exclude_song_ids = wire_exclude_ids.clone();
+            let exclude_titles_artists = wire_exclude_keys.clone();
             async move {
-                let package_name = ext.get_package_name().to_string();
-                let res = ext
-                    .get_recommendations(RequestedRecommendationsRequest {
+                let package_name = extension.get_package_name().to_string();
+                let res = timeout(
+                    AUTOPLAY_RECOMMENDATION_TIMEOUT,
+                    extension.get_recommendations(RequestedRecommendationsRequest {
                         refresh: false,
                         related_songs: related,
-                    })
-                    .await;
+                        context: Some(RecommendationContext::Autoplay as i32),
+                        exclude_song_ids,
+                        exclude_titles_artists,
+                        limit: Some(AUTOPLAY_RECOMMENDATION_LIMIT),
+                    }),
+                )
+                .await;
                 (package_name, res)
             }
             .in_current_span()
         });
 
+        let mut provider_batches = Vec::new();
         while let Some((package_name, res)) = stream.next().await {
             match res {
-                Ok(resp) => collected.extend(resp.songs),
-                Err(err) => {
+                Ok(Ok(resp)) if !resp.songs.is_empty() => provider_batches.push(resp.songs),
+                Ok(Ok(_)) => {}
+                Ok(Err(err)) => {
                     error!(
                         "Failed to fetch autoplay recommendations from extension '{}': {:?}",
                         package_name, err
                     );
                 }
+                Err(_) => {
+                    warn!(
+                        "Timed out fetching autoplay recommendations from extension '{}'",
+                        package_name
+                    );
+                }
             }
         }
-        collected
+
+        blender.ingest_batches(provider_batches)
     }
 }
 
@@ -574,6 +682,7 @@ impl PlayerHook {
             ),
         ];
 
+        let database = state_manager.get_database();
         tokio::spawn(
             async move {
                 let manager = CacheManager::new(cache_dir);
@@ -585,6 +694,9 @@ impl PlayerHook {
                     if let Err(err) = manager.evict_category_to_limit(category, max_bytes).await {
                         error!("Failed to evict {:?} cache: {:?}", category, err);
                     }
+                }
+                if let Err(err) = database.clear_expired_extension_cache().await {
+                    error!("Failed to clear expired extension cache: {:?}", err);
                 }
             }
             .in_current_span(),
@@ -676,6 +788,54 @@ impl PlayerHook {
     }
 }
 
+/// Validates Widevine license and certificate URLs against the extension's host
+/// permissions.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn validate_widevine_hosts(
+    manifest: &ExtensionManifest,
+    resp: &PlaybackDetailsRequestedResponse,
+) -> bool {
+    let Some(ref widevine) = resp.widevine else {
+        return true;
+    };
+    let allowed_hosts: Option<Vec<String>> = manifest
+        .permissions
+        .as_ref()
+        .map(|p| p.hosts.iter().map(|h| h.host.clone()).collect());
+    let allowed_slice = allowed_hosts.as_deref();
+
+    let mut urls = vec![widevine.license_url.as_str()];
+    if let Some(ServerCertificate::ServerCertificateUrl(ref cert_url)) = widevine.server_certificate
+    {
+        urls.push(cert_url.as_str());
+    }
+
+    for raw_url in urls {
+        let Ok(parsed) = Url::parse(raw_url) else {
+            error!(
+                "Extension {} returned invalid Widevine URL: {}",
+                manifest.package_name, raw_url
+            );
+            return false;
+        };
+        let Some(host) = parsed.host_str() else {
+            error!(
+                "Extension {} returned Widevine URL without host: {}",
+                manifest.package_name, raw_url
+            );
+            return false;
+        };
+        if !is_host_allowed(host, allowed_slice) {
+            error!(
+                "Extension {} Widevine host '{}' is not permitted by manifest permissions",
+                manifest.package_name, host
+            );
+            return false;
+        }
+    }
+    true
+}
+
 struct ExtensionSourceResolver {
     state_manager: StateManager,
 }
@@ -704,6 +864,7 @@ impl SourceResolver for ExtensionSourceResolver {
                 })
                 .await
             && !resp.url.is_empty()
+            && validate_widevine_hosts(&extension.manifest, &resp)
         {
             return Ok(resp);
         }
@@ -755,7 +916,12 @@ impl SourceResolver for ExtensionSourceResolver {
                             })
                             .await
                         {
-                            Ok(resp) if !resp.url.is_empty() => return Some((pkg, resp)),
+                            Ok(resp)
+                                if !resp.url.is_empty()
+                                    && validate_widevine_hosts(&ext.manifest, &resp) =>
+                            {
+                                return Some((pkg, resp));
+                            }
                             Ok(_) => {}
                             Err(err) => {
                                 error!(
@@ -774,7 +940,12 @@ impl SourceResolver for ExtensionSourceResolver {
                     })
                     .await
                 {
-                    Ok(resp) if !resp.url.is_empty() => Some((pkg, resp)),
+                    Ok(resp)
+                        if !resp.url.is_empty()
+                            && validate_widevine_hosts(&ext.manifest, &resp) =>
+                    {
+                        Some((pkg, resp))
+                    }
                     Ok(_) => None,
                     Err(err) => {
                         error!(
@@ -800,6 +971,58 @@ impl SourceResolver for ExtensionSourceResolver {
     }
 }
 
+impl PlayerHook {
+    /// Bootstraps autoplay history from recent listening history and prunes
+    /// suppressed songs from any persisted autoplay queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn bootstrap_autoplay_state(
+        state_manager: &StateManager,
+        player_handler: &PlayerHandler,
+    ) {
+        let database = state_manager.get_database();
+        match database
+            .get_listening_history(AnalyticsQueryOptions {
+                limit: Some(DEFAULT_PLAY_HISTORY_LIMIT as u32),
+                exclude_skipped: Some(true),
+                exclude_dismissed: Some(true),
+                ..Default::default()
+            })
+            .await
+        {
+            Ok(paged) => {
+                let seed_songs: Vec<Song> = paged
+                    .entries
+                    .into_iter()
+                    .rev()
+                    .filter_map(|entry| entry.song)
+                    .collect();
+                player_handler.autoplay.seed_history(seed_songs);
+            }
+            Err(err) => {
+                error!(
+                    "Failed to bootstrap autoplay history from listening_history: {:?}",
+                    err
+                );
+            }
+        }
+
+        let recent_since = current_unix_timestamp().saturating_sub(SUPPRESSION_RECENT_WINDOW_SECS);
+        match database.get_suppressed_songs(recent_since).await {
+            Ok((suppressed_ids, suppressed_keys)) => {
+                let id_set: HashSet<String> = suppressed_ids.into_iter().collect();
+                let key_set: HashSet<String> = suppressed_keys.into_iter().collect();
+                player_handler.autoplay.remove_matching(&id_set, &key_set);
+            }
+            Err(err) => {
+                error!(
+                    "Failed to prune suppressed songs from persisted autoplay queue: {:?}",
+                    err
+                );
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl Hook for PlayerHook {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -816,6 +1039,7 @@ impl Hook for PlayerHook {
             .set_resolver(Arc::new(ExtensionAutoplayResolver {
                 state_manager: state_manager.clone(),
             }));
+        Self::bootstrap_autoplay_state(state_manager, &player_handler).await;
         Self::bind_autoplay_preferences(state_manager, &player_handler);
         Self::bind_playback_audio_preferences(state_manager, &player_handler);
         Self::bind_audio_cache_preferences(state_manager, &player_handler);

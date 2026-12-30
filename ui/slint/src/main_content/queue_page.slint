@@ -271,6 +271,7 @@ export component QueuePage inherits Rectangle {
     in-out property <length> drag-mouse-y: -Theme.borderWidth;
     property <SongModel> context_menu_song;
     property <int> context_menu_model_idx: -1;
+    property <bool> context_menu_is_autoplay: false;
 
     property <[SongModel]> queue-alias <=> QueuePageProps.queue;
     property <bool> lyrics_visible: QueuePageProps.show_queue && QueuePageProps.show_lyrics && WindowInfo.window-size > WindowInfo.md;
@@ -648,6 +649,7 @@ export component QueuePage inherits Rectangle {
                                     open_context_menu(gx, gy) => {
                                         root.context_menu_song = mapped-song;
                                         root.context_menu_model_idx = mapped-idx;
+                                        root.context_menu_is_autoplay = false;
                                         queue_context_menu.show_at(
                                             gx - queue_context_menu.absolute-position.x,
                                             gy - queue_context_menu.absolute-position.y);
@@ -712,6 +714,7 @@ export component QueuePage inherits Rectangle {
                                     open_context_menu(gx, gy) => {
                                         root.context_menu_song = QueuePageProps.autoplay_queue[autoplay-idx];
                                         root.context_menu_model_idx = autoplay-idx;
+                                        root.context_menu_is_autoplay = true;
                                         queue_context_menu.show_at(
                                             gx - queue_context_menu.absolute-position.x,
                                             gy - queue_context_menu.absolute-position.y);
@@ -730,11 +733,11 @@ export component QueuePage inherits Rectangle {
         height: 0px;
         lazy: true;
         get_items => {
-            root.context_menu_model_idx >= 0 ? ContextMenuCallbacks.get_queue_menu_items([root.context_menu_song], root.context_menu_model_idx) : []
+            root.context_menu_model_idx >= 0 ? ContextMenuCallbacks.get_queue_menu_items([root.context_menu_song], root.context_menu_model_idx, root.context_menu_is_autoplay) : []
         }
         selected(action_id) => {
             if (root.context_menu_model_idx >= 0) {
-                ContextMenuCallbacks.queue_action([root.context_menu_song], root.context_menu_model_idx, action_id);
+                ContextMenuCallbacks.queue_action([root.context_menu_song], root.context_menu_model_idx, root.context_menu_is_autoplay, action_id);
             }
         }
     }

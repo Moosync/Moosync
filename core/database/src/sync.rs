@@ -1,8 +1,15 @@
-use songs_proto::moosync::types::Playlist;
+use songs_proto::moosync::types::{PlaybackSource, Playlist};
 use sqlx::Row;
 use tracing::{debug, info};
+use types::recommendations::{
+    playback_source_from_str, playback_source_to_str, song_primary_artist_norm,
+};
 
-use crate::{error::DatabaseError, pool::DbPools};
+use crate::{
+    analytics_query::{decode_song, extract_song_extension},
+    error::DatabaseError,
+    pool::DbPools,
+};
 
 pub const KIND_PLAYLIST: &str = "playlist";
 pub const KIND_HISTORY: &str = "history";
@@ -41,7 +48,7 @@ pub struct HistoryRow {
     pub completed: bool,
     pub skipped: bool,
     pub replayed: bool,
-    pub playback_origin: Option<String>,
+    pub source: PlaybackSource,
     pub song_data: Option<Vec<u8>>,
 }
 
@@ -548,7 +555,7 @@ impl SyncRepository {
     pub async fn get_history(&self, sync_uid: &str) -> Result<Option<HistoryRow>, DatabaseError> {
         let row = sqlx::query(
             "SELECT h.sync_uid, h.song_id, h.started_at, h.listened_seconds, h.song_duration,
-                    h.completed, h.skipped, h.replayed, h.playback_origin, s.song_data
+                    h.completed, h.skipped, h.replayed, h.source, s.song_data
              FROM listening_history h
              LEFT JOIN analytics_songs s ON s.song_id = h.song_id
              WHERE h.sync_uid = ?1",
@@ -570,7 +577,7 @@ impl SyncRepository {
                 completed: completed != 0,
                 skipped: skipped != 0,
                 replayed: replayed != 0,
-                playback_origin: row.get("playback_origin"),
+                source: playback_source_from_str(row.get("source")),
                 song_data: row.get("song_data"),
             }
         }))
@@ -600,24 +607,29 @@ impl SyncRepository {
         }
 
         if let Some(song_data) = &event.song_data {
+            let song = decode_song(Some(song_data));
             sqlx::query(
-                "INSERT INTO analytics_songs (song_id, song_data, updated_at)
-                 VALUES (?1, ?2, ?3)
+                "INSERT INTO analytics_songs (song_id, song_data, updated_at, extension, primary_artist_norm)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(song_id) DO UPDATE SET
                      song_data = excluded.song_data,
-                     updated_at = excluded.updated_at
+                     updated_at = excluded.updated_at,
+                     extension = excluded.extension,
+                     primary_artist_norm = excluded.primary_artist_norm
                  WHERE excluded.updated_at >= analytics_songs.updated_at",
             )
             .bind(&event.song_id)
             .bind(song_data)
             .bind(event.started_at)
+            .bind(song.as_ref().and_then(extract_song_extension))
+            .bind(song.as_ref().map(song_primary_artist_norm))
             .execute(&mut *tx)
             .await
             .map_err(DatabaseError::Query)?;
         }
 
-        let played = event.listened_seconds >= 5.0;
-        let last_played_at = (played || event.completed).then_some(event.started_at);
+        let played = event.listened_seconds >= 5.0 || event.completed;
+        let last_played_at = played.then_some(event.started_at);
         let last_skipped_at = event.skipped.then_some(event.started_at);
 
         sqlx::query(
@@ -645,7 +657,7 @@ impl SyncRepository {
         .map_err(DatabaseError::Query)?;
 
         sqlx::query(
-            "INSERT INTO listening_history (song_id, started_at, listened_seconds, song_duration, completed, skipped, replayed, playback_origin, sync_uid)
+            "INSERT INTO listening_history (song_id, started_at, listened_seconds, song_duration, completed, skipped, replayed, source, sync_uid)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )
         .bind(&event.song_id)
@@ -655,7 +667,7 @@ impl SyncRepository {
         .bind(i64::from(event.completed))
         .bind(i64::from(event.skipped))
         .bind(i64::from(event.replayed))
-        .bind(&event.playback_origin)
+        .bind(playback_source_to_str(event.source))
         .bind(&event.sync_uid)
         .execute(&mut *tx)
         .await

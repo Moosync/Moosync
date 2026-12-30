@@ -19,11 +19,14 @@ use preferences::{
 };
 use prost::Message as ProstMessage;
 use songs_proto::moosync::types::{
-    GetSongOptions, InnerSong, Playlist, SearchableSong, Song, SongType,
+    GetSongOptions, InnerSong, PlaybackSource, Playlist, SearchableSong, Song, SongType,
 };
 use tokio::runtime::Handle;
 use tracing::Instrument;
-use types::subscription::CancelHandle;
+use types::{
+    recommendations::{playback_source_from_str, playback_source_to_str},
+    subscription::CancelHandle,
+};
 
 use crate::{
     crypto::fingerprint,
@@ -66,6 +69,17 @@ pub fn is_syncable_preference(key: &str) -> bool {
         return false;
     }
     preference_platform(key) == PreferencePlatform::All
+}
+
+/// Reads the playback source sent by a peer, folding labels only older app
+/// versions send into their closest current source.
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn source_from_peer(origin: Option<&str>) -> PlaybackSource {
+    match origin {
+        Some("genre" | "all_songs" | "song_radio") => PlaybackSource::Manual,
+        Some(origin) => playback_source_from_str(origin),
+        None => PlaybackSource::Unknown,
+    }
 }
 
 #[tracing::instrument(level = "trace", skip_all)]
@@ -459,7 +473,7 @@ impl SyncStore {
                 completed: row.completed,
                 skipped: row.skipped,
                 replayed: row.replayed,
-                playback_origin: row.playback_origin,
+                playback_origin: Some(playback_source_to_str(row.source).to_string()),
                 song_data: row.song_data,
             })
         }))
@@ -662,7 +676,7 @@ impl SyncStore {
             return;
         }
         let mut songs: Vec<Song> = to_insert.iter().map(|(_, _, song)| song.clone()).collect();
-        match self.db.insert_songs_by_ref(&mut songs).await {
+        match self.db.ensure_songs_exist_hidden(&mut songs).await {
             Ok(()) => {
                 for ((position, bytes, _), song) in to_insert.into_iter().zip(songs.iter()) {
                     match song.song.as_ref().and_then(|inner| inner.id.clone()) {
@@ -696,7 +710,7 @@ impl SyncStore {
             completed: payload.completed,
             skipped: payload.skipped,
             replayed: payload.replayed,
-            playback_origin: payload.playback_origin,
+            source: source_from_peer(payload.playback_origin.as_deref()),
             song_data: payload.song_data,
         };
         if self.db.sync.apply_history(&row).await? {

@@ -517,6 +517,11 @@ impl From<ExtensionProviderScope> for ProviderScope {
             ExtensionProviderScope::CoverArt => ProviderScope::CoverArt,
             ExtensionProviderScope::PlayerProvider => ProviderScope::PlayerProvider,
             ExtensionProviderScope::Analytics => ProviderScope::Analytics,
+            ExtensionProviderScope::PlayerControls => ProviderScope::PlayerControls,
+            ExtensionProviderScope::LibraryControls => ProviderScope::LibraryControls,
+            ExtensionProviderScope::ProviderAccess => ProviderScope::ProviderAccess,
+            ExtensionProviderScope::AccountManagement => ProviderScope::AccountManagement,
+            ExtensionProviderScope::SettingsControls => ProviderScope::SettingsControls,
         }
     }
 }

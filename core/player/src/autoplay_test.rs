@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use songs_proto::moosync::types::{InnerSong, Song};
+use songs_proto::moosync::types::{Artist, InnerSong, PlaybackUrl, Song};
 use types::prelude::SongsExt;
 
 use crate::autoplay::{
@@ -37,6 +37,13 @@ impl AutoplayResolver for MockResolver {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.songs.clone()
     }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn first_id(handler: &AutoplayHandler) -> Option<String> {
+    handler
+        .peek_first()
+        .and_then(|song| song.get_id().map(|id| id.into_owned()))
 }
 
 #[test]
@@ -94,7 +101,7 @@ fn test_record_history_deduplicates_and_caps_at_limit() {
     let history = state.history_songs();
     assert_eq!(history.len(), DEFAULT_PLAY_HISTORY_LIMIT);
     assert_eq!(history.first().unwrap().get_id().as_deref(), Some("5"));
-    assert_eq!(history.last().unwrap().get_id().as_deref(), Some("19"));
+    assert_eq!(history.last().unwrap().get_id().as_deref(), Some("10"));
 
     state.record_history(make_song("0"), DEFAULT_PLAY_HISTORY_LIMIT);
     let history_after = state.history_songs();
@@ -137,19 +144,25 @@ fn test_append_queue_excludes_and_deduplicates() {
 }
 
 #[test]
-fn test_take_random_removes_and_returns_song() {
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_take_first_removes_and_returns_front_song() {
     let mut state = AutoplayState::new();
-    assert!(state.take_random().is_none());
-
+    assert!(state.take_first().is_none());
     state.append_queue(
         vec![make_song("1"), make_song("2"), make_song("3")],
         &HashSet::new(),
     );
 
-    let picked = state.take_random();
+    let first = state.take_first();
+    let second = state.take_first();
+    let third = state.take_first();
+    let empty = state.take_first();
 
-    assert!(picked.is_some());
-    assert_eq!(state.queue().len(), 2);
+    assert_eq!(first.unwrap().get_id().as_deref(), Some("1"));
+    assert_eq!(second.unwrap().get_id().as_deref(), Some("2"));
+    assert_eq!(third.unwrap().get_id().as_deref(), Some("3"));
+    assert!(empty.is_none());
+    assert!(state.queue().is_empty());
 }
 
 #[test]
@@ -268,33 +281,32 @@ fn test_autoplay_state_and_handler_new_with_queue() {
 
 #[test]
 #[tracing::instrument(level = "debug", skip_all)]
-fn test_autoplay_peek_contains_and_take_by_id() {
+fn test_autoplay_peek_first_and_take_by_id() {
     let handler = AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2")]);
     handler.set_weight(100);
 
     let peeked = handler.peek_next(false).unwrap();
     let peeked_id = peeked.get_id().unwrap().into_owned();
     assert_eq!(peeked_id, "a1");
-    let still_present = handler.contains_id(&peeked_id);
+    let first_before = handler.peek_first();
     let taken = handler.take_by_id(&peeked_id, HashSet::new());
+    let first_after = handler.peek_first();
 
-    assert!(still_present);
-    assert_eq!(taken.unwrap().get_id().as_deref(), Some(peeked_id.as_str()));
-    assert!(!handler.contains_id(&peeked_id));
+    assert_eq!(peeked_id, "a1");
+    assert_eq!(first_before.unwrap().get_id().as_deref(), Some("a1"));
+    assert_eq!(taken.unwrap().get_id().as_deref(), Some("a1"));
+    assert_eq!(first_after.unwrap().get_id().as_deref(), Some("a2"));
     assert_eq!(handler.get_queue().len(), 1);
 }
 
 #[test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_autoplay_take_next_follows_queue_order() {
-    let handler = AutoplayHandler::new_with_queue(vec![
-        make_song("a1"),
-        make_song("a2"),
-        make_song("a3"),
-    ]);
+    let handler =
+        AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2"), make_song("a3")]);
 
-    assert!(handler.is_first_id("a1"));
-    assert!(!handler.is_first_id("a2"));
+    assert_eq!(first_id(&handler).as_deref(), Some("a1"));
+    assert_ne!(first_id(&handler).as_deref(), Some("a2"));
 
     assert_eq!(
         handler
@@ -304,7 +316,7 @@ fn test_autoplay_take_next_follows_queue_order() {
             .as_deref(),
         Some("a1")
     );
-    assert!(handler.is_first_id("a2"));
+    assert_eq!(first_id(&handler).as_deref(), Some("a2"));
     assert_eq!(
         handler
             .take_next(true, HashSet::new())
@@ -313,7 +325,7 @@ fn test_autoplay_take_next_follows_queue_order() {
             .as_deref(),
         Some("a2")
     );
-    assert!(handler.is_first_id("a3"));
+    assert_eq!(first_id(&handler).as_deref(), Some("a3"));
     assert_eq!(
         handler
             .take_next(true, HashSet::new())
@@ -322,13 +334,13 @@ fn test_autoplay_take_next_follows_queue_order() {
             .as_deref(),
         Some("a3")
     );
-    assert!(!handler.is_first_id("a3"));
+    assert_ne!(first_id(&handler).as_deref(), Some("a3"));
     assert!(handler.take_next(true, HashSet::new()).is_none());
 }
 
 #[tokio::test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_autoplay_handler_refresh_with_seeds_replaces_queue() {
+async fn test_autoplay_recalculate_for_queue_replaces_queue() {
     let handler = AutoplayHandler::new_with_queue(vec![make_song("old_1")]);
     let calls = Arc::new(AtomicUsize::new(0));
     handler.set_resolver(Arc::new(MockResolver {
@@ -336,7 +348,7 @@ async fn test_autoplay_handler_refresh_with_seeds_replaces_queue() {
         calls: Arc::clone(&calls),
     }));
 
-    handler.refresh_with_seeds(
+    handler.recalculate_for_queue(
         vec![make_song("seed_1")],
         HashSet::from(["new_2".to_string()]),
     );
@@ -349,6 +361,24 @@ async fn test_autoplay_handler_refresh_with_seeds_replaces_queue() {
         .collect();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(ids, vec!["new_1"]);
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_recalculate_for_queue_keeps_queue_without_results() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("old_1")]);
+    let calls = Arc::new(AtomicUsize::new(0));
+    handler.set_resolver(Arc::new(MockResolver {
+        songs: Vec::new(),
+        calls: Arc::clone(&calls),
+    }));
+
+    handler.recalculate_for_queue(vec![make_song("seed_1")], HashSet::new());
+    handler.recalculate_for_queue(Vec::new(), HashSet::new());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(first_id(&handler).as_deref(), Some("old_1"));
 }
 
 #[test]
@@ -364,4 +394,144 @@ fn test_autoplay_handler_remove_by_id() {
         .filter_map(|s| s.get_id().map(|id| id.into_owned()))
         .collect();
     assert_eq!(ids, vec!["a2"]);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_upcoming_songs_to_prefetch_caps_at_15_and_respects_enabled() {
+    let songs: Vec<Song> = (0..20).map(|i| make_song(&format!("a{i}"))).collect();
+    let handler = AutoplayHandler::new_with_queue(songs);
+
+    let upcoming = handler.upcoming_songs_to_prefetch();
+    handler.set_enabled(false);
+    let disabled_upcoming = handler.upcoming_songs_to_prefetch();
+
+    assert_eq!(upcoming.len(), 15);
+    assert_eq!(upcoming.first().unwrap().get_id().as_deref(), Some("a0"));
+    assert_eq!(upcoming.last().unwrap().get_id().as_deref(), Some("a14"));
+    assert!(disabled_upcoming.is_empty());
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_update_prefetched_playback_url_updates_without_emitting() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2")]);
+    let emitted = Arc::new(AtomicUsize::new(0));
+    let emitted_clone = Arc::clone(&emitted);
+    let _sub = handler.on_queue_updated.listen(move |_| {
+        emitted_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let playback_url = PlaybackUrl {
+        url: "https://example.com/a1.mp3".to_string(),
+        cache_key: Some("apple_music:a1".to_string()),
+        ..Default::default()
+    };
+
+    let updated = handler.update_prefetched_playback_url("a1", playback_url);
+    let missing = handler.update_prefetched_playback_url(
+        "nonexistent",
+        PlaybackUrl {
+            url: "https://example.com/x.mp3".to_string(),
+            ..Default::default()
+        },
+    );
+
+    assert!(updated);
+    assert!(!missing);
+    assert_eq!(emitted.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        handler.get_queue()[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .map(|pb| pb.url.as_str()),
+        Some("https://example.com/a1.mp3")
+    );
+    assert!(
+        handler.get_queue()[1]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .is_none()
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_append_queue_deduplicates_by_normalized_title_and_artist() {
+    let mut state = AutoplayState::new();
+    let song_a = Song {
+        song: Some(InnerSong {
+            id: Some("sp:1".to_string()),
+            title: Some("Midnight City".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("M83".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let song_b = Song {
+        song: Some(InnerSong {
+            id: Some("yt:9".to_string()),
+            title: Some("  midnight   city ".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some(" m83 ".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let added = state.append_queue(vec![song_a, song_b], &HashSet::new());
+
+    assert_eq!(added, 1);
+    assert_eq!(state.queue_len(), 1);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_handler_remove_matching_removes_by_id_and_key_and_emits() {
+    let song_a = Song {
+        song: Some(InnerSong {
+            id: Some("sp:1".to_string()),
+            title: Some("Keep Me".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Artist A".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let song_b = Song {
+        song: Some(InnerSong {
+            id: Some("yt:2".to_string()),
+            title: Some("Dismissed Track".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Artist B".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let handler = AutoplayHandler::new_with_queue(vec![song_a, song_b, make_song("id_match")]);
+    let emitted = Arc::new(AtomicUsize::new(0));
+    let emitted_clone = Arc::clone(&emitted);
+    let _sub = handler.on_queue_updated.listen(move |_| {
+        emitted_clone.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let removed = handler.remove_matching(
+        &HashSet::from(["id_match".to_string()]),
+        &HashSet::from(["dismissed track|artist b".to_string()]),
+    );
+
+    assert_eq!(removed, 2);
+    assert_eq!(emitted.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.get_queue().len(), 1);
+    assert_eq!(handler.get_queue()[0].get_id().as_deref(), Some("sp:1"));
 }

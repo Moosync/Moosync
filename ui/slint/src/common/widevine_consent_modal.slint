@@ -1,0 +1,125 @@
+import { Theme } from "../constants.slint";
+import { Modal, ModalSize } from "modal.slint";
+import { IconButton } from "icon_button.slint";
+import { PillButton } from "pill_button.slint";
+import { Spinner } from "spinner.slint";
+import { WidevineState, WidevineUiStatus } from "widevine_props.slint";
+
+export component WidevineConsentModal inherits Modal {
+    modalSize: ModalSize.Md;
+
+    property <bool> is_downloading: WidevineState.status == WidevineUiStatus.Downloading;
+
+    Rectangle {
+        background: Theme.secondary;
+        border-radius: Theme.borderRadiusXl;
+        border-width: Theme.borderWidth;
+        border-color: Theme.divider;
+        clip: true;
+
+        VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: space-between;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Widevine CDM Required");
+                    font-size: Theme.modelTitle;
+                    font-weight: 700;
+                    color: Theme.textPrimary;
+                    vertical-alignment: center;
+                }
+
+                IconButton {
+                    accessible-label: @tr("Close");
+                    icon_source: @image-url("../icons/cross.svg");
+                    icon_size: Theme.iconSizeSm;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+
+            Text {
+                vertical-stretch: 1;
+                text: @tr("Playing DRM-protected tracks requires Google's official Widevine CDM library (~5–15 MB). Moosync will download and verify it from official distribution servers.");
+                font-size: Theme.body;
+                color: Theme.textSecondary;
+                wrap: word-wrap;
+            }
+
+            if WidevineState.status == WidevineUiStatus.Error && WidevineState.error_message != "": Rectangle {
+                background: Theme.danger.transparentize(0.85);
+                border-radius: Theme.borderRadiusMd;
+                border-width: Theme.borderWidth;
+                border-color: Theme.danger;
+
+                HorizontalLayout {
+                    padding: Theme.paddingSm;
+                    spacing: Theme.spacingSm;
+
+                    Image {
+                        width: Theme.iconSizeSm;
+                        height: Theme.iconSizeSm;
+                        source: @image-url("../icons/warning.svg");
+                        colorize: Theme.danger;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: WidevineState.error_message;
+                        font-size: Theme.caption;
+                        color: Theme.textPrimary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.is_downloading: HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: start;
+
+                Spinner {
+                    accessible-role: progress-indicator;
+                    accessible-label: @tr("Downloading Widevine CDM");
+                    active: true;
+                }
+
+                Text {
+                    text: @tr("Downloading Widevine CDM...");
+                    font-size: Theme.caption;
+                    color: Theme.textSecondary;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.spacingSm;
+                alignment: end;
+
+                PillButton {
+                    text: @tr("Cancel");
+                    accessible-label: @tr("Cancel Widevine Download");
+                    filled: false;
+                    is_neutral: true;
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                if !root.is_downloading: PillButton {
+                    text: @tr("Download Widevine CDM");
+                    accessible-label: @tr("Download Widevine CDM");
+                    clicked => {
+                        WidevineState.download_cdm();
+                    }
+                }
+            }
+        }
+    }
+}

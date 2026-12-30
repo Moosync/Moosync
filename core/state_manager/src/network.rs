@@ -5,9 +5,13 @@ use tracing::error;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
 
+#[cfg(not(target_os = "android"))]
 const IPV4_BIND_ADDR: &str = "0.0.0.0:0";
+#[cfg(not(target_os = "android"))]
 const IPV4_PROBE_TARGET: &str = "1.1.1.1:80";
+#[cfg(not(target_os = "android"))]
 const IPV6_BIND_ADDR: &str = "[::]:0";
+#[cfg(not(target_os = "android"))]
 const IPV6_PROBE_TARGET: &str = "[2606:4700:4700::1111]:80";
 
 pub(crate) trait NetworkStatusProvider: Send + Sync {

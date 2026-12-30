@@ -124,13 +124,16 @@ message Song {
   repeated Genre genre = 4;
 }
 
-message AllAnalytics {
-  double total_listen_time = 1;
-  message SongListenTime {
-    string song_id = 1;
-    double time = 2;
-  }
-  repeated SongListenTime songs = 2;
+enum PlaybackSource {
+  PLAYBACK_SOURCE_UNKNOWN = 0;
+  PLAYBACK_SOURCE_MANUAL = 1;
+  PLAYBACK_SOURCE_PLAYLIST = 2;
+  PLAYBACK_SOURCE_ALBUM = 3;
+  PLAYBACK_SOURCE_ARTIST = 4;
+  PLAYBACK_SOURCE_SEARCH = 5;
+  PLAYBACK_SOURCE_EXPLORE = 6;
+  PLAYBACK_SOURCE_AUTOPLAY = 7;
+  PLAYBACK_SOURCE_QUEUE = 8;
 }
 
 enum AnalyticsSortBy {
@@ -138,6 +141,7 @@ enum AnalyticsSortBy {
   PLAY_COUNT = 1;
   LAST_PLAYED = 2;
   COMPLETION_RATE = 3;
+  AFFINITY = 4;
 }
 
 message AnalyticsQueryOptions {
@@ -146,6 +150,11 @@ message AnalyticsQueryOptions {
   optional uint32 limit = 3;
   optional string page_token = 4;
   optional AnalyticsSortBy sort_by = 5;
+  optional string extension = 6;
+  optional bool exclude_skipped = 7;
+  optional double min_completion_rate = 8;
+  optional bool exclude_dismissed = 9;
+  repeated PlaybackSource sources = 10;
 }
 
 message SongAnalytics {
@@ -157,7 +166,10 @@ message SongAnalytics {
   optional int64 last_played_at = 6;
   optional int64 last_skipped_at = 7;
   optional Song song = 8;
-  int64 replay_count = 9;
+  int64 playlist_add_count = 9;
+  int64 replay_count = 10;
+  int32 feedback = 11;
+  double affinity_score = 12;
 }
 
 message ArtistAnalytics {
@@ -168,6 +180,9 @@ message ArtistAnalytics {
   int64 skip_count = 5;
   int64 complete_count = 6;
   optional int64 last_played_at = 7;
+  int64 playlist_add_count = 8;
+  int64 replay_count = 9;
+  double affinity_score = 10;
 }
 
 message GenreAnalytics {
@@ -178,6 +193,9 @@ message GenreAnalytics {
   int64 skip_count = 5;
   int64 complete_count = 6;
   optional int64 last_played_at = 7;
+  int64 playlist_add_count = 8;
+  int64 replay_count = 9;
+  double affinity_score = 10;
 }
 
 message ListeningHistoryEntry {
@@ -189,8 +207,9 @@ message ListeningHistoryEntry {
   bool completed = 6;
   bool skipped = 7;
   optional Song song = 8;
-  bool replayed = 9;
-  optional string playback_origin = 10;
+  PlaybackSource source = 9;
+  optional int64 session_id = 10;
+  bool replayed = 11;
 }
 
 message SearchResult {

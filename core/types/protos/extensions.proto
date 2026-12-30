@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package moosync.types;
 
+import "core/types/protos/player.proto";
 import "core/types/protos/preferences.proto";
 import "core/types/protos/songs.proto";
 import "google/protobuf/duration.proto";
@@ -54,6 +55,7 @@ message ExtensionCommand {
     PlayerQueueNextTrackRequest player_queue_next_track = 44;
     PlayerFadeOutRequest player_fade_out = 45;
     PlayerFadeInRequest player_fade_in = 46;
+    RepeatModeChangedRequest repeat_mode_changed = 47;
   }
 }
 
@@ -102,6 +104,7 @@ message ExtensionCommandResponse {
     PlayerQueueNextTrackResponse player_queue_next_track = 44;
     PlayerFadeOutResponse player_fade_out = 45;
     PlayerFadeInResponse player_fade_in = 46;
+    RepeatModeChangedResponse repeat_mode_changed = 47;
   }
 }
 
@@ -174,12 +177,30 @@ message PlaybackDetailsRequestedRequest {
   bool is_prefetch = 2;
 }
 
+message WidevineJsonLicense {
+  optional string challenge_field = 1;
+  optional string extra_body = 2;
+  optional string license_path = 3;
+}
+
+message WidevineConfig {
+  string license_url = 1;
+  map<string, string> license_headers = 2;
+  optional bytes pssh = 3;
+  oneof server_certificate {
+    bytes server_certificate_bytes = 4;
+    string server_certificate_url = 5;
+  }
+  optional WidevineJsonLicense json_license = 6;
+}
+
 message PlaybackDetailsRequestedResponse {
   google.protobuf.Duration duration = 1;
   string url = 2;
   optional string decryption_key = 3;
   optional google.protobuf.Timestamp expires_at = 4;
   optional string cache_key = 5;
+  optional WidevineConfig widevine = 6;
 }
 
 message CustomRequest {
@@ -204,9 +225,19 @@ message RequestedSearchResultResponse {
   repeated Album albums = 4;
 }
 
+enum RecommendationContext {
+  RECOMMENDATION_CONTEXT_UNSPECIFIED = 0;
+  RECOMMENDATION_CONTEXT_EXPLORE = 1;
+  RECOMMENDATION_CONTEXT_AUTOPLAY = 2;
+}
+
 message RequestedRecommendationsRequest {
   bool refresh = 1;
   repeated Song related_songs = 2;
+  optional RecommendationContext context = 3;
+  repeated string exclude_song_ids = 4;
+  repeated string exclude_titles_artists = 5;
+  optional uint32 limit = 6;
 }
 
 message RequestedRecommendationsResponse {
@@ -388,6 +419,45 @@ message MainCommand {
     GetTopGenresRequest get_top_genres = 47;
     GetListeningHistoryRequest get_listening_history = 48;
     GetNetworkStatusRequest get_network_status = 49;
+    PlayRequest play = 50;
+    PauseRequest pause = 51;
+    PlayPauseRequest play_pause = 52;
+    StopRequest stop = 53;
+    NextSongRequest next_song = 54;
+    PrevSongRequest prev_song = 55;
+    SeekRequest seek = 56;
+    SetVolumeRequest set_volume = 57;
+    GetRepeatModeRequest get_repeat_mode = 58;
+    SetRepeatRequest set_repeat = 59;
+    ShuffleQueueRequest shuffle_queue = 60;
+    PlaySongRequest play_song = 61;
+    AddToQueueRequest add_to_queue = 62;
+    AddToQueueNextRequest add_to_queue_next = 63;
+    RemoveFromQueueRequest remove_from_queue = 64;
+    MoveQueueItemRequest move_queue_item = 65;
+    ClearQueueRequest clear_queue = 66;
+    PlayQueueIndexRequest play_queue_index = 67;
+    DeletePlaylistRequest delete_playlist = 68;
+    RenamePlaylistRequest rename_playlist = 69;
+    RemoveFromPlaylistRequest remove_from_playlist = 70;
+    TriggerScanRequest trigger_scan = 71;
+    ListProvidersRequest list_providers = 72;
+    SearchProvidersRequest search_providers = 73;
+    GetProviderPlaylistsRequest get_provider_playlists = 74;
+    GetProviderPlaylistContentRequest get_provider_playlist_content = 75;
+    GetProviderPlaybackDetailsRequest get_provider_playback_details = 76;
+    GetProviderRecommendationsRequest get_provider_recommendations = 77;
+    GetProviderLyricsRequest get_provider_lyrics = 78;
+    GetProviderArtistSongsRequest get_provider_artist_songs = 79;
+    GetProviderAlbumSongsRequest get_provider_album_songs = 80;
+    ListAllAccountsRequest list_all_accounts = 81;
+    StartAccountLoginRequest start_account_login = 82;
+    PerformAccountLogoutRequest perform_account_logout = 83;
+    SubmitOauthCallbackRequest submit_oauth_callback = 84;
+    ListSettingsRequest list_settings = 85;
+    GetSettingRequest get_setting = 86;
+    SetSettingRequest set_setting = 87;
+    ResetSettingRequest reset_setting = 88;
   }
   reserved 2;
 }
@@ -442,6 +512,45 @@ message MainCommandResponse {
     GetTopGenresResponse get_top_genres = 48;
     GetListeningHistoryResponse get_listening_history = 49;
     GetNetworkStatusResponse get_network_status = 50;
+    PlayResponse play = 51;
+    PauseResponse pause = 52;
+    PlayPauseResponse play_pause = 53;
+    StopResponse stop = 54;
+    NextSongResponse next_song = 55;
+    PrevSongResponse prev_song = 56;
+    SeekResponse seek = 57;
+    SetVolumeResponse set_volume = 58;
+    GetRepeatModeResponse get_repeat_mode = 59;
+    SetRepeatResponse set_repeat = 60;
+    ShuffleQueueResponse shuffle_queue = 61;
+    PlaySongResponse play_song = 62;
+    AddToQueueResponse add_to_queue = 63;
+    AddToQueueNextResponse add_to_queue_next = 64;
+    RemoveFromQueueResponse remove_from_queue = 65;
+    MoveQueueItemResponse move_queue_item = 66;
+    ClearQueueResponse clear_queue = 67;
+    PlayQueueIndexResponse play_queue_index = 68;
+    DeletePlaylistResponse delete_playlist = 69;
+    RenamePlaylistResponse rename_playlist = 70;
+    RemoveFromPlaylistResponse remove_from_playlist = 71;
+    TriggerScanResponse trigger_scan = 72;
+    ListProvidersResponse list_providers = 73;
+    SearchProvidersResponse search_providers = 74;
+    GetProviderPlaylistsResponse get_provider_playlists = 75;
+    GetProviderPlaylistContentResponse get_provider_playlist_content = 76;
+    GetProviderPlaybackDetailsResponse get_provider_playback_details = 77;
+    GetProviderRecommendationsResponse get_provider_recommendations = 78;
+    GetProviderLyricsResponse get_provider_lyrics = 79;
+    GetProviderArtistSongsResponse get_provider_artist_songs = 80;
+    GetProviderAlbumSongsResponse get_provider_album_songs = 81;
+    ListAllAccountsResponse list_all_accounts = 82;
+    StartAccountLoginResponse start_account_login = 83;
+    PerformAccountLogoutResponse perform_account_logout = 84;
+    SubmitOauthCallbackResponse submit_oauth_callback = 85;
+    ListSettingsResponse list_settings = 86;
+    GetSettingResponse get_setting = 87;
+    SetSettingResponse set_setting = 88;
+    ResetSettingResponse reset_setting = 89;
   }
   reserved 2;
 }
@@ -828,6 +937,11 @@ enum ExtensionProviderScope {
   COVER_ART = 18;
   PLAYER_PROVIDER = 19;
   ANALYTICS = 20;
+  PLAYER_CONTROLS = 21;
+  LIBRARY_CONTROLS = 22;
+  PROVIDER_ACCESS = 23;
+  ACCOUNT_MANAGEMENT = 24;
+  SETTINGS_CONTROLS = 25;
 }
 
 message ProviderStatus {
@@ -1152,4 +1266,252 @@ message GetNetworkStatusRequest {}
 
 message GetNetworkStatusResponse {
   bool is_online = 1;
+}
+
+message RepeatModeChangedRequest {
+  RepeatMode repeat_mode = 1;
+}
+
+message RepeatModeChangedResponse {}
+
+message PlayRequest {}
+message PlayResponse {}
+
+message PauseRequest {}
+message PauseResponse {}
+
+message PlayPauseRequest {}
+message PlayPauseResponse {}
+
+message StopRequest {}
+message StopResponse {}
+
+message NextSongRequest {}
+message NextSongResponse {}
+
+message PrevSongRequest {}
+message PrevSongResponse {}
+
+message SeekRequest {
+  double position = 1;
+}
+message SeekResponse {}
+
+message SetVolumeRequest {
+  double volume = 1;
+}
+message SetVolumeResponse {}
+
+message GetRepeatModeRequest {}
+message GetRepeatModeResponse {
+  RepeatMode repeat_mode = 1;
+}
+
+message SetRepeatRequest {
+  RepeatMode repeat_mode = 1;
+}
+message SetRepeatResponse {}
+
+message ShuffleQueueRequest {}
+message ShuffleQueueResponse {}
+
+message PlaySongRequest {
+  repeated Song songs = 1;
+  bool clear_queue = 2;
+}
+message PlaySongResponse {}
+
+message AddToQueueRequest {
+  repeated Song songs = 1;
+}
+message AddToQueueResponse {}
+
+message AddToQueueNextRequest {
+  repeated Song songs = 1;
+}
+message AddToQueueNextResponse {}
+
+message RemoveFromQueueRequest {
+  uint64 index = 1;
+}
+message RemoveFromQueueResponse {}
+
+message MoveQueueItemRequest {
+  uint64 from_index = 1;
+  uint64 to_index = 2;
+}
+message MoveQueueItemResponse {}
+
+message ClearQueueRequest {}
+message ClearQueueResponse {}
+
+message PlayQueueIndexRequest {
+  uint64 index = 1;
+}
+message PlayQueueIndexResponse {}
+
+message DeletePlaylistRequest {
+  string playlist_id = 1;
+}
+message DeletePlaylistResponse {
+  bool success = 1;
+}
+
+message RenamePlaylistRequest {
+  string playlist_id = 1;
+  string name = 2;
+}
+message RenamePlaylistResponse {
+  bool success = 1;
+}
+
+message RemoveFromPlaylistRequest {
+  string playlist_id = 1;
+  repeated string song_ids = 2;
+}
+message RemoveFromPlaylistResponse {
+  bool success = 1;
+}
+
+message TriggerScanRequest {}
+message TriggerScanResponse {
+  bool success = 1;
+}
+
+message ListProvidersRequest {
+  optional ExtensionProviderScope scope = 1;
+}
+message ListProvidersResponse {
+  repeated ProviderStatus providers = 1;
+}
+
+message SearchProvidersRequest {
+  string query = 1;
+  repeated string providers = 2;
+}
+message SearchProvidersResponse {
+  repeated Song songs = 1;
+  repeated Playlist playlists = 2;
+  repeated Artist artists = 3;
+  repeated Album albums = 4;
+}
+
+message GetProviderPlaylistsRequest {
+  string provider = 1;
+  bool refresh = 2;
+}
+message GetProviderPlaylistsResponse {
+  repeated Playlist playlists = 1;
+}
+
+message GetProviderPlaylistContentRequest {
+  string provider = 1;
+  string playlist_id = 2;
+  bool refresh = 3;
+  optional string page_token = 4;
+}
+message GetProviderPlaylistContentResponse {
+  repeated Song songs = 1;
+  optional string next_page_token = 2;
+}
+
+message GetProviderPlaybackDetailsRequest {
+  string provider = 1;
+  Song song = 2;
+  bool is_prefetch = 3;
+}
+message GetProviderPlaybackDetailsResponse {
+  PlaybackDetailsRequestedResponse details = 1;
+}
+
+message GetProviderRecommendationsRequest {
+  optional string provider = 1;
+  bool refresh = 2;
+  repeated Song related_songs = 3;
+}
+message GetProviderRecommendationsResponse {
+  repeated Song songs = 1;
+}
+
+message GetProviderLyricsRequest {
+  optional string provider = 1;
+  Song song = 2;
+}
+message GetProviderLyricsResponse {
+  optional Lyrics lyrics = 1;
+}
+
+message GetProviderArtistSongsRequest {
+  string provider = 1;
+  Artist artist = 2;
+  optional string page_token = 3;
+}
+message GetProviderArtistSongsResponse {
+  repeated Song songs = 1;
+  optional string next_page_token = 2;
+}
+
+message GetProviderAlbumSongsRequest {
+  string provider = 1;
+  Album album = 2;
+  optional string page_token = 3;
+}
+message GetProviderAlbumSongsResponse {
+  repeated Song songs = 1;
+  optional string next_page_token = 2;
+}
+
+message ListAllAccountsRequest {}
+message ListAllAccountsResponse {
+  repeated ExtensionAccountDetail accounts = 1;
+}
+
+message StartAccountLoginRequest {
+  string provider = 1;
+  optional string account_id = 2;
+}
+message StartAccountLoginResponse {
+  PerformAccountLoginResponse response = 1;
+}
+
+message PerformAccountLogoutRequest {
+  string provider = 1;
+  optional string account_id = 2;
+}
+message PerformAccountLogoutResponse {
+  bool success = 1;
+}
+
+message SubmitOauthCallbackRequest {
+  string callback_url = 1;
+}
+message SubmitOauthCallbackResponse {
+  optional string extra_content = 1;
+}
+
+message ListSettingsRequest {}
+message ListSettingsResponse {
+  repeated PreferenceItem settings = 1;
+}
+
+message GetSettingRequest {
+  string key = 1;
+}
+message GetSettingResponse {
+  optional PreferenceItem setting = 1;
+}
+
+message SetSettingRequest {
+  string key = 1;
+  PreferenceValue value = 2;
+}
+message SetSettingResponse {
+  bool success = 1;
+}
+
+message ResetSettingRequest {
+  string key = 1;
+}
+message ResetSettingResponse {
+  bool success = 1;
 }

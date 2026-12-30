@@ -27,6 +27,7 @@ use crate::{
     utils::{
         EntityListProvider, IntoVec, build_playlist_context_menu_items, generate_collage_image,
         handle_extension_context_action, is_usable_cover_path, make_lazy_card_model,
+        record_playlist_adds,
     },
 };
 
@@ -691,9 +692,12 @@ impl PlaylistsPageHandler {
         let track_count = songs.len();
         let save_result = if let Some(existing_id) = existing_local_id {
             match db.add_to_playlist(&existing_id, &songs).await {
-                Ok(()) => Ok(format!(
-                    "Updated '{playlist_name}' in local library ({track_count} tracks)"
-                )),
+                Ok(added_songs) => {
+                    record_playlist_adds(&db, &added_songs).await;
+                    Ok(format!(
+                        "Updated '{playlist_name}' in local library ({track_count} tracks)"
+                    ))
+                }
                 Err(error) => Err(error),
             }
         } else {
@@ -707,9 +711,12 @@ impl PlaylistsPageHandler {
                 ..Default::default()
             };
             match db.create_playlist_with_songs(local_playlist, &songs).await {
-                Ok(()) => Ok(format!(
-                    "Saved '{playlist_name}' ({track_count} tracks) to local library!"
-                )),
+                Ok(added_songs) => {
+                    record_playlist_adds(&db, &added_songs).await;
+                    Ok(format!(
+                        "Saved '{playlist_name}' ({track_count} tracks) to local library!"
+                    ))
+                }
                 Err(error) => Err(error),
             }
         };
@@ -720,7 +727,6 @@ impl PlaylistsPageHandler {
                     .get_recommendation_service()
                     .invalidate_cache();
                 Self::invalidate_cache_for(&cache_dir);
-                crate::main_content::explore::ExplorePageHandler::invalidate_cache_for(&cache_dir);
                 Self::refresh_playlists(weak.clone(), state_manager).await;
                 crate::show_toast(&weak, message);
             }

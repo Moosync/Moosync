@@ -1,20 +1,25 @@
 use std::{
     collections::HashSet,
+    fs,
     path::PathBuf,
+    slice::from_ref,
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use assertables::{assert_err, assert_len_eq_x, assert_ok, assert_some, assert_some_eq_x};
+use prost::Message;
 use rstest::rstest;
 use songs_proto::moosync::types::{
-    Album, Artist, Genre, GetSongOptions, InnerSong, LyricLine, Lyrics, PlaybackUrl, Playlist,
-    SearchableSong, Song, SongType,
+    Album, AnalyticsQueryOptions, AnalyticsSortBy, Artist, Genre, GetSongOptions, InnerSong,
+    LyricLine, Lyrics, PlaybackSource, PlaybackUrl, Playlist, SearchableSong, Song, SongType,
 };
+use sqlx::SqlitePool;
 use tempdir::TempDir;
 use tracing_test::traced_test;
 use uuid::Uuid;
 
-use crate::database::Database;
+use crate::{PlaybackSessionRecord, database::Database};
 
 struct TestDbContext {
     pub _temp_dir: TempDir,
@@ -236,11 +241,30 @@ async fn test_remove_songs() {
         .unwrap();
     assert_len_eq_x!(&initial_songs, 2);
 
-    // Add analytics data to both songs
-    db.increment_play_count(&keep_id).await.unwrap();
-    db.increment_play_count(&remove_id).await.unwrap();
-    db.increment_play_time(&keep_id, 60.0).await.unwrap();
-    db.increment_play_time(&remove_id, 120.0).await.unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &songs[0],
+        started_at: 1000,
+        listened_seconds: 60.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &songs[1],
+        started_at: 2000,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
 
     // Remove one song
     db.remove_songs(&[&remove_id]).await.unwrap();
@@ -263,18 +287,19 @@ async fn test_remove_songs() {
         &keep_id
     );
 
-    // Verify analytics data for the removed song is also gone
-    let analytics = db.get_top_listened_songs().await.unwrap();
+    let analytics = db
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
     let removed_song_analytics = analytics
         .songs
         .iter()
         .find(|song| song.song_id == remove_id);
     assert!(
-        removed_song_analytics.is_none(),
-        "Analytics for removed song should be deleted"
+        removed_song_analytics.is_some(),
+        "Analytics for removed song should be preserved forever"
     );
 
-    // Verify analytics data for the kept song is still there
     let kept_song_analytics = analytics.songs.iter().find(|song| song.song_id == keep_id);
     assert!(
         kept_song_analytics.is_some(),
@@ -632,34 +657,51 @@ async fn test_analytics() {
 
     let song_id = songs[0].song.clone().unwrap().id.unwrap();
 
-    // Increment play count multiple times
-    for _ in 0..5 {
-        db.increment_play_count(&song_id).await.unwrap();
-    }
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &songs[0],
+        started_at: 1000,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &songs[0],
+        started_at: 2000,
+        listened_seconds: 180.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
 
-    // Add some play time
-    db.increment_play_time(&song_id, 120.0).await.unwrap();
-    db.increment_play_time(&song_id, 180.0).await.unwrap();
+    let analytics = db
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
 
-    // Get top listened songs
-    let analytics = db.get_top_listened_songs().await.unwrap();
-
-    // Verify analytics contains songs
     assert!(
         !analytics.songs.is_empty(),
         "Analytics should contain songs"
     );
 
-    // Find our song in the analytics data
     let song_analytics = analytics
         .songs
         .iter()
         .find(|song| song.song_id.as_str() == song_id.as_str());
 
-    // Verify our song was found and has the expected play time
     assert!(song_analytics.is_some(), "Song should be in analytics data");
+    assert_eq!(song_analytics.unwrap().play_time, 300.0);
+    assert_eq!(song_analytics.unwrap().play_count, 2);
     if let Some(listen_time) = song_analytics {
-        assert!(listen_time.time > 0.0, "Play time should be recorded");
+        assert!(listen_time.play_time > 0.0, "Play time should be recorded");
     }
 }
 
@@ -1459,28 +1501,49 @@ async fn test_analytics_edge_cases() {
     let inserted = db.insert_songs(vec![song]).await.unwrap();
     let song_id = inserted[0].song.as_ref().unwrap().id.clone().unwrap();
 
-    // Increment count when it does not exist
-    db.increment_play_count(&song_id).await.unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &inserted[0],
+        started_at: 1000,
+        listened_seconds: 50.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
 
-    // Increment time when it exists
-    db.increment_play_time(&song_id, 50.0).await.unwrap();
-
-    // Fetch and check
-    let analytics1 = db.get_top_listened_songs().await.unwrap();
+    let analytics1 = db
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
     assert_len_eq_x!(&analytics1.songs, 1);
     assert_eq!(analytics1.songs[0].song_id, song_id);
-    assert_eq!(analytics1.songs[0].time, 50.0);
+    assert_eq!(analytics1.songs[0].play_time, 50.0);
 
-    // Increment time when it does not exist for another song
     let song2 = create_test_song("Song 2", "/path2.mp3");
     let inserted2 = db.insert_songs(vec![song2]).await.unwrap();
-    let song_id2 = inserted2[0].song.as_ref().unwrap().id.clone().unwrap();
 
-    db.increment_play_time(&song_id2, 120.0).await.unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &inserted2[0],
+        started_at: 2000,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
 
-    let analytics2 = db.get_top_listened_songs().await.unwrap();
+    let analytics2 = db
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
     assert_len_eq_x!(&analytics2.songs, 2);
-    assert_eq!(analytics2.songs[0].time, 120.0);
+    assert_eq!(analytics2.songs[0].play_time, 120.0);
     assert_eq!(analytics2.total_listen_time, 170.0);
 }
 
@@ -2006,24 +2069,40 @@ async fn test_analytics_v2_record_and_paged_queries() {
         ..Default::default()
     };
 
-    db.record_playback_session(&remote_song_1, 1000, 120.0, true, false)
-        .await
-        .unwrap();
-    db.record_playback_session(&remote_song_1, 2000, 10.0, false, true)
-        .await
-        .unwrap();
-    db.record_playback_session(&remote_song_2, 3000, 60.0, true, false)
-        .await
-        .unwrap();
-    db.record_playback_session_with_meta(
-        &remote_song_2,
-        4000,
-        90.0,
-        true,
-        false,
-        true,
-        Some("search"),
-    )
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &remote_song_1,
+        started_at: 1000,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &remote_song_1,
+        started_at: 2000,
+        listened_seconds: 10.0,
+        completed: false,
+        skipped: true,
+        source: PlaybackSource::Queue,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &remote_song_2,
+        started_at: 3000,
+        listened_seconds: 60.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Explore,
+        session_id: Some(2),
+        replayed: true,
+    })
     .await
     .unwrap();
 
@@ -2035,13 +2114,12 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(page1.total_count, 2);
-    assert_eq!(page1.total_listen_time, 280.0);
+    assert_eq!(page1.total_listen_time, 190.0);
     assert_eq!(page1.songs.len(), 1);
-    assert_eq!(page1.songs[0].song_id, "remote-2");
+    assert_eq!(page1.songs[0].song_id, "remote-1");
     assert_eq!(page1.songs[0].play_count, 2);
-    assert_eq!(page1.songs[0].skip_count, 0);
-    assert_eq!(page1.songs[0].complete_count, 2);
-    assert_eq!(page1.songs[0].replay_count, 1);
+    assert_eq!(page1.songs[0].skip_count, 1);
+    assert_eq!(page1.songs[0].complete_count, 1);
     assert_eq!(
         page1.songs[0]
             .song
@@ -2052,7 +2130,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
             .unwrap()
             .title
             .as_deref(),
-        Some("Remote Track 2")
+        Some("Remote Track 1")
     );
     assert_eq!(page1.next_page_token.as_deref(), Some("1"));
 
@@ -2065,7 +2143,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(page2.songs.len(), 1);
-    assert_eq!(page2.songs[0].song_id, "remote-1");
+    assert_eq!(page2.songs[0].song_id, "remote-2");
     assert!(page2.next_page_token.is_none());
 
     let windowed = db
@@ -2088,7 +2166,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(artists.total_count, 2);
-    assert_eq!(artists.artists[0].artist_name, "Artist Two");
+    assert_eq!(artists.artists[0].artist_name, "Artist One");
     assert_eq!(artists.next_page_token.as_deref(), Some("1"));
 
     let genres = db
@@ -2099,7 +2177,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(genres.total_count, 2);
-    assert_eq!(genres.genres[0].genre_name, "Ambient");
+    assert_eq!(genres.genres[0].genre_name, "Electronic");
 
     let history = db
         .get_listening_history(songs_proto::moosync::types::AnalyticsQueryOptions {
@@ -2109,14 +2187,9 @@ async fn test_analytics_v2_record_and_paged_queries() {
         })
         .await
         .unwrap();
-    assert_eq!(history.total_count, 3);
+    assert_eq!(history.total_count, 2);
     assert_eq!(history.entries[0].song_id, "remote-2");
     assert!(history.entries[0].completed);
-    assert!(history.entries[0].replayed);
-    assert_eq!(
-        history.entries[0].playback_origin.as_deref(),
-        Some("search")
-    );
     assert!(history.entries[0].song.is_some());
     assert_eq!(history.next_page_token.as_deref(), Some("1"));
 }
@@ -2290,6 +2363,721 @@ async fn test_on_songs_removed_emitted_on_remove_songs_outside_directories() {
     let captured = events.lock().unwrap();
     assert_eq!(captured.len(), 1);
     assert_eq!(captured[0], vec![outside_id]);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn make_remote_song(
+    id: &str,
+    title: &str,
+    artist_id: &str,
+    artist_name: &str,
+    genre_name: &str,
+    extension: &str,
+) -> Song {
+    Song {
+        song: Some(InnerSong {
+            id: Some(id.to_string()),
+            title: Some(title.to_string()),
+            r#type: SongType::Url.into(),
+            url: Some(format!("https://example.com/{id}")),
+            extension: Some(extension.to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_id: Some(artist_id.to_string()),
+            artist_name: Some(artist_name.to_string()),
+            extension: Some(extension.to_string()),
+            ..Default::default()
+        }],
+        genre: vec![Genre {
+            genre_id: Some(format!("{extension}:{genre_name}")),
+            genre_name: Some(genre_name.to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_short_completed_track_counts_as_play_in_all_time_and_windowed() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let short_song = make_remote_song("ext:short", "Interlude", "ext:a1", "Artist", "Pop", "ext");
+
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &short_song,
+        started_at: 5000,
+        listened_seconds: 3.5,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Album,
+        session_id: Some(10),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+
+    let all_time = db
+        .get_song_analytics(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let windowed = db
+        .get_song_analytics(AnalyticsQueryOptions {
+            since_timestamp: Some(4000),
+            until_timestamp: Some(6000),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(all_time.songs[0].play_count, 1);
+    assert_eq!(all_time.songs[0].complete_count, 1);
+    assert_eq!(all_time.songs[0].last_played_at, Some(5000));
+    assert_eq!(windowed.songs[0].play_count, 1);
+    assert_eq!(windowed.songs[0].complete_count, 1);
+    assert_eq!(windowed.songs[0].last_played_at, Some(5000));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_affinity_sorting_and_filters_on_song_analytics() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let high_affinity = make_remote_song("sp:high", "Love It", "sp:a1", "Band", "Rock", "spotify");
+    let dismissed = make_remote_song("sp:bad", "Nope", "sp:a2", "Other", "Rock", "spotify");
+    let yt_song = make_remote_song("yt:1", "YT Song", "yt:a1", "Band", "Rock", "ytmusic");
+
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &high_affinity,
+        started_at: now - 60,
+        listened_seconds: 180.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Explore,
+        session_id: Some(1),
+        replayed: true,
+    })
+    .await
+    .unwrap();
+    db.record_playlist_add(&high_affinity, now - 30)
+        .await
+        .unwrap();
+    db.set_song_feedback(&high_affinity, 1, now - 20)
+        .await
+        .unwrap();
+
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &dismissed,
+        started_at: now - 50,
+        listened_seconds: 200.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.set_song_feedback(&dismissed, -1, now - 10)
+        .await
+        .unwrap();
+
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &yt_song,
+        started_at: now - 40,
+        listened_seconds: 10.0,
+        completed: false,
+        skipped: true,
+        source: PlaybackSource::Autoplay,
+        session_id: Some(2),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+
+    let ranked = db
+        .get_song_analytics(AnalyticsQueryOptions {
+            sort_by: Some(AnalyticsSortBy::Affinity as i32),
+            exclude_dismissed: Some(true),
+            extension: Some("spotify".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let explore_only = db
+        .get_song_analytics(AnalyticsQueryOptions {
+            sources: vec![PlaybackSource::Explore as i32],
+            exclude_skipped: Some(true),
+            min_completion_rate: Some(0.5),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let history = db
+        .get_listening_history(AnalyticsQueryOptions {
+            sources: vec![PlaybackSource::Explore as i32],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let latest_session = db.get_latest_listening_session().await.unwrap();
+
+    assert_eq!(ranked.total_count, 1);
+    assert_eq!(ranked.songs[0].song_id, "sp:high");
+    assert_eq!(ranked.songs[0].playlist_add_count, 1);
+    assert_eq!(ranked.songs[0].replay_count, 1);
+    assert_eq!(ranked.songs[0].feedback, 1);
+    assert!(ranked.songs[0].affinity_score > 9.0);
+    assert_eq!(explore_only.total_count, 1);
+    assert_eq!(explore_only.songs[0].song_id, "sp:high");
+    assert_eq!(explore_only.songs[0].playlist_add_count, 1);
+    assert_eq!(explore_only.songs[0].replay_count, 1);
+    assert_eq!(history.total_count, 1);
+    assert_eq!(history.entries[0].source, PlaybackSource::Explore as i32);
+    assert_eq!(history.entries[0].session_id, Some(1));
+    assert!(history.entries[0].replayed);
+    assert_eq!(latest_session, Some((2, now - 40)));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cross_provider_artist_and_genre_merging_prefers_higher_play_time_or_extension() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let sp_song = make_remote_song(
+        "sp:1",
+        "Track 1",
+        "sp:art1",
+        "Daft Punk",
+        "Hip-Hop",
+        "spotify",
+    );
+    let yt_song = make_remote_song(
+        "yt:1",
+        "Track 2",
+        "yt:art9",
+        "  daft   punk ",
+        "hip hop",
+        "ytmusic",
+    );
+
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &sp_song,
+        started_at: 1000,
+        listened_seconds: 100.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &yt_song,
+        started_at: 2000,
+        listened_seconds: 250.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: true,
+    })
+    .await
+    .unwrap();
+
+    let merged_artists = db
+        .get_top_artists(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let merged_genres = db
+        .get_top_genres(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let spotify_artists = db
+        .get_top_artists(AnalyticsQueryOptions {
+            extension: Some("spotify".to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(merged_artists.total_count, 1);
+    assert_eq!(merged_artists.artists[0].artist_id, "yt:art9");
+    assert_eq!(merged_artists.artists[0].play_time, 350.0);
+    assert_eq!(merged_artists.artists[0].replay_count, 1);
+    assert_eq!(merged_genres.total_count, 1);
+    assert_eq!(merged_genres.genres[0].play_time, 350.0);
+    assert_eq!(spotify_artists.total_count, 1);
+    assert_eq!(spotify_artists.artists[0].artist_id, "sp:art1");
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_unplayed_feedback_and_suppressed_songs() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let dismissed = make_remote_song(
+        "ext:dismissed",
+        "Bad Track",
+        "ext:a1",
+        "Alpha",
+        "Pop",
+        "ext",
+    );
+    let chronic_skip = make_remote_song("ext:skip", "Skip Me", "ext:a2", "Beta", "Pop", "ext");
+    let recent = make_remote_song("ext:recent", "Just Played", "ext:a3", "Gamma", "Pop", "ext");
+    let old = make_remote_song("ext:old", "Old Song", "ext:a4", "Delta", "Pop", "ext");
+
+    db.set_song_feedback(&dismissed, -1, 1000).await.unwrap();
+    for ts in [100, 200, 300] {
+        db.record_playback_session(PlaybackSessionRecord {
+            song: &chronic_skip,
+            started_at: ts,
+            listened_seconds: 5.0,
+            completed: false,
+            skipped: true,
+            source: PlaybackSource::Autoplay,
+            session_id: Some(1),
+            replayed: false,
+        })
+        .await
+        .unwrap();
+    }
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &recent,
+        started_at: 5000,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(2),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &old,
+        started_at: 100,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+
+    let (ids, keys) = db.get_suppressed_songs(4000).await.unwrap();
+
+    assert_eq!(ids.len(), 3);
+    assert_eq!(ids[0], "ext:dismissed");
+    assert_eq!(ids[1], "ext:skip");
+    assert_eq!(ids[2], "ext:recent");
+    assert!(keys.contains(&"bad track|alpha".to_string()));
+    assert!(keys.contains(&"skip me|beta".to_string()));
+    assert!(keys.contains(&"just played|gamma".to_string()));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_get_rediscover_songs_filters_deleted_files_and_disabled_extensions() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let existing_file = _temp_dir.path().join("present.mp3");
+    fs::write(&existing_file, b"audio").unwrap();
+    let missing_file = _temp_dir.path().join("deleted.mp3");
+
+    let mut local_ok = create_test_song("Present Local", existing_file.to_str().unwrap());
+    local_ok.song.as_mut().unwrap().id = Some("local_present".to_string());
+    let mut local_deleted = create_test_song("Deleted Local", missing_file.to_str().unwrap());
+    local_deleted.song.as_mut().unwrap().id = Some("local_deleted".to_string());
+    let ext_ok = make_remote_song(
+        "sp:ok",
+        "Old Fav",
+        "sp:a1",
+        "Fav Artist",
+        "Indie",
+        "spotify",
+    );
+    let ext_disabled =
+        make_remote_song("yt:off", "Disabled Ext", "yt:a1", "Off", "Indie", "ytmusic");
+    let recent_song = make_remote_song("sp:recent", "Recent", "sp:a2", "New", "Indie", "spotify");
+    let stale_ts = 1_000_000;
+    let cutoff_ts = 2_000_000;
+
+    for song in [&local_ok, &local_deleted, &ext_ok, &ext_disabled] {
+        db.record_playback_session(PlaybackSessionRecord {
+            song,
+            started_at: stale_ts,
+            listened_seconds: 180.0,
+            completed: true,
+            skipped: false,
+            source: PlaybackSource::Manual,
+            session_id: Some(1),
+            replayed: false,
+        })
+        .await
+        .unwrap();
+    }
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &recent_song,
+        started_at: cutoff_ts + 500,
+        listened_seconds: 180.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(2),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+
+    let active_extensions = HashSet::from(["spotify".to_string()]);
+    let rediscover = db
+        .get_rediscover_songs(cutoff_ts, 20, &active_extensions)
+        .await
+        .unwrap();
+
+    let titles: HashSet<String> = rediscover
+        .iter()
+        .filter_map(|s| s.song.as_ref()?.title.clone())
+        .collect();
+    assert_eq!(rediscover.len(), 2);
+    assert!(titles.contains("Present Local"));
+    assert!(titles.contains("Old Fav"));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_remote_songs_in_local_playlists_hidden_from_library_and_deduped() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let local_song = create_test_song("Local Song", "/music/local.mp3");
+    db.insert_songs(vec![local_song]).await.unwrap();
+    let playlist_id = db
+        .create_playlist(Playlist {
+            playlist_name: "Mixed Playlist".to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let remote_song = make_remote_song(
+        "ytmusic:abc123",
+        "Remote Track",
+        "ytmusic:art1",
+        "Remote Artist",
+        "Synth",
+        "ytmusic",
+    );
+
+    let first_added = db
+        .add_to_playlist(&playlist_id, from_ref(&remote_song))
+        .await
+        .unwrap();
+    let second_added = db
+        .add_to_playlist(&playlist_id, from_ref(&remote_song))
+        .await
+        .unwrap();
+
+    let playlist_songs = db.get_playlist_songs(&playlist_id).await.unwrap();
+    let library_songs = db
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong {
+                show_in_library: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(first_added.len(), 1);
+    assert_eq!(second_added.len(), 0);
+    assert_eq!(playlist_songs.len(), 1);
+    assert_eq!(
+        playlist_songs[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.extension.as_deref()),
+        Some("ytmusic")
+    );
+    assert_eq!(library_songs.len(), 1);
+    assert_eq!(
+        library_songs[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.title.as_deref()),
+        Some("Local Song")
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_backfill_analytics_songs_is_idempotent() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let song = make_remote_song("sp:bf", "Track", "sp:a1", "Artist", "Pop", "spotify");
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &song,
+        started_at: 1000,
+        listened_seconds: 60.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(1),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+
+    let updated = db.backfill_analytics_songs().await.unwrap();
+
+    assert_eq!(updated, 0);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_rediscover_excludes_uninstalled_extensions_in_sql_before_limit() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let stale_ts = now - 20 * 86_400;
+
+    for idx in 0..60 {
+        let ext_song = make_remote_song(
+            &format!("uninstalled:track_{idx}"),
+            &format!("Dead Ext Track {idx}"),
+            &format!("uninstalled:art_{idx}"),
+            "Dead Ext Artist",
+            "Pop",
+            "uninstalled.ext",
+        );
+        for rep in 0..3 {
+            db.record_playback_session(PlaybackSessionRecord {
+                song: &ext_song,
+                started_at: stale_ts + rep,
+                listened_seconds: 180.0,
+                completed: true,
+                skipped: false,
+                source: PlaybackSource::Manual,
+                session_id: Some(1),
+                replayed: false,
+            })
+            .await
+            .unwrap();
+        }
+    }
+
+    let local_file = _temp_dir.path().join("rediscover_survivor.mp3");
+    fs::write(&local_file, b"audio").unwrap();
+    let local_song = Song {
+        song: Some(InnerSong {
+            id: Some("local_survivor".to_string()),
+            title: Some("Local Survivor".to_string()),
+            path: Some(local_file.to_string_lossy().into_owned()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    db.record_playback_session(PlaybackSessionRecord {
+        song: &local_song,
+        started_at: stale_ts,
+        listened_seconds: 120.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Manual,
+        session_id: Some(2),
+        replayed: false,
+    })
+    .await
+    .unwrap();
+
+    let rediscover = db
+        .get_rediscover_songs(now - 14 * 86_400, 10, &HashSet::new())
+        .await
+        .unwrap();
+
+    assert_eq!(rediscover.len(), 1);
+    assert_eq!(
+        rediscover[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("local_survivor")
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_legacy_null_show_in_library_and_analytics_backfill_on_startup() {
+    let temp_dir = TempDir::new("moosync_legacy_upgrade").expect("failed to create temp dir");
+    let db_dir = temp_dir.path().join("db_dir");
+    let db = Database::new(db_dir.clone()).await;
+    let legacy_local = Song {
+        song: Some(InnerSong {
+            id: Some("legacy_local_1".to_string()),
+            title: Some("Legacy Local".to_string()),
+            path: Some("/music/legacy_local.mp3".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    db.insert_songs(vec![legacy_local.clone()]).await.unwrap();
+    let legacy_remote = make_remote_song(
+        "spotify:legacy_1",
+        "Legacy Remote",
+        "spotify:art_1",
+        "  The   Strokes ",
+        "Rock",
+        "spotify",
+    );
+    let legacy_artistless = Song {
+        song: Some(InnerSong {
+            id: Some("local_no_artist".to_string()),
+            title: Some("Instrumental".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    drop(db);
+
+    let sqlite_file = db_dir.join("songs.db");
+    let pool = SqlitePool::connect(&format!("sqlite://{}", sqlite_file.display()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE allsongs SET show_in_library = NULL WHERE _id = 'legacy_local_1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO analytics_songs (song_id, song_data, updated_at, extension, primary_artist_norm) \
+         VALUES (?1, ?2, 1000, NULL, NULL), (?3, ?4, 1000, NULL, NULL)",
+    )
+    .bind("spotify:legacy_1")
+    .bind(legacy_remote.encode_to_vec())
+    .bind("local_no_artist")
+    .bind(legacy_artistless.encode_to_vec())
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let reopened = Database::new(db_dir).await;
+    let playlist_id = reopened
+        .create_playlist(Playlist {
+            playlist_name: "Legacy Test Playlist".to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    reopened
+        .add_to_playlist(&playlist_id, from_ref(&legacy_local))
+        .await
+        .unwrap();
+    let visible_songs = reopened
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong {
+                show_in_library: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let second_backfill = reopened.backfill_analytics_songs().await.unwrap();
+
+    let verify_pool = SqlitePool::connect(&format!("sqlite://{}", sqlite_file.display()))
+        .await
+        .unwrap();
+    let backfilled_remote: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT extension, primary_artist_norm FROM analytics_songs WHERE song_id = 'spotify:legacy_1'",
+    )
+    .fetch_one(&verify_pool)
+    .await
+    .unwrap();
+    let backfilled_artistless: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT extension, primary_artist_norm FROM analytics_songs WHERE song_id = 'local_no_artist'",
+    )
+    .fetch_one(&verify_pool)
+    .await
+    .unwrap();
+
+    assert_eq!(visible_songs.len(), 1);
+    assert_eq!(second_backfill, 0);
+    assert_eq!(
+        backfilled_remote,
+        (Some("spotify".to_string()), Some("the strokes".to_string()))
+    );
+    assert_eq!(backfilled_artistless, (None, Some(String::new())));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_top_artists_and_genres_deterministic_tie_break() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let song_b = make_remote_song("s:b", "Track B", "art_b", "Beta Artist", "Rock", "ext_a");
+    let song_a = make_remote_song("s:a", "Track A", "art_a", "Alpha Artist", "Jazz", "ext_a");
+    for song in [&song_b, &song_a] {
+        db.record_playback_session(PlaybackSessionRecord {
+            song,
+            started_at: 1000,
+            listened_seconds: 100.0,
+            completed: true,
+            skipped: false,
+            source: PlaybackSource::Manual,
+            session_id: Some(1),
+            replayed: false,
+        })
+        .await
+        .unwrap();
+    }
+
+    let first_artists = db
+        .get_top_artists(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let second_artists = db
+        .get_top_artists(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+    let first_genres = db
+        .get_top_genres(AnalyticsQueryOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        first_artists
+            .artists
+            .iter()
+            .map(|a| a.artist_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["art_a", "art_b"]
+    );
+    assert_eq!(
+        second_artists
+            .artists
+            .iter()
+            .map(|a| a.artist_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["art_a", "art_b"]
+    );
+    assert_eq!(
+        first_genres
+            .genres
+            .iter()
+            .map(|g| g.genre_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Jazz", "Rock"]
+    );
 }
 
 #[tokio::test]

@@ -15,4 +15,10 @@ pub enum CacheError {
 
     #[error("Cache backend not initialized")]
     BackendNotInitialized,
+
+    #[error("Cache encryption error: {0}")]
+    Crypto(String),
+
+    #[error("Cache crypto provider not initialized")]
+    CryptoNotInitialized,
 }

@@ -1,6 +1,6 @@
 use std::{
     sync::{
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
         atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Duration,
@@ -8,15 +8,23 @@ use std::{
 
 use assertables::assert_ok;
 use async_trait::async_trait;
-use extensions_proto::moosync::types::{PlayerState, player_event::Event as PlayerEvent};
+use database::PlaybackSessionRecord;
+use extensions_proto::moosync::types::{
+    ExtensionManifest, HostPermission, ManifestPermissions, PlaybackDetailsRequestedResponse,
+    PlayerState, WidevineConfig, player_event::Event as PlayerEvent,
+    widevine_config::ServerCertificate,
+};
 use player::PlayerHandler;
+use player_proto::moosync::types::RepeatMode;
 use preferences::keys::{AUTOPLAY_WEIGHT, CLEAR_QUEUE, DISABLE_AUTOPLAY};
 use preferences_proto::moosync::types::{PreferenceItem, PreferenceValue, preference_value};
 use rstest::{fixture, rstest};
-use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song, SongType};
+use songs_proto::moosync::types::{InnerSong, PlaybackSource, PlaybackUrl, Song, SongType};
 use tempdir::TempDir;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing_test::traced_test;
+#[cfg(target_os = "android")]
+use types::android::AndroidJNIContext;
 use types::{
     player::{AudioPlayerContext, PlayerError, ValidSrc},
     plugin::PluginContext,
@@ -24,7 +32,10 @@ use types::{
 
 use crate::{
     StateManager,
-    hooks::{Hook, player::PlayerHook},
+    hooks::{
+        Hook,
+        player::{PlayerHook, validate_widevine_hosts},
+    },
 };
 
 struct TestSmContext {
@@ -543,4 +554,171 @@ fn test_build_youtube_lookup_song_sets_youtube_metadata() {
     );
     assert_eq!(inner.extension, None);
     assert_eq!(inner.r#type, SongType::Url as i32);
+}
+
+#[rstest]
+#[case(
+    "https://lic.allowed.com/wv",
+    Some("https://cert.allowed.com/cert"),
+    true
+)]
+#[case("https://evil.example.com/wv", None, false)]
+#[case(
+    "https://lic.allowed.com/wv",
+    Some("https://evil.example.com/cert"),
+    false
+)]
+#[case("not-a-valid-url", None, false)]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_validate_widevine_hosts_enforces_manifest_permissions(
+    #[case] license_url: &str,
+    #[case] cert_url: Option<&str>,
+    #[case] expected: bool,
+) {
+    let manifest = ExtensionManifest {
+        package_name: "test.ext".to_string(),
+        permissions: Some(ManifestPermissions {
+            hosts: vec![HostPermission {
+                host: "*.allowed.com".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let resp = PlaybackDetailsRequestedResponse {
+        url: "https://cdn.example.com/track.m3u8".to_string(),
+        widevine: Some(WidevineConfig {
+            license_url: license_url.to_string(),
+            server_certificate: cert_url
+                .map(|url| ServerCertificate::ServerCertificateUrl(url.to_string())),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let allowed = validate_widevine_hosts(&manifest, &resp);
+
+    assert_eq!(allowed, expected);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_validate_widevine_hosts_allows_clear_response() {
+    let manifest = ExtensionManifest::default();
+    let resp = PlaybackDetailsRequestedResponse {
+        url: "https://cdn.example.com/track.mp3".to_string(),
+        widevine: None,
+        ..Default::default()
+    };
+
+    let allowed = validate_widevine_hosts(&manifest, &resp);
+
+    assert!(allowed);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_on_startup_prunes_suppressed_autoplay_queue(sm_context: TestSmContext) {
+    let TestSmContext {
+        _temp_dir,
+        sm: state_manager,
+    } = sm_context;
+    let keep_song = Song {
+        song: Some(InnerSong {
+            id: Some("ap_keep".to_string()),
+            title: Some("Keep Autoplay".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let drop_song = Song {
+        song: Some(InnerSong {
+            id: Some("ap_drop".to_string()),
+            title: Some("Dismissed Autoplay".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let seed_song = Song {
+        song: Some(InnerSong {
+            id: Some("seed_hist_1".to_string()),
+            title: Some("Seed History".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let database = state_manager.get_database();
+    database
+        .set_song_feedback(&drop_song, -1, 1000)
+        .await
+        .unwrap();
+    database
+        .record_playback_session(PlaybackSessionRecord {
+            song: &seed_song,
+            started_at: 900,
+            listened_seconds: 120.0,
+            completed: true,
+            skipped: false,
+            source: PlaybackSource::Manual,
+            session_id: Some(1),
+            replayed: false,
+        })
+        .await
+        .unwrap();
+    state_manager
+        .plugins
+        .get::<PlayerHandler>()
+        .player_data
+        .set_autoplay_queue(vec![keep_song, drop_song]);
+    drop(state_manager);
+
+    let test_dir = _temp_dir.path().to_path_buf();
+    let restarted = StateManager::new_with_context(PluginContext {
+        data_dir: test_dir.clone(),
+        cache_dir: test_dir.clone(),
+        tmp_dir: test_dir,
+        #[cfg(target_os = "android")]
+        android_context: AndroidJNIContext::default(),
+    })
+    .expect("failed to restart state manager");
+    let hook = PlayerHook::new();
+
+    assert_ok!(hook.on_startup(&restarted).await);
+    let remaining = restarted.get_player_handler().autoplay.get_queue();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        remaining[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("ap_keep")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_player_hook_emits_repeat_mode_changed_listener(sm_context: TestSmContext) {
+    let TestSmContext { sm, .. } = sm_context;
+    let player_handler = sm.plugins.get::<PlayerHandler>();
+    let hook = PlayerHook::new();
+    assert_ok!(hook.on_startup(&sm).await);
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let observed_clone = Arc::clone(&observed);
+    let _guard = player_handler
+        .player_data
+        .on_repeat_changed
+        .listen(move |mode| {
+            observed_clone.lock().unwrap().push(mode);
+        });
+
+    player_handler
+        .player_data
+        .set_repeat_mode(RepeatMode::RepeatOnce);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    assert_eq!(*observed.lock().unwrap(), vec![RepeatMode::RepeatOnce]);
 }

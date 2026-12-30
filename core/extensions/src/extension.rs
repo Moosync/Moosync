@@ -24,12 +24,13 @@ use extensions_proto::moosync::types::{
     PlayerSetVolumeResponse, PlayerState, PlayerStateChangedRequest, PlayerStateChangedResponse,
     PlayerStopRequest, PlayerStopResponse, PlaylistAddedRequest, PlaylistAddedResponse,
     PlaylistRemovedRequest, PlaylistRemovedResponse, PreferenceChangedRequest,
-    PreferenceChangedResponse, RequestedAlbumSongsRequest, RequestedAlbumSongsResponse,
-    RequestedArtistSongsRequest, RequestedArtistSongsResponse, RequestedCoverArtRequest,
-    RequestedCoverArtResponse, RequestedLyricsRequest, RequestedLyricsResponse,
-    RequestedPlaylistContextMenuRequest, RequestedPlaylistContextMenuResponse,
-    RequestedPlaylistSongsRequest, RequestedPlaylistSongsResponse, RequestedPlaylistsRequest,
-    RequestedPlaylistsResponse, RequestedRecommendationsRequest, RequestedRecommendationsResponse,
+    PreferenceChangedResponse, RepeatModeChangedRequest, RepeatModeChangedResponse,
+    RequestedAlbumSongsRequest, RequestedAlbumSongsResponse, RequestedArtistSongsRequest,
+    RequestedArtistSongsResponse, RequestedCoverArtRequest, RequestedCoverArtResponse,
+    RequestedLyricsRequest, RequestedLyricsResponse, RequestedPlaylistContextMenuRequest,
+    RequestedPlaylistContextMenuResponse, RequestedPlaylistSongsRequest,
+    RequestedPlaylistSongsResponse, RequestedPlaylistsRequest, RequestedPlaylistsResponse,
+    RequestedRecommendationsRequest, RequestedRecommendationsResponse,
     RequestedSearchResultRequest, RequestedSearchResultResponse, RequestedSongContextMenuRequest,
     RequestedSongContextMenuResponse, RequestedSongFromIdRequest, RequestedSongFromIdResponse,
     ScrobbleRequest, ScrobbleResponse, SeekedRequest, SeekedResponse, SongAddedRequest,
@@ -689,6 +690,11 @@ impl Extension {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_ui_preferences(&self) -> Vec<PreferenceItem> {
+        self.preferences.read().unwrap().clone()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn execute_command(
         &self,
         cmd: ExtensionCommand,
@@ -739,6 +745,12 @@ impl Extension {
         SongChanged,
         SongChangedRequest,
         SongChangedResponse
+    );
+    delegate_command!(
+        repeat_mode_changed,
+        RepeatModeChanged,
+        RepeatModeChangedRequest,
+        RepeatModeChangedResponse
     );
     delegate_command!(
         preference_changed,
@@ -941,6 +953,16 @@ impl Extension {
     pub fn get_accounts(&self) -> Vec<ExtensionAccountDetail> {
         let accounts = self.accounts.read().unwrap();
         accounts.values().cloned().collect()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn resolve_account_id(&self, account_id: Option<String>) -> Option<String> {
+        account_id.or_else(|| {
+            self.get_accounts()
+                .into_iter()
+                .next()
+                .map(|account| account.id)
+        })
     }
 }
 

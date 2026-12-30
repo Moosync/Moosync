@@ -66,7 +66,10 @@ impl AllSongsPageHandler {
         let database = state_manager.get_database();
         let songs = database
             .get_songs_by_options(GetSongOptions {
-                song: Some(SearchableSong::default()),
+                song: Some(SearchableSong {
+                    show_in_library: Some(true),
+                    ..Default::default()
+                }),
                 ..Default::default()
             })
             .await?;

@@ -4,10 +4,12 @@ use preferences_proto::moosync::types::{
 use tracing_test::traced_test;
 
 use crate::keys::{
-    ACTIVE_THEME_ID, ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE, CUSTOM_TITLEBAR,
-    DEFAULT_MIN_SONG_DURATION_SECS, EXCLUDE_MUSIC_PATHS, EXTENSION_REGISTRIES, I18N_LANGUAGE,
-    JUKEBOX_MODE, MIN_SONG_DURATION, MINIMIZE_TO_TRAY, MUSIC_PATHS, PreferenceItemExt,
-    SCAN_INTERVAL, SCAN_THREADS, THEME_REGISTRIES, THUMBNAIL_PATH, VOLUME_PERSIST_MODE,
+    ACTIVE_THEME_ID, ALL_PREFERENCES, ARTIST_SPLITTER, ARTWORK_PATH, AUTO_STARTUP, CLEAR_QUEUE,
+    CUSTOM_TITLEBAR, DEFAULT_MIN_SONG_DURATION_SECS, EXCLUDE_MUSIC_PATHS, EXTENSION_REGISTRIES,
+    I18N_LANGUAGE, JUKEBOX_MODE, MIN_SONG_DURATION, MINIMIZE_TO_TRAY, MUSIC_PATHS,
+    PreferenceItemExt, PreferenceKeyTarget, SCAN_INTERVAL, SCAN_THREADS, THEME_REGISTRIES,
+    THUMBNAIL_PATH, VOLUME_PERSIST_MODE, find_preference_key, format_extension_preference_key,
+    is_logging_key, parse_extension_preference_key, resolve_user_preference_key,
 };
 
 #[test]
@@ -285,5 +287,74 @@ fn test_custom_titlebar_preference_definition() {
     assert_eq!(
         CUSTOM_TITLEBAR.is_supported_on_current_platform(),
         !cfg!(target_os = "android")
+    );
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_all_preferences_and_find_preference_key() {
+    assert!(!ALL_PREFERENCES.is_empty());
+    let registries_spec = find_preference_key("extension_registries").unwrap();
+    assert!(registries_spec.internal);
+    assert_eq!(registries_spec.item.id, "extension_registries");
+
+    let log_level_spec = find_preference_key("log_level").unwrap();
+    assert!(!log_level_spec.internal);
+    assert_eq!(log_level_spec.item.id, "log_level");
+
+    assert!(find_preference_key("nonexistent_pref_key").is_none());
+    assert!(
+        ALL_PREFERENCES
+            .iter()
+            .any(|spec| spec.item.id == "extension_registries" && spec.internal)
+    );
+    assert!(
+        ALL_PREFERENCES
+            .iter()
+            .any(|spec| spec.item.id == "music_paths" && !spec.internal)
+    );
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_logging_key() {
+    assert!(is_logging_key("log_level"));
+    assert!(is_logging_key("log_custom_filter"));
+    assert!(is_logging_key("tracy_profiling"));
+    assert!(is_logging_key("log_component_player"));
+    assert!(!is_logging_key("music_paths"));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_parse_and_resolve_user_preference_key() {
+    assert_eq!(
+        format_extension_preference_key("app.demo", "token"),
+        "ext:app.demo:token"
+    );
+    assert_eq!(
+        parse_extension_preference_key("ext:app.demo:token"),
+        Some(("app.demo", "token"))
+    );
+    assert_eq!(parse_extension_preference_key("ext::token"), None);
+    assert_eq!(parse_extension_preference_key("ext:app.demo:"), None);
+    assert_eq!(parse_extension_preference_key("log_level"), None);
+
+    assert!(resolve_user_preference_key("extension_registries").is_err());
+    assert!(resolve_user_preference_key("unknown_key").is_err());
+    assert!(matches!(
+        resolve_user_preference_key("log_level"),
+        Ok(PreferenceKeyTarget::Builtin(item)) if item.id == "log_level"
+    ));
+    assert_eq!(
+        resolve_user_preference_key("ext:app.demo:token"),
+        Ok(PreferenceKeyTarget::Extension {
+            full_key: "ext:app.demo:token",
+            package_name: "app.demo",
+            preference_key: "token",
+        })
     );
 }

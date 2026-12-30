@@ -21,6 +21,9 @@ use super::downloader::{
 
 const MIN_SEEK_INTERRUPT_BYTES: u64 = 64 * 1024;
 const MAX_SEEK_INTERRUPT_BYTES: u64 = 512 * 1024;
+const UNMEASURED_FORWARD_SEEK_FLOOR_BYTES: u64 = 1024 * 1024;
+const THROUGHPUT_MIN_SAMPLE_BYTES: u64 = 256 * 1024;
+const MAX_CONSECUTIVE_FORWARD_INTERRUPTS: u8 = 2;
 const DEFAULT_SEEK_TTFB_SECS: f64 = 0.300;
 const MIN_EFFECTIVE_TTFB_SECS: f64 = 0.150;
 const MAX_EFFECTIVE_TTFB_SECS: f64 = 1.000;
@@ -35,6 +38,9 @@ pub(crate) struct ThroughputTracker {
 impl ThroughputTracker {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new() -> Self { Self::default() }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn is_measured(&self) -> bool { self.bytes_per_sec.is_some() }
 
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) fn record_ttfb(&mut self, elapsed: Duration) {
@@ -115,7 +121,15 @@ fn parse_content_range_total(header_val: &str) -> Option<u64> {
 
 enum StreamProgress {
     Completed,
-    InterruptedForSeek,
+    InterruptedForForwardSeek,
+    InterruptedForBackwardSeek,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SeekInterrupt {
+    None,
+    Forward,
+    Backward,
 }
 
 struct DownloadTarget {
@@ -164,6 +178,7 @@ async fn run_http_downloader(
     let download_started = Instant::now();
     let mut grace_deadline: Option<TokioInstant> = None;
     let mut throughput = ThroughputTracker::new();
+    let mut consecutive_forward_interrupts: u8 = 0;
 
     loop {
         if shared.cancel.load(Ordering::Relaxed) {
@@ -183,6 +198,8 @@ async fn run_http_downloader(
             0
         };
 
+        let allow_forward_interrupt =
+            consecutive_forward_interrupts < MAX_CONSECUTIVE_FORWARD_INTERRUPTS;
         let download_fut = stream_from_offset(
             &client,
             url,
@@ -191,6 +208,7 @@ async fn run_http_downloader(
             target.range_supported,
             shared,
             &mut throughput,
+            allow_forward_interrupt,
         );
 
         let result = match grace_deadline {
@@ -210,7 +228,12 @@ async fn run_http_downloader(
                     break;
                 }
             }
-            Ok(StreamProgress::InterruptedForSeek) => {}
+            Ok(StreamProgress::InterruptedForForwardSeek) => {
+                consecutive_forward_interrupts = consecutive_forward_interrupts.saturating_add(1);
+            }
+            Ok(StreamProgress::InterruptedForBackwardSeek) => {
+                consecutive_forward_interrupts = 0;
+            }
             Err(err) => {
                 record_fatal_error(shared, url, &err);
                 break;
@@ -219,7 +242,9 @@ async fn run_http_downloader(
     }
 
     let cache_state = shared.state.lock().unwrap();
-    let _ = cache_state.store.persist_meta();
+    if let Err(err) = cache_state.store.persist_meta() {
+        error!("Failed to persist HTTP cache meta: {:?}", err);
+    }
     let is_complete = cache_state.store.meta.complete;
     drop(cache_state);
     shared.condvar.notify_all();
@@ -323,6 +348,86 @@ pub(crate) fn should_interrupt_for_seek(
     false
 }
 
+/// Classifies whether a waiting reader's requested chunk should interrupt the
+/// active HTTP stream, deferring small forward jumps until throughput is
+/// measured or after repeated forward interruptions.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn classify_seek_interrupt(
+    shared: &Arc<SessionShared>,
+    current_chunk_idx: usize,
+    chunk_size: usize,
+    throughput: &ThroughputTracker,
+    allow_forward_interrupt: bool,
+) -> SeekInterrupt {
+    let req_chunk = shared.state.lock().unwrap().requested_chunk;
+    let Some(req_chunk) = req_chunk else {
+        return SeekInterrupt::None;
+    };
+    let is_backward = req_chunk < current_chunk_idx;
+    if !is_backward {
+        if !allow_forward_interrupt {
+            return SeekInterrupt::None;
+        }
+        if !throughput.is_measured() {
+            let floor_chunks =
+                (UNMEASURED_FORWARD_SEEK_FLOOR_BYTES as usize / chunk_size.max(1)).max(2);
+            if req_chunk <= current_chunk_idx.saturating_add(floor_chunks) {
+                return SeekInterrupt::None;
+            }
+        }
+    }
+    if should_interrupt_for_seek(shared, current_chunk_idx, chunk_size, throughput) {
+        if is_backward {
+            SeekInterrupt::Backward
+        } else {
+            SeekInterrupt::Forward
+        }
+    } else {
+        SeekInterrupt::None
+    }
+}
+
+/// Drains every full `chunk_size` slice from `buffer` into the cache store.
+#[tracing::instrument(level = "trace", skip_all)]
+async fn flush_full_chunks(
+    shared: &Arc<SessionShared>,
+    buffer: &mut Vec<u8>,
+    chunk_size: usize,
+    current_chunk_idx: &mut usize,
+    chunks_since_persist: &mut usize,
+    stream_started: Instant,
+    chunk_started: &mut Instant,
+) -> IoResult<()> {
+    while buffer.len() >= chunk_size {
+        let chunk_data: Vec<u8> = buffer.drain(..chunk_size).collect();
+        let data_len = chunk_data.len();
+        *chunks_since_persist += 1;
+        let persist = *chunks_since_persist >= META_PERSIST_INTERVAL_CHUNKS;
+        if persist {
+            *chunks_since_persist = 0;
+        }
+        write_chunk_blocking(shared, *current_chunk_idx, chunk_data, persist).await?;
+        let chunk_elapsed_ms = chunk_started.elapsed().as_secs_f64() * 1000.0;
+        if *current_chunk_idx == 0 {
+            info!(
+                chunk_idx = *current_chunk_idx,
+                bytes = data_len,
+                initial_chunk_ms = stream_started.elapsed().as_secs_f64() * 1000.0,
+                "Audio cache initial chunk buffered"
+            );
+        }
+        trace!(
+            chunk_idx = *current_chunk_idx,
+            bytes = data_len,
+            chunk_elapsed_ms,
+            "Audio cache chunk written"
+        );
+        *current_chunk_idx += 1;
+        *chunk_started = Instant::now();
+    }
+    Ok(())
+}
+
 /// Streams HTTP response bytes from `start_offset`, flushing chunks to disk
 /// until EOF or seek interruption.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -334,6 +439,7 @@ async fn stream_from_offset(
     use_range: bool,
     shared: &Arc<SessionShared>,
     throughput: &mut ThroughputTracker,
+    allow_forward_interrupt: bool,
 ) -> IoResult<StreamProgress> {
     let stream_started = Instant::now();
     let resp = send_range_request(client, url, start_offset, use_range).await?;
@@ -352,8 +458,20 @@ async fn stream_from_offset(
         let read_started = Instant::now();
         tokio::select! {
             _ = shared.wake_bg.notified() => {
-                if should_interrupt_for_seek(shared, current_chunk_idx, chunk_size, throughput) {
-                    return Ok(StreamProgress::InterruptedForSeek);
+                match classify_seek_interrupt(
+                    shared,
+                    current_chunk_idx,
+                    chunk_size,
+                    throughput,
+                    allow_forward_interrupt,
+                ) {
+                    SeekInterrupt::Forward => {
+                        return Ok(StreamProgress::InterruptedForForwardSeek);
+                    }
+                    SeekInterrupt::Backward => {
+                        return Ok(StreamProgress::InterruptedForBackwardSeek);
+                    }
+                    SeekInterrupt::None => {}
                 }
             }
             item = stream.next() => {
@@ -361,45 +479,28 @@ async fn stream_from_offset(
                     Some(Ok(bytes)) => {
                         net_elapsed += read_started.elapsed();
                         net_bytes += bytes.len() as u64;
-                        if net_bytes >= chunk_size as u64 {
+                        if net_bytes >= THROUGHPUT_MIN_SAMPLE_BYTES {
                             throughput.record_transfer(net_bytes, net_elapsed);
                             net_bytes = 0;
                             net_elapsed = Duration::ZERO;
                         }
                         buffer.extend_from_slice(&bytes);
-                        while buffer.len() >= chunk_size {
-                            let chunk_data: Vec<u8> = buffer.drain(..chunk_size).collect();
-                            let data_len = chunk_data.len();
-                            chunks_since_persist += 1;
-                            let persist = chunks_since_persist >= META_PERSIST_INTERVAL_CHUNKS;
-                            if persist {
-                                chunks_since_persist = 0;
-                            }
-                            write_chunk_blocking(shared, current_chunk_idx, chunk_data, persist).await?;
-                            let chunk_elapsed_ms = chunk_started.elapsed().as_secs_f64() * 1000.0;
-                            if current_chunk_idx == 0 {
-                                info!(
-                                    chunk_idx = current_chunk_idx,
-                                    bytes = data_len,
-                                    initial_chunk_ms = stream_started.elapsed().as_secs_f64() * 1000.0,
-                                    "Audio cache initial chunk buffered"
-                                );
-                            }
-                            trace!(
-                                chunk_idx = current_chunk_idx,
-                                bytes = data_len,
-                                chunk_elapsed_ms,
-                                "Audio cache chunk written"
-                            );
-                            current_chunk_idx += 1;
-                            chunk_started = Instant::now();
-                        }
+                        flush_full_chunks(
+                            shared,
+                            &mut buffer,
+                            chunk_size,
+                            &mut current_chunk_idx,
+                            &mut chunks_since_persist,
+                            stream_started,
+                            &mut chunk_started,
+                        )
+                        .await?;
                     }
                     Some(Err(err)) => {
                         return Err(IoError::other(format!("Stream read error: {err}")));
                     }
                     None => {
-                        if net_bytes > 0 {
+                        if net_bytes >= THROUGHPUT_MIN_SAMPLE_BYTES {
                             throughput.record_transfer(net_bytes, net_elapsed);
                         }
                         if !buffer.is_empty() {

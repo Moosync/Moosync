@@ -216,7 +216,14 @@ impl FromPreferenceValue for Vec<StatusDot> {
     }
 }
 
+pub struct PreferenceKeySpec {
+    pub item: &'static LazyLock<PreferenceItem>,
+    pub internal: bool,
+}
+
 macro_rules! define_preferences {
+    (@internal $val:expr) => { $val };
+    (@internal) => { false };
     ($(
         $NAME:ident = $key:literal => {
             type: $pref_type:ident,
@@ -230,6 +237,7 @@ macro_rules! define_preferences {
             $(, default_list: [$($default_item:literal),* $(,)?])?
             $(, options: [$(($opt_id:literal, $opt_label:literal)),* $(,)?])?
             $(, platform: $platform:ident)?
+            $(, internal: $internal:expr)?
             $(,)?
         };
     )*) => {
@@ -245,6 +253,31 @@ macro_rules! define_preferences {
                     }
                 )*
                 _ => PreferencePlatform::All,
+            }
+        }
+
+        pub const ALL_PREFERENCES: &[PreferenceKeySpec] = &[
+            $(
+                PreferenceKeySpec {
+                    item: &$NAME,
+                    internal: define_preferences!(@internal $($internal)?),
+                },
+            )*
+        ];
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        pub fn find_preference_key(id: &str) -> Option<&'static PreferenceKeySpec> {
+            match id {
+                $(
+                    $key => {
+                        const SPEC: PreferenceKeySpec = PreferenceKeySpec {
+                            item: &$NAME,
+                            internal: define_preferences!(@internal $($internal)?),
+                        };
+                        Some(&SPEC)
+                    }
+                )*
+                _ => None,
             }
         }
 
@@ -465,6 +498,7 @@ define_preferences! {
         placeholder: "https://example.com/manifest.json",
         validation: "^https?://.+",
         default_list: ["https://github.com/Moosync/moosync-exts/releases/latest/download/manifest.pb"],
+        internal: true,
     };
     THEME_REGISTRIES = "theme_registries" => {
         type: TextArrayInput,
@@ -877,4 +911,82 @@ define_preferences! {
         subtitle: "Fetch open-source similar tracks and audio features on the fly",
         default_bool: true,
     };
+    WIDEVINE_CDM_PATH = "widevine_cdm_path" => {
+        type: TextInputGroup,
+        title: "Widevine CDM Library Path",
+        subtitle: "Optional custom path to the Widevine CDM shared library",
+        default_string: "",
+    };
+}
+
+pub const LOG_COMPONENT_PREFS: &[(&str, &LazyLock<PreferenceItem>)] = &[
+    ("slint_app", &LOG_COMPONENT_SLINT_APP),
+    ("state_manager", &LOG_COMPONENT_STATE_MANAGER),
+    ("player", &LOG_COMPONENT_PLAYER),
+    ("database", &LOG_COMPONENT_DATABASE),
+    ("extensions", &LOG_COMPONENT_EXTENSIONS),
+    ("file_scanner", &LOG_COMPONENT_FILE_SCANNER),
+    ("cache", &LOG_COMPONENT_CACHE),
+    ("mpris", &LOG_COMPONENT_MPRIS),
+    ("themes", &LOG_COMPONENT_THEMES),
+    ("preferences", &LOG_COMPONENT_PREFERENCES),
+    ("spotify_player", &LOG_COMPONENT_SPOTIFY_PLAYER),
+    ("oauth", &LOG_COMPONENT_OAUTH),
+    ("types", &LOG_COMPONENT_TYPES),
+    ("logging", &LOG_COMPONENT_LOGGING),
+];
+
+#[derive(Debug, PartialEq)]
+pub enum PreferenceKeyTarget<'a> {
+    Builtin(&'static PreferenceItem),
+    Extension {
+        full_key: &'a str,
+        package_name: &'a str,
+        preference_key: &'a str,
+    },
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn is_logging_key(key: &str) -> bool {
+    key == LOG_LEVEL.id
+        || key == LOG_CUSTOM_FILTER.id
+        || key == TRACY_PROFILING.id
+        || LOG_COMPONENT_PREFS
+            .iter()
+            .any(|(_, preference)| preference.id == key)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn format_extension_preference_key(package_name: &str, preference_key: &str) -> String {
+    format!("ext:{package_name}:{preference_key}")
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn parse_extension_preference_key(key: &str) -> Option<(&str, &str)> {
+    let rest = key.strip_prefix("ext:")?;
+    let (package_name, preference_key) = rest.split_once(':')?;
+    if package_name.is_empty() || preference_key.is_empty() {
+        return None;
+    }
+    Some((package_name, preference_key))
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn resolve_user_preference_key(key: &str) -> Result<PreferenceKeyTarget<'_>, String> {
+    if let Some(specification) = find_preference_key(key) {
+        if specification.internal {
+            return Err(format!(
+                "Preference '{key}' is internal and cannot be managed as a user setting"
+            ));
+        }
+        return Ok(PreferenceKeyTarget::Builtin(specification.item));
+    }
+    if let Some((package_name, preference_key)) = parse_extension_preference_key(key) {
+        return Ok(PreferenceKeyTarget::Extension {
+            full_key: key,
+            package_name,
+            preference_key,
+        });
+    }
+    Err(format!("Unknown preference key '{key}'"))
 }

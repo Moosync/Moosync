@@ -1,10 +1,15 @@
 use std::sync::Arc;
 
+use cache::{CacheCrypto, CacheError};
 use database::Database;
 use file_scanner::ScannerHolder;
 use lan_sync::LanSyncService;
+use logging::LogController;
 use player::PlayerHandler;
-use preferences::preferences::PreferenceConfig;
+use preferences::{
+    PreferenceConfig,
+    keys::{LOG_COMPONENT_PREFS, LOG_CUSTOM_FILTER, LOG_LEVEL, PreferenceItemExt, TRACY_PROFILING},
+};
 use tokio::runtime::Handle;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
@@ -31,8 +36,6 @@ mod lib_test;
 mod network_test;
 #[cfg(test)]
 mod oauth_test;
-#[cfg(test)]
-mod reply_handler_test;
 
 plugin_macro::generate_plugin_system!(
     preferences::preferences::PreferenceConfig,
@@ -57,6 +60,24 @@ pub struct StateManager {
 
     runtime: Handle,
     pub hooks: Arc<tokio::sync::Mutex<Vec<Arc<dyn hooks::Hook>>>>,
+}
+
+struct PreferenceCacheCrypto(Arc<PreferenceConfig>);
+
+impl CacheCrypto for PreferenceCacheCrypto {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        self.0
+            .encrypt_bytes(plaintext)
+            .map_err(|err| CacheError::Crypto(err.to_string()))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        self.0
+            .decrypt_bytes(ciphertext)
+            .map_err(|err| CacheError::Crypto(err.to_string()))
+    }
 }
 
 impl StateManager {
@@ -146,6 +167,9 @@ impl StateManager {
         let mut plugins = PluginRegistry::new();
         init_all_plugins(&mut plugins, &context);
         cache::set_backend(plugins.get::<Database>());
+        cache::set_crypto(Arc::new(PreferenceCacheCrypto(
+            plugins.get::<PreferenceConfig>(),
+        )));
 
         let interceptors = Interceptors::default();
         let runtime = Handle::current();
@@ -204,6 +228,46 @@ impl StateManager {
             if let Err(e) = hook.on_delayed_startup(self).await {
                 tracing::error!("Hook on_delayed_startup error: {:?}", e);
             }
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sync_logging_preferences(&self) {
+        let preferences = self.get_preference_config();
+        let global_level = preferences
+            .load(&LOG_LEVEL)
+            .value::<String>()
+            .unwrap_or_else(|| "info".to_string());
+        let custom_filter = preferences
+            .load(&LOG_CUSTOM_FILTER)
+            .value::<String>()
+            .unwrap_or_default();
+        let component_levels: Vec<(&str, String)> = LOG_COMPONENT_PREFS
+            .iter()
+            .map(|(crate_name, preference)| {
+                let level = preferences
+                    .load(preference)
+                    .value::<String>()
+                    .unwrap_or_else(|| "inherit".to_string());
+                (*crate_name, level)
+            })
+            .collect();
+        let component_refs: Vec<(&str, &str)> = component_levels
+            .iter()
+            .map(|(name, level)| (*name, level.as_str()))
+            .collect();
+        let filter =
+            LogController::build_env_filter_string(&global_level, &component_refs, &custom_filter);
+        let controller = self.get_log_controller();
+        if let Err(error) = controller.set_log_level(&filter) {
+            tracing::error!("Failed to apply log filter '{}': {}", filter, error);
+        }
+        let tracy_enabled = preferences
+            .load(&TRACY_PROFILING)
+            .value::<bool>()
+            .unwrap_or(false);
+        if let Err(error) = controller.set_tracy_profiling(tracy_enabled) {
+            tracing::error!("Failed to sync Tracy profiling state: {}", error);
         }
     }
 

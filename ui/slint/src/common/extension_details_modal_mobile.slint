@@ -34,6 +34,11 @@ export component ExtensionDetailsModalMobile inherits Rectangle {
         if scope == ProviderScope.player_data_events { return @tr("Player Data Events"); }
         if scope == ProviderScope.player_provider { return @tr("Player Provider"); }
         if scope == ProviderScope.analytics { return @tr("Analytics"); }
+        if scope == ProviderScope.player_controls { return @tr("Player Controls"); }
+        if scope == ProviderScope.library_controls { return @tr("Library Controls"); }
+        if scope == ProviderScope.provider_access { return @tr("Provider Access"); }
+        if scope == ProviderScope.account_management { return @tr("Account Management"); }
+        if scope == ProviderScope.settings_controls { return @tr("Settings Controls"); }
         return @tr("Provider");
     }
 

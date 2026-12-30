@@ -29,7 +29,7 @@ use super::{
         OutputSink, RodioPlayerContext, SinkHealth, handle_stream_error, is_fatal_stream_error,
     },
 };
-use crate::error::PlayerError;
+use crate::{error::PlayerError, rodio::prefetch::PrefetchedTrack, source::ValidSrc};
 
 #[tracing::instrument(level = "debug", skip_all)]
 fn build_context_with_unpolled_player(
@@ -235,4 +235,65 @@ async fn test_seek_succeeds_on_healthy_active_player() {
 
     assert!(seek_res.is_ok(), "got {seek_res:?}");
     assert!(has_active_player);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_source_reuses_matching_prefetched_track() {
+    let ctx = RodioPlayerContext::new();
+    let sample_rate = NonZero::new(48000).unwrap();
+    let channels = NonZero::new(2).unwrap();
+    let (events_tx, _events_rx) = unbounded_channel();
+    let track = PrefetchedTrack {
+        src_key: "https://example.com/prefetched.mp3".to_string(),
+        source: Box::new(SamplesBuffer::new(channels, sample_rate, vec![0.0_f32; 64])),
+        total_duration: None,
+        events_tx,
+    };
+    let generation = ctx.pipeline.prefetch.generation();
+    assert!(ctx.pipeline.prefetch.store_if_current(generation, track));
+
+    let result = ctx
+        .resolve_source_for_src(
+            ValidSrc::new_url("https://example.com/prefetched.mp3"),
+            48000,
+        )
+        .await;
+    let remaining = ctx.pipeline.prefetch.take();
+
+    assert!(result.is_ok());
+    let (_, resolved_rate, resolved_channels) = result.unwrap();
+    assert_eq!(resolved_rate, 48000);
+    assert_eq!(resolved_channels, 2);
+    assert!(remaining.is_none());
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_source_clears_mismatched_prefetched_track() {
+    let ctx = RodioPlayerContext::new();
+    let sample_rate = NonZero::new(48000).unwrap();
+    let channels = NonZero::new(2).unwrap();
+    let (events_tx, _events_rx) = unbounded_channel();
+    let track = PrefetchedTrack {
+        src_key: "https://example.com/other.mp3".to_string(),
+        source: Box::new(SamplesBuffer::new(channels, sample_rate, vec![0.0_f32; 64])),
+        total_duration: None,
+        events_tx,
+    };
+    let generation = ctx.pipeline.prefetch.generation();
+    assert!(ctx.pipeline.prefetch.store_if_current(generation, track));
+
+    let result = ctx
+        .resolve_source_for_src(
+            ValidSrc::Path(std::path::PathBuf::from("/nonexistent/audio.mp3")),
+            48000,
+        )
+        .await;
+    let remaining = ctx.pipeline.prefetch.take();
+
+    assert!(result.is_err());
+    assert!(remaining.is_none());
 }

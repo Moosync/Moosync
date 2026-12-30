@@ -1,15 +1,15 @@
 use std::{sync::Arc, time::Duration};
 
-use database::Database;
+use database::{Database, analytics::PlaybackSessionRecord};
 use preferences::{PreferenceConfig, context::Keyring};
-use songs_proto::moosync::types::{InnerSong, Playlist, Song, SongType};
+use songs_proto::moosync::types::{InnerSong, PlaybackSource, Playlist, Song, SongType};
 use tempdir::TempDir;
 use tokio::{runtime::Handle, time::sleep};
 use tracing_test::traced_test;
 
 use crate::{
     protocol::{EntityKey, EntityKind},
-    store::{SyncStore, is_syncable_preference, song_key},
+    store::{SyncStore, is_syncable_preference, song_key, source_from_peer},
 };
 
 struct FixedKeyring(u8);
@@ -320,9 +320,18 @@ async fn history_moves_into_receiver_analytics() {
     let a = device(1).await;
     let b = device(2).await;
     let played = song("Stream", SongType::Url, None, None);
-    a.db.record_playback_session(&played, 1_700_000_000_000, 90.0, true, false)
-        .await
-        .unwrap();
+    a.db.record_playback_session(PlaybackSessionRecord {
+        song: &played,
+        started_at: 1_700_000_000_000,
+        listened_seconds: 90.0,
+        completed: true,
+        skipped: false,
+        source: PlaybackSource::Search,
+        session_id: None,
+        replayed: false,
+    })
+    .await
+    .unwrap();
     let (manifest, _) = a.store.manifest_for("b", 0).await.unwrap();
     let history_key = manifest
         .iter()
@@ -409,4 +418,13 @@ async fn queue_song_resolution() {
     );
     assert!(missing.is_none());
     assert!(streamed.is_some());
+}
+
+#[test]
+fn source_from_peer_maps_legacy_labels() {
+    assert_eq!(source_from_peer(Some("genre")), PlaybackSource::Manual);
+    assert_eq!(source_from_peer(Some("song_radio")), PlaybackSource::Manual);
+    assert_eq!(source_from_peer(Some("autoplay")), PlaybackSource::Autoplay);
+    assert_eq!(source_from_peer(Some("mystery")), PlaybackSource::Unknown);
+    assert_eq!(source_from_peer(None), PlaybackSource::Unknown);
 }

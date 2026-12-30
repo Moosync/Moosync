@@ -5,7 +5,7 @@ use std::sync::{
 
 use extensions_proto::moosync::types::player_event::Event;
 use player_proto::moosync::types::{PlayerData, RepeatMode};
-use songs_proto::moosync::types::{InnerSong, Song};
+use songs_proto::moosync::types::{InnerSong, PlaybackSource, PlaybackUrl, Song};
 
 use crate::{
     context::{DummyPersistContext, PersistContext},
@@ -152,4 +152,145 @@ fn test_player_data_state_autoplay_queue_get_and_set_persists() {
             .len(),
         2
     );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_update_prefetched_playback_url_updates_queue_and_autoplay_and_persists() {
+    let persisted_count = Arc::new(AtomicUsize::new(0));
+    let last_persisted = Arc::new(Mutex::new(None));
+    let state = PlayerDataState::new(Box::new(RecordingPersistContext {
+        initial: PlayerData {
+            song_queue: vec![make_song("q1")],
+            autoplay_queue: vec![make_song("a1")],
+            ..Default::default()
+        },
+        persisted_count: Arc::clone(&persisted_count),
+        last_persisted: Arc::clone(&last_persisted),
+    }));
+    let q_pb = PlaybackUrl {
+        url: "https://example.com/q1.mp3".to_string(),
+        ..Default::default()
+    };
+    let a_pb = PlaybackUrl {
+        url: "https://example.com/a1.mp3".to_string(),
+        ..Default::default()
+    };
+
+    state.update_prefetched_playback_url("q1", q_pb);
+    state.update_prefetched_playback_url("a1", a_pb);
+
+    assert_eq!(persisted_count.load(Ordering::SeqCst), 2);
+    let persisted = last_persisted.lock().unwrap();
+    let persisted = persisted.as_ref().unwrap();
+    assert_eq!(
+        persisted.song_queue[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .map(|pb| pb.url.as_str()),
+        Some("https://example.com/q1.mp3")
+    );
+    assert_eq!(
+        persisted.autoplay_queue[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.playback_url.as_ref())
+            .map(|pb| pb.url.as_str()),
+        Some("https://example.com/a1.mp3")
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_update_song_in_queue_emits_metadata_updated_not_song_changed() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    state.clear_and_set(vec![make_song("q1")]);
+    let changed_count = Arc::new(AtomicUsize::new(0));
+    let metadata_count = Arc::new(AtomicUsize::new(0));
+    let changed_clone = Arc::clone(&changed_count);
+    let metadata_clone = Arc::clone(&metadata_count);
+    let _c = state.on_song_changed.listen(move |_| {
+        changed_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let _m = state.on_song_metadata_updated.listen(move |_| {
+        metadata_clone.fetch_add(1, Ordering::SeqCst);
+    });
+    let mut updated = make_song("q1");
+    updated.song.as_mut().unwrap().title = Some("Updated Title".to_string());
+
+    state.update_song_in_queue(&updated);
+
+    assert_eq!(changed_count.load(Ordering::SeqCst), 0);
+    assert_eq!(metadata_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        state.current_song().unwrap().song.unwrap().title.as_deref(),
+        Some("Updated Title")
+    );
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_playback_sources_stay_synced_across_queue_mutations() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+
+    state.clear_and_set_with_origin(vec![make_song("s1")], PlaybackSource::Playlist);
+    state.append_songs_with_origin(vec![make_song("s2")], PlaybackSource::Search);
+    state.insert_songs_next_with_origin(vec![make_song("s3")], PlaybackSource::Explore);
+    state.promote_next_song_with_origin(make_song("s4"), PlaybackSource::Autoplay);
+
+    assert_eq!(state.playback_source_at(0), PlaybackSource::Playlist);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+    assert_eq!(state.playback_source_at(2), PlaybackSource::Explore);
+    assert_eq!(state.playback_source_at(3), PlaybackSource::Search);
+
+    state.reorder(3, 0);
+    assert_eq!(state.playback_source_at(0), PlaybackSource::Search);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+
+    state.remove_at_index(0);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+
+    state.clear_except_current();
+    assert_eq!(state.queue_len(), 1);
+    assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_queue_edited_fires_only_for_user_edits() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let edit_count = Arc::new(AtomicUsize::new(0));
+    let edit_count_clone = Arc::clone(&edit_count);
+    state.on_queue_edited.listen(move |()| {
+        edit_count_clone.fetch_add(1, Ordering::SeqCst);
+    });
+
+    state.clear_and_set(vec![make_song("s1")]);
+    state.append_songs(vec![make_song("s2")]);
+    state.remove_at_index(1);
+    assert_eq!(edit_count.load(Ordering::SeqCst), 3);
+
+    state.promote_next_song_with_origin(make_song("s3"), PlaybackSource::Autoplay);
+    state.reorder(1, 0);
+    assert_eq!(edit_count.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_seed_songs_skip_passed_and_autoplay_tracks() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let seed_ids = || -> Vec<String> {
+        state
+            .autoplay_seed_songs()
+            .into_iter()
+            .filter_map(|song| song.song.and_then(|inner| inner.id))
+            .collect()
+    };
+
+    state.clear_and_set(vec![make_song("s1"), make_song("s2")]);
+    assert_eq!(seed_ids(), vec!["s1", "s2"]);
+
+    state.promote_next_song_with_origin(make_song("auto"), PlaybackSource::Autoplay);
+    assert_eq!(seed_ids(), vec!["s2"]);
 }

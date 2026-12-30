@@ -9,6 +9,7 @@ use rstest::rstest;
 use tempdir::TempDir;
 
 use crate::{
+    CacheCrypto,
     backend::CacheBackend,
     error::CacheError,
     manager::CacheManager,
@@ -17,6 +18,20 @@ use crate::{
         InstalledExtensionInfo, OrphanCacheKind,
     },
 };
+
+struct XorMockCrypto(u8);
+
+impl CacheCrypto for XorMockCrypto {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        Ok(plaintext.iter().map(|b| b ^ self.0).collect())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        Ok(ciphertext.iter().map(|b| b ^ self.0).collect())
+    }
+}
 
 #[derive(Default)]
 struct MockBackendState {
@@ -395,4 +410,58 @@ async fn test_report_tracks_thumbnails_directory() {
             .iter()
             .all(|o| o.kind != OrphanCacheKind::UntrackedDiskFile)
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_write_and_read_secure_roundtrip() {
+    let tmp = TempDir::new("moosync_cache_secure_test").unwrap();
+    let backend = Arc::new(MockCacheBackend::default());
+    let crypto = Arc::new(XorMockCrypto(0x5A));
+    let manager = CacheManager::with_crypto(tmp.path().to_path_buf(), Some(backend.clone()), crypto);
+    let path = manager.audio_cache_dir().join("track.wv");
+    let plaintext = b"widevine-license-headers";
+
+    manager
+        .write_secure(CacheCategory::AudioCache, "app", &path, plaintext)
+        .unwrap();
+    tokio::task::yield_now().await;
+    let raw_on_disk = fs::read(&path).unwrap();
+    let decrypted = manager.read_secure(&path).unwrap();
+    let entries = backend.get_disk_cache_entries().await.unwrap();
+
+    assert_ne!(raw_on_disk.as_slice(), plaintext);
+    assert_eq!(decrypted.as_deref(), Some(plaintext.as_slice()));
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].category, "audio_cache");
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_read_secure_missing_returns_none() {
+    let tmp = TempDir::new("moosync_cache_secure_missing").unwrap();
+    let crypto = Arc::new(XorMockCrypto(0x5A));
+    let manager = CacheManager::with_crypto(tmp.path().to_path_buf(), None, crypto);
+    let path = manager.audio_cache_dir().join("missing.wv");
+
+    let result = manager.read_secure(&path).unwrap();
+
+    assert!(result.is_none());
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_remove_secure_deletes_existing_file() {
+    let tmp = TempDir::new("moosync_cache_secure_remove").unwrap();
+    let crypto = Arc::new(XorMockCrypto(0x5A));
+    let manager = CacheManager::with_crypto(tmp.path().to_path_buf(), None, crypto);
+    let path = manager.audio_cache_dir().join("remove.wv");
+    manager
+        .write_secure(CacheCategory::AudioCache, "app", &path, b"secret")
+        .unwrap();
+
+    manager.remove_secure(&path).unwrap();
+
+    assert!(!path.exists());
 }

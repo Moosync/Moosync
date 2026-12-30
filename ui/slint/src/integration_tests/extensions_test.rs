@@ -1,13 +1,14 @@
 use std::time::Duration;
 
 use i_slint_backend_testing::ElementHandle;
+use preferences::keys::{EXTENSION_REGISTRIES, PreferenceItemExt};
 use slint::{ComponentHandle, LogicalPosition, Model, ModelRc, VecModel, platform::WindowEvent};
 use slint_app::{
     AlbumContentPageProps, AlbumModel, AlbumsPageProps, AllSongsPageProps, AppCallbacks, AppProps,
     ArtistContentPageProps, ArtistModel, ArtistsPageProps, ExtensionDetailsState,
     ExtensionPreferenceGroup, ExtensionsPageProps, ExtensionsPreferenceProps, MainWindow, Pages,
-    PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, PreferenceItem, PreferenceType,
-    QueuePageProps, SettingsPages, SettingsState, StatusDotColor, StatusDotItem,
+    PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, PreferenceChange, PreferenceItem,
+    PreferenceType, QueuePageProps, SettingsPages, SettingsState, StatusDotColor, StatusDotItem,
     test_utils::integration::{
         ExtensionFixture, create_test_song, get_sample_msxt_path, integration_test, wait_until,
         wait_until_async,
@@ -15,6 +16,7 @@ use slint_app::{
 };
 use songs_proto::moosync::types::{GetSongOptions, Playlist, SearchableSong};
 use state_manager::StateManager;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
 // TODO: Re-enable extension preference tests once nested preference rendering
 // in Settings > Extensions is stabilized in UI tests
@@ -1608,6 +1610,125 @@ async fn do_extension_settings_status_group_no_overflow(
     );
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
+async fn do_extension_registries_refresh_button_shows_spinner_and_disables(
+    main_window: MainWindow,
+    state_manager: StateManager,
+) {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(300))
+                .set_body_bytes(Vec::<u8>::new()),
+        )
+        .mount(&server)
+        .await;
+    let registry_url = format!("{}/manifest.pb", server.uri());
+    main_window
+        .global::<SettingsState>()
+        .set_show_settings(true);
+    main_window
+        .global::<SettingsState>()
+        .set_active_page(SettingsPages::Extensions);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_toggled(true);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_settings_active_page_changed(SettingsPages::Extensions);
+    let loaded = wait_until(|| {
+        main_window
+            .global::<ExtensionsPreferenceProps>()
+            .get_static_preferences()
+            .row_count()
+            == 1
+    })
+    .await;
+    assert!(loaded);
+    main_window
+        .global::<AppCallbacks>()
+        .invoke_preference_changed(PreferenceChange {
+            id: "extension_registries".into(),
+            value_string: registry_url.clone().into(),
+            value_bool: false,
+            value_number: 0.0,
+            value_list: ModelRc::default(),
+        });
+    let config = state_manager.get_preference_config();
+    let registry_saved = wait_until(|| {
+        config
+            .load(&EXTENSION_REGISTRIES)
+            .value::<Vec<String>>()
+            .is_some_and(|urls| urls.contains(&registry_url))
+    })
+    .await;
+    assert!(registry_saved);
+    let ready = wait_until(|| {
+        !state_manager
+            .get_extension_handler()
+            .is_fetching_remote_manifests()
+            && !main_window
+                .global::<ExtensionsPageProps>()
+                .get_is_refreshing_registries()
+            && ElementHandle::find_by_accessible_label(&main_window, "Refresh").count() == 1
+    })
+    .await;
+    assert!(ready);
+    let requests_before = server.received_requests().await.unwrap().len();
+
+    let refresh_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Refresh").collect();
+    assert_eq!(refresh_handles.len(), 1);
+    refresh_handles[0]
+        .single_click(slint::platform::PointerEventButton::Left)
+        .await;
+    let spinning = wait_until(|| {
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .count()
+            == 1
+    })
+    .await;
+    let prop_during = main_window
+        .global::<ExtensionsPageProps>()
+        .get_is_refreshing_registries();
+    let core_during = state_manager
+        .get_extension_handler()
+        .is_fetching_remote_manifests();
+    let refresh_count_during =
+        ElementHandle::find_by_accessible_label(&main_window, "Refresh").count();
+    let spinner_handles: Vec<ElementHandle> =
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .collect();
+    assert_eq!(spinner_handles.len(), 1);
+    spinner_handles[0]
+        .single_click(slint::platform::PointerEventButton::Left)
+        .await;
+    let finished = wait_until(|| {
+        !state_manager
+            .get_extension_handler()
+            .is_fetching_remote_manifests()
+            && !main_window
+                .global::<ExtensionsPageProps>()
+                .get_is_refreshing_registries()
+            && ElementHandle::find_by_accessible_label(&main_window, "Refresh").count() == 1
+    })
+    .await;
+    let requests_after = server.received_requests().await.unwrap().len();
+
+    assert!(spinning);
+    assert!(prop_during);
+    assert!(core_during);
+    assert_eq!(refresh_count_during, 0);
+    assert!(finished);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&main_window, "Refreshing extension registries")
+            .count(),
+        0
+    );
+    assert_eq!(requests_after - requests_before, 1);
+}
+
 integration_test!(
     test_playlists_extension_integration => do_playlists_extension_integration,
     test_extension_content_toggle_provider_off => do_extension_content_toggle_provider_off,
@@ -1626,4 +1747,5 @@ integration_test!(
     test_extension_playlist_context_menu => do_extension_playlist_context_menu,
     test_multiple_unsigned_extensions_sequential_approval => do_multiple_unsigned_extensions_sequential_approval,
     test_extension_settings_status_group_no_overflow => do_extension_settings_status_group_no_overflow,
+    test_extension_registries_refresh_button_shows_spinner_and_disables => do_extension_registries_refresh_button_shows_spinner_and_disables,
 );

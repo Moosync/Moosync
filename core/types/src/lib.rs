@@ -5,6 +5,7 @@ pub mod player;
 pub mod plugin;
 pub mod preferences;
 pub mod providers;
+pub mod recommendations;
 pub mod subscription;
 pub mod ui;
 pub mod window;
@@ -15,6 +16,8 @@ mod debounce_test;
 mod lib_test;
 #[cfg(test)]
 mod plugin_test;
+#[cfg(test)]
+mod recommendations_test;
 #[cfg(test)]
 mod subscription_test;
 

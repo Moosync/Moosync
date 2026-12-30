@@ -78,8 +78,8 @@ impl MockHostReplyHandler {
                 completed: true,
                 skipped: false,
                 replayed: false,
-                playback_origin: None,
                 song: Some(en_upbeat.clone()),
+                ..Default::default()
             },
             ListeningHistoryEntry {
                 id: 2,
@@ -90,8 +90,8 @@ impl MockHostReplyHandler {
                 completed: true,
                 skipped: false,
                 replayed: false,
-                playback_origin: None,
                 song: Some(hi_lowkey.clone()),
+                ..Default::default()
             },
             ListeningHistoryEntry {
                 id: 3,
@@ -102,8 +102,8 @@ impl MockHostReplyHandler {
                 completed: true,
                 skipped: false,
                 replayed: false,
-                playback_origin: None,
                 song: Some(ja_lofi.clone()),
+                ..Default::default()
             },
         ];
 
@@ -389,6 +389,7 @@ async fn test_wasm_recommendations_audio_ml_mode() {
         .get_recommendations(RequestedRecommendationsRequest {
             refresh: false,
             related_songs: Vec::new(),
+            ..Default::default()
         })
         .await
         .unwrap();
@@ -414,6 +415,7 @@ async fn test_wasm_recommendations_metadata_lite_toggle() {
         .get_recommendations(RequestedRecommendationsRequest {
             refresh: false,
             related_songs: Vec::new(),
+            ..Default::default()
         })
         .await
         .unwrap();

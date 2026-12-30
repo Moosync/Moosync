@@ -29,6 +29,7 @@ proto_library(
     name = "extensions_proto",
     srcs = ["extensions.proto"],
     deps = [
+        ":player_proto",
         ":preferences_proto",
         ":songs_proto",
         "@com_google_protobuf//:duration_proto",

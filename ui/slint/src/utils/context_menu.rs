@@ -1,4 +1,9 @@
-use std::{collections::HashSet, rc::Rc, sync::Arc};
+use std::{
+    collections::HashSet,
+    rc::Rc,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use database::Database;
 use extensions::{Extension, ExtensionError, ExtensionGroupExt};
@@ -9,28 +14,34 @@ use extensions_proto::moosync::types::{
 };
 use futures::StreamExt;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
-use songs_proto::moosync::types::{Album, Artist, Genre, GetSongOptions, Playlist, Song};
+use songs_proto::moosync::types::{
+    Album, Artist, Genre, GetSongOptions, PlaybackSource, Playlist, Song,
+};
 use state_manager::StateManager;
-use tracing::Instrument;
-use types::prelude::SongsExt;
+use tracing::{Instrument, error};
+use types::{prelude::SongsExt, recommendations::song_title_artist_key};
 
 use super::{
     image::load_or_fetch_image,
     lazy_model::make_lazy_song_model,
     models::IntoVec,
     navigation::{goto_album, goto_artist},
+    queue::record_playlist_adds,
 };
 use crate::{
     AlbumContentPageProps, AlbumModel, AlbumsPageProps, AppCallbacks, AppProps,
     ArtistContentPageProps, ArtistModel, ArtistsPageProps, ContextMenuItem, ContextMenuItems,
     ContextSubMenuItem, ExtensionProviderItem, GenreModel, MainWindow, Pages,
     PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, SavePlaylistState, SongModel,
+    main_content::explore_feed::remove_matching_songs,
 };
 
 pub const ACTION_ADD_TO_PLAYLIST_NEW: &str = "add_to_playlist:__new__";
 pub const PREFIX_ADD_TO_PLAYLIST: &str = "add_to_playlist:";
 pub const ACTION_ADD_TO_PLAYLIST: &str = "add_to_playlist";
 pub const ACTION_REMOVE_FROM_PLAYLIST: &str = "remove_from_playlist";
+/// Context menu action ID that permanently dismisses a recommended track.
+pub const ACTION_NOT_INTERESTED: &str = "not_interested";
 pub const PREFIX_GOTO_ALBUM: &str = "goto_album:";
 pub const PREFIX_GOTO_ARTIST: &str = "goto_artist:";
 pub const PREFIX_GOTO_NAME: &str = "name:";
@@ -44,6 +55,19 @@ pub const ACTION_PLAY_NEXT: &str = "play_next";
 pub const ACTION_CLEAR_QUEUE_AND_PLAY: &str = "clear_queue_and_play";
 pub const ACTION_ADD_TO_QUEUE: &str = "add_to_queue";
 pub const ACTION_START_SONG_RADIO: &str = "start_song_radio";
+
+/// Maps the currently active UI page to its analytics `PlaybackSource`.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn playback_source_for_page(page: Pages) -> PlaybackSource {
+    match page {
+        Pages::Explore => PlaybackSource::Explore,
+        Pages::Search => PlaybackSource::Search,
+        Pages::Playlists | Pages::PlaylistContent => PlaybackSource::Playlist,
+        Pages::Albums | Pages::AlbumContent => PlaybackSource::Album,
+        Pages::Artists | Pages::ArtistContent => PlaybackSource::Artist,
+        Pages::AllSongs | Pages::Genres | Pages::GenreContent => PlaybackSource::Manual,
+    }
+}
 
 #[derive(Clone)]
 enum ExtensionMenuRequest {
@@ -485,42 +509,56 @@ pub fn build_song_context_menu_items(
     let menu_items = main_window.global::<ContextMenuItems>();
     let mut all_items = menu_items.invoke_get_all_songs_items().into_vec();
 
-    if main_window.global::<AppProps>().get_active_page() == Pages::PlaylistContent {
-        let title = menu_items.invoke_get_remove_from_playlist_title();
-        let icon = menu_items.invoke_get_remove_icon();
-        all_items.push(make_context_menu_item(
-            ACTION_REMOVE_FROM_PLAYLIST,
-            title,
-            icon,
-        ));
+    match main_window.global::<AppProps>().get_active_page() {
+        Pages::PlaylistContent => {
+            let title = menu_items.invoke_get_remove_from_playlist_title();
+            let icon = menu_items.invoke_get_remove_icon();
+            all_items.push(make_context_menu_item(
+                ACTION_REMOVE_FROM_PLAYLIST,
+                title,
+                icon,
+            ));
+        }
+        Pages::Explore => {
+            let title = menu_items.invoke_get_not_interested_title();
+            let icon = menu_items.invoke_get_remove_icon();
+            all_items.push(make_context_menu_item(ACTION_NOT_INTERESTED, title, icon));
+        }
+        _ => {}
     }
 
     finalize_song_context_menu(main_window, &state_manager, song_models, all_items)
 }
 
-/// Builds the context menu item model for songs in the playback queue.
+/// Builds the context menu item model for songs in the playback or autoplay
+/// queue.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn build_queue_context_menu_items(
     main_window: &MainWindow,
     state_manager: StateManager,
     song_models: &ModelRc<SongModel>,
     _idx: i32,
+    is_autoplay: bool,
 ) -> ModelRc<ContextMenuItem> {
-    let all_items = main_window
-        .global::<ContextMenuItems>()
-        .invoke_get_queue_items()
-        .into_vec();
+    let menu_items = main_window.global::<ContextMenuItems>();
+    let mut all_items = menu_items.invoke_get_queue_items().into_vec();
+    if is_autoplay {
+        let title = menu_items.invoke_get_not_interested_title();
+        let icon = menu_items.invoke_get_remove_icon();
+        all_items.push(make_context_menu_item(ACTION_NOT_INTERESTED, title, icon));
+    }
 
     finalize_song_context_menu(main_window, &state_manager, song_models, all_items)
 }
 
-/// Executes a player queue action on the selected songs.
+/// Executes a player queue action on the selected songs tagged with `origin`.
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_playback_action(
     weak: &Weak<MainWindow>,
     state_manager: &StateManager,
     songs: Vec<Song>,
     action: &str,
+    origin: PlaybackSource,
 ) {
     let player = state_manager.get_player_handler();
     let count = songs.len();
@@ -529,19 +567,12 @@ async fn handle_playback_action(
         .and_then(|song| song.get_title())
         .map(|title| title.into_owned())
         .unwrap_or_default();
-    let origin = weak
-        .upgrade()
-        .map(|window| {
-            crate::playback_origin_for_page(window.global::<AppProps>().get_active_page())
-        })
-        .unwrap_or("all_songs");
     match action {
         ACTION_PLAY_NOW => {
-            player.player_data.set_playback_origin(origin);
-            player.play_now(songs).await;
+            player.play_now_with_origin(songs, origin).await;
         }
         ACTION_PLAY_NEXT => {
-            player.play_next(songs).await;
+            player.play_next_with_origin(songs, origin).await;
             if count > 0 {
                 let msg = if count == 1 && !first_title.is_empty() {
                     format!("Playing \"{first_title}\" next")
@@ -552,11 +583,10 @@ async fn handle_playback_action(
             }
         }
         ACTION_CLEAR_QUEUE_AND_PLAY => {
-            player.player_data.set_playback_origin(origin);
-            player.clear_and_play(songs).await;
+            player.clear_and_play_with_origin(songs, origin).await;
         }
         ACTION_ADD_TO_QUEUE => {
-            player.add_to_queue(songs).await;
+            player.add_to_queue_with_origin(songs, origin).await;
             if count > 0 {
                 let msg = if count == 1 && !first_title.is_empty() {
                     format!("Added \"{first_title}\" to queue")
@@ -568,6 +598,55 @@ async fn handle_playback_action(
         }
         _ => {}
     }
+}
+
+/// Permanently suppresses dismissed songs and removes them immediately from
+/// Autoplay and visible Explore tabs.
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_not_interested(
+    weak: Weak<MainWindow>,
+    state_manager: &StateManager,
+    songs: &[Song],
+) {
+    if songs.is_empty() {
+        return;
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|dur| dur.as_secs() as i64)
+        .unwrap_or(0);
+    let database = state_manager.get_database();
+    let mut dismissed_ids = HashSet::new();
+    let mut dismissed_keys = HashSet::new();
+
+    for song in songs {
+        if let Err(err) = database.set_song_feedback(song, -1, now).await {
+            error!("Failed to persist not_interested feedback: {:?}", err);
+        }
+        if let Some(id) = song.get_id().filter(|id| !id.is_empty()) {
+            dismissed_ids.insert(id.into_owned());
+        }
+        if let Some(key) = song_title_artist_key(song) {
+            dismissed_keys.insert(key);
+        }
+    }
+
+    state_manager
+        .get_recommendation_service()
+        .invalidate_cache();
+    let player_handler = state_manager.get_player_handler();
+    let removed = player_handler
+        .autoplay
+        .remove_matching(&dismissed_ids, &dismissed_keys);
+    if removed > 0 {
+        player_handler
+            .autoplay
+            .maybe_fetch(player_handler.player_data.queue_song_ids());
+    }
+
+    let _ = weak.upgrade_in_event_loop(move |window| {
+        remove_matching_songs(&window, &dismissed_ids, &dismissed_keys);
+    });
 }
 
 /// Removes the selected songs from the active playlist and refreshes the
@@ -629,15 +708,18 @@ async fn handle_remove_from_playlist(
     });
 }
 
-/// Adds the selected songs to the specified playlist in the database.
+/// Adds the selected songs to the specified playlist and records playlist-add
+/// analytics for newly inserted tracks.
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_add_to_playlist(state_manager: &StateManager, songs: &[Song], playlist_id: &str) {
-    if let Err(e) = state_manager
-        .get_database()
-        .add_to_playlist(playlist_id, songs)
-        .await
-    {
-        tracing::error!("Failed to add songs to playlist '{}': {:?}", playlist_id, e);
+    let database = state_manager.get_database();
+    match database.add_to_playlist(playlist_id, songs).await {
+        Ok(added_songs) => {
+            record_playlist_adds(&database, &added_songs).await;
+        }
+        Err(e) => {
+            error!("Failed to add songs to playlist '{}': {:?}", playlist_id, e);
+        }
     }
 }
 
@@ -921,13 +1003,15 @@ pub async fn handle_extension_context_action(state_manager: &StateManager, actio
     true
 }
 
-/// Executes a song-related action on the resolved list of songs.
+/// Executes a song-related action asynchronously with an explicit
+/// `PlaybackSource`.
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn execute_song_context_action(
+pub async fn execute_song_context_action_with_origin(
     weak: Weak<MainWindow>,
     state_manager: StateManager,
     songs: Vec<Song>,
     action: &str,
+    origin: PlaybackSource,
 ) {
     if handle_extension_context_action(&state_manager, action).await {
         return;
@@ -970,7 +1054,7 @@ pub async fn execute_song_context_action(
 
     match action {
         ACTION_PLAY_NOW | ACTION_PLAY_NEXT | ACTION_CLEAR_QUEUE_AND_PLAY | ACTION_ADD_TO_QUEUE => {
-            handle_playback_action(&weak, &state_manager, songs, action).await;
+            handle_playback_action(&weak, &state_manager, songs, action, origin).await;
         }
         ACTION_START_SONG_RADIO => {
             if let Some(seed_song) = songs.into_iter().next() {
@@ -980,24 +1064,52 @@ pub async fn execute_song_context_action(
                     .unwrap_or_else(|| "track".to_string());
                 crate::show_toast(&weak, format!("Starting Song Radio for \"{title}\"..."));
                 let player = state_manager.get_player_handler();
-                player.player_data.set_playback_origin("song_radio");
-                player.clear_and_play(vec![seed_song]).await;
+                player
+                    .clear_and_play_with_origin(vec![seed_song], PlaybackSource::Manual)
+                    .await;
             }
         }
         ACTION_REMOVE_FROM_PLAYLIST => {
             handle_remove_from_playlist(weak, state_manager, &songs).await;
         }
+        ACTION_NOT_INTERESTED => {
+            handle_not_interested(weak, &state_manager, &songs).await;
+        }
         _ => {}
     }
 }
 
-/// Dispatches a selected song context menu action to the appropriate handler.
+/// Dispatches a song context menu action using the active UI page's
+/// `PlaybackSource`.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn dispatch_song_context_action(
     main_window_weak: &Weak<MainWindow>,
     state_manager: &StateManager,
     song_models: &ModelRc<SongModel>,
     action_id: &str,
+) {
+    let origin = main_window_weak
+        .upgrade()
+        .map(|window| playback_source_for_page(window.global::<AppProps>().get_active_page()))
+        .unwrap_or(PlaybackSource::Manual);
+    dispatch_song_context_action_with_origin(
+        main_window_weak,
+        state_manager,
+        song_models,
+        action_id,
+        origin,
+    );
+}
+
+/// Dispatches a song context menu action tagged with an explicit
+/// `PlaybackSource`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn dispatch_song_context_action_with_origin(
+    main_window_weak: &Weak<MainWindow>,
+    state_manager: &StateManager,
+    song_models: &ModelRc<SongModel>,
+    action_id: &str,
+    origin: PlaybackSource,
 ) {
     let songs: Vec<Song> = song_models.into_vec().into_iter().map(Song::from).collect();
     let action = action_id.to_string();
@@ -1006,7 +1118,8 @@ pub fn dispatch_song_context_action(
 
     tokio::spawn(
         async move {
-            execute_song_context_action(weak, state_manager, songs, &action).await;
+            execute_song_context_action_with_origin(weak, state_manager, songs, &action, origin)
+                .await;
         }
         .instrument(tracing::debug_span!(
             "slint_cb_dispatch_song_context_action"
@@ -1019,6 +1132,7 @@ async fn dispatch_paginated_songs<F, Fut>(
     weak: Weak<MainWindow>,
     state_manager: StateManager,
     action: &str,
+    origin: PlaybackSource,
     mut fetch_page: F,
 ) where
     F: FnMut(Option<String>) -> Fut,
@@ -1032,10 +1146,16 @@ async fn dispatch_paginated_songs<F, Fut>(
         while let Some((songs, next_token)) = fetch_page(page_token.clone()).await {
             if !songs.is_empty() {
                 if !started && action == ACTION_PLAY_NOW {
-                    state_manager.get_player_handler().play_now(songs).await;
+                    state_manager
+                        .get_player_handler()
+                        .play_now_with_origin(songs, origin)
+                        .await;
                     started = true;
                 } else {
-                    state_manager.get_player_handler().add_to_queue(songs).await;
+                    state_manager
+                        .get_player_handler()
+                        .add_to_queue_with_origin(songs, origin)
+                        .await;
                     started = true;
                 }
             }
@@ -1061,7 +1181,7 @@ async fn dispatch_paginated_songs<F, Fut>(
         }
         page_token = Some(next);
     }
-    execute_song_context_action(weak, state_manager, all_songs, action).await;
+    execute_song_context_action_with_origin(weak, state_manager, all_songs, action, origin).await;
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1217,12 +1337,18 @@ pub fn dispatch_album_context_action(
         async move {
             if albums.len() == 1 {
                 let album = albums.into_iter().next().unwrap();
-                let sm = state_manager.clone();
-                dispatch_paginated_songs(weak, state_manager, &action, move |token| {
-                    let sm = sm.clone();
-                    let album = album.clone();
-                    async move { fetch_album_page(&sm, &album, token).await }
-                })
+                let state_manager_fetch = state_manager.clone();
+                dispatch_paginated_songs(
+                    weak,
+                    state_manager,
+                    &action,
+                    PlaybackSource::Album,
+                    move |token| {
+                        let state_manager_page = state_manager_fetch.clone();
+                        let album = album.clone();
+                        async move { fetch_album_page(&state_manager_page, &album, token).await }
+                    },
+                )
                 .await;
                 return;
             }
@@ -1243,7 +1369,14 @@ pub fn dispatch_album_context_action(
                     page_token = Some(next);
                 }
             }
-            execute_song_context_action(weak, state_manager, all_songs, &action).await;
+            execute_song_context_action_with_origin(
+                weak,
+                state_manager,
+                all_songs,
+                &action,
+                PlaybackSource::Album,
+            )
+            .await;
         }
         .instrument(tracing::debug_span!(
             "slint_cb_dispatch_album_context_action"
@@ -1296,12 +1429,18 @@ pub fn dispatch_artist_context_action(
         async move {
             if artists.len() == 1 {
                 let artist = artists.into_iter().next().unwrap();
-                let sm = state_manager.clone();
-                dispatch_paginated_songs(weak, state_manager, &action, move |token| {
-                    let sm = sm.clone();
-                    let artist = artist.clone();
-                    async move { fetch_artist_page(&sm, &artist, token).await }
-                })
+                let state_manager_fetch = state_manager.clone();
+                dispatch_paginated_songs(
+                    weak,
+                    state_manager,
+                    &action,
+                    PlaybackSource::Artist,
+                    move |token| {
+                        let state_manager_page = state_manager_fetch.clone();
+                        let artist = artist.clone();
+                        async move { fetch_artist_page(&state_manager_page, &artist, token).await }
+                    },
+                )
                 .await;
                 return;
             }
@@ -1322,7 +1461,14 @@ pub fn dispatch_artist_context_action(
                     page_token = Some(next);
                 }
             }
-            execute_song_context_action(weak, state_manager, all_songs, &action).await;
+            execute_song_context_action_with_origin(
+                weak,
+                state_manager,
+                all_songs,
+                &action,
+                PlaybackSource::Artist,
+            )
+            .await;
         }
         .instrument(tracing::debug_span!(
             "slint_cb_dispatch_artist_context_action"
@@ -1368,7 +1514,14 @@ pub fn dispatch_genre_context_action(
             for genre in genres {
                 all_songs.extend(fetch_songs_for_genre(&state_manager, genre).await);
             }
-            execute_song_context_action(weak, state_manager, all_songs, &action).await;
+            execute_song_context_action_with_origin(
+                weak,
+                state_manager,
+                all_songs,
+                &action,
+                PlaybackSource::Manual,
+            )
+            .await;
         }
         .instrument(tracing::debug_span!(
             "slint_cb_dispatch_genre_context_action"

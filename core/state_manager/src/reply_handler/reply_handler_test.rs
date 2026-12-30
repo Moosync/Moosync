@@ -1,13 +1,27 @@
-use std::{sync::Arc, time::Duration};
+use std::{fs, sync::Arc, time::Duration};
 
 use assertables::{assert_is_empty, assert_len_eq_x, assert_none, assert_ok, assert_some_eq_x};
-use extensions::{RegistryKeyStorage, ReplyHandler};
-use extensions_proto::moosync::types::{PlayerState, SystemTimeRequest};
+use extensions::{ExtensionError, MANIFEST_FILE, RegistryKeyStorage, ReplyHandler};
+use extensions_proto::moosync::types::{
+    AddToQueueRequest, DeletePlaylistRequest, ExtensionAccountDetail, ExtensionManifest,
+    ExtensionProviderScope, GetRepeatModeRequest, GetSettingRequest, ListAllAccountsRequest,
+    ListProvidersRequest, ListSettingsRequest, MoveQueueItemRequest, PlayRequest, PlaySongRequest,
+    PlayerState, RemoveFromPlaylistRequest, RemoveFromQueueRequest, RenamePlaylistRequest,
+    ResetSettingRequest, ScopePermission, SeekRequest, SetRepeatRequest, SetSettingRequest,
+    SetVolumeRequest, SystemTimeRequest, TriggerScanRequest,
+};
+use player_proto::moosync::types::RepeatMode;
+use preferences::keys::{ALL_PREFERENCES, LOG_LEVEL};
+use preferences_proto::moosync::types::{
+    PreferenceItem, PreferenceType, PreferenceValue, preference_value::Value as PreferenceRawValue,
+};
+use prost::Message;
 use rstest::{fixture, rstest};
 use songs_proto::moosync::types::{
     Album, GetSongOptions, InnerSong, Playlist, SearchableSong, Song,
 };
 use tempdir::TempDir;
+use tokio::time::{Instant, sleep};
 use tracing_test::traced_test;
 use types::{plugin::PluginContext, prelude::SongsExt};
 
@@ -778,4 +792,512 @@ async fn test_reply_handler_get_network_status(
 
     assert_ok!(result.as_ref());
     assert_eq!(result.unwrap().is_online, expected);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn install_test_extension(
+    state_manager: &StateManager,
+    package_name: &str,
+    scopes: Vec<ScopePermission>,
+) {
+    let extension_handler = state_manager.get_extension_handler();
+    let extension_dir = extension_handler.extensions_dir.join(package_name);
+    fs::create_dir_all(&extension_dir).unwrap();
+    let manifest = ExtensionManifest {
+        moosync_extension: true,
+        package_name: package_name.to_string(),
+        display_name: package_name.to_string(),
+        version: "1.0.0".to_string(),
+        extension_entry: "main.wasm".to_string(),
+        scopes,
+        ..Default::default()
+    };
+    let manifest_path = extension_dir.join(MANIFEST_FILE);
+    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
+    fs::write(
+        extension_dir.join("main.wasm"),
+        [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00],
+    )
+    .unwrap();
+    extension_handler
+        .load_extension(&manifest_path, true)
+        .await
+        .unwrap();
+    let extension = extension_handler.get_extension(package_name).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !extension.get_extension_detail().has_started && Instant::now() < deadline {
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(extension.get_extension_detail().has_started);
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_player_controls_scope_and_operations(reply_context: TestReplyContext) {
+    let TestReplyContext { handler, sm, .. } = reply_context;
+    sm.get_extension_handler()
+        .set_reply_handler(Arc::new(StateReplyHandler::new(sm.clone())));
+    install_test_extension(&sm, "app.test.no_ctrl", vec![]).await;
+    install_test_extension(
+        &sm,
+        "app.test.ctrl",
+        vec![ScopePermission {
+            scope: ExtensionProviderScope::PlayerControls as i32,
+            justification: "Remote control".to_string(),
+        }],
+    )
+    .await;
+
+    let denied = tokio::task::spawn_blocking({
+        let handler_clone = StateReplyHandler::new(sm.clone());
+        move || handler_clone.play("app.test.no_ctrl", PlayRequest {})
+    })
+    .await
+    .unwrap();
+    assert!(matches!(denied, Err(ExtensionError::MissingScope { .. })));
+
+    let song_a = Song {
+        song: Some(InnerSong {
+            id: Some("other.provider:song_a".to_string()),
+            extension: Some("other.provider".to_string()),
+            title: Some("Track A".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let song_b = Song {
+        song: Some(InnerSong {
+            id: Some("other.provider:song_b".to_string()),
+            extension: Some("other.provider".to_string()),
+            title: Some("Track B".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let repeat_res = tokio::task::spawn_blocking(move || {
+        handler
+            .set_repeat(
+                "app.test.ctrl",
+                SetRepeatRequest {
+                    repeat_mode: RepeatMode::RepeatInfinite as i32,
+                },
+            )
+            .unwrap();
+        let repeat = handler
+            .get_repeat_mode("app.test.ctrl", GetRepeatModeRequest {})
+            .unwrap();
+        handler
+            .play_song(
+                "app.test.ctrl",
+                PlaySongRequest {
+                    songs: vec![song_a],
+                    clear_queue: true,
+                },
+            )
+            .unwrap();
+        handler
+            .add_to_queue(
+                "app.test.ctrl",
+                AddToQueueRequest {
+                    songs: vec![song_b],
+                },
+            )
+            .unwrap();
+        handler
+            .move_queue_item(
+                "app.test.ctrl",
+                MoveQueueItemRequest {
+                    from_index: 1,
+                    to_index: 0,
+                },
+            )
+            .unwrap();
+        let bad_seek = handler.seek("app.test.ctrl", SeekRequest { position: -1.0 });
+        let bad_vol = handler.set_volume("app.test.ctrl", SetVolumeRequest { volume: 150.0 });
+        let bad_remove =
+            handler.remove_from_queue("app.test.ctrl", RemoveFromQueueRequest { index: 99 });
+        (repeat, bad_seek, bad_vol, bad_remove)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(repeat_res.0.repeat_mode, RepeatMode::RepeatInfinite as i32);
+    assert!(repeat_res.1.is_err());
+    assert!(repeat_res.2.is_err());
+    assert!(repeat_res.3.is_err());
+    let queue = sm.get_player_handler().player_data.get_queue();
+    assert_len_eq_x!(&queue, 2);
+    assert_eq!(
+        queue[0].song.as_ref().and_then(|s| s.extension.as_deref()),
+        Some("other.provider")
+    );
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_library_controls_scope_and_operations(reply_context: TestReplyContext) {
+    let TestReplyContext {
+        _temp_dir,
+        handler,
+        sm,
+    } = reply_context;
+    let scanner = sm.get_scanner_holder();
+    scanner.set_scan_dirs(vec![_temp_dir.path().to_path_buf()]);
+    scanner.set_thumbnail_dir(_temp_dir.path().to_path_buf());
+    scanner.set_on_song(|_, _| async {});
+    scanner.set_on_playlist(|_| async {});
+    sm.get_extension_handler()
+        .set_reply_handler(Arc::new(StateReplyHandler::new(sm.clone())));
+    install_test_extension(&sm, "app.test.no_lib", vec![]).await;
+    install_test_extension(
+        &sm,
+        "app.test.lib",
+        vec![ScopePermission {
+            scope: ExtensionProviderScope::LibraryControls as i32,
+            justification: "Manage library".to_string(),
+        }],
+    )
+    .await;
+
+    let denied = tokio::task::spawn_blocking({
+        let handler_clone = StateReplyHandler::new(sm.clone());
+        move || {
+            handler_clone.delete_playlist(
+                "app.test.no_lib",
+                DeletePlaylistRequest {
+                    playlist_id: "missing".to_string(),
+                },
+            )
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(denied, Err(ExtensionError::MissingScope { .. })));
+
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("lib_song_1".to_string()),
+            title: Some("Lib Song".to_string()),
+            path: Some("/music/lib_song_1.mp3".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let playlist = Playlist {
+        playlist_name: "Initial".to_string(),
+        ..Default::default()
+    };
+
+    let (playlist_id, scan_result) = tokio::task::spawn_blocking(move || {
+        let playlist_id = handler.add_playlist("app.test.lib", playlist).unwrap();
+        handler
+            .add_to_playlist("app.test.lib", playlist_id.clone(), vec![song])
+            .unwrap();
+        handler
+            .rename_playlist(
+                "app.test.lib",
+                RenamePlaylistRequest {
+                    playlist_id: playlist_id.clone(),
+                    name: "Renamed".to_string(),
+                },
+            )
+            .unwrap();
+        let after_rename = handler
+            .get_playlists(
+                "app.test.lib",
+                Playlist {
+                    playlist_id: Some(playlist_id.clone()),
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap();
+        assert_eq!(after_rename[0].playlist_name, "Renamed");
+        handler
+            .remove_from_playlist(
+                "app.test.lib",
+                RemoveFromPlaylistRequest {
+                    playlist_id: playlist_id.clone(),
+                    song_ids: vec!["lib_song_1".to_string()],
+                },
+            )
+            .unwrap();
+        let scan_result = handler.trigger_scan("app.test.lib", TriggerScanRequest {});
+        handler
+            .delete_playlist(
+                "app.test.lib",
+                DeletePlaylistRequest {
+                    playlist_id: playlist_id.clone(),
+                },
+            )
+            .unwrap();
+        let after_delete = handler
+            .get_playlists(
+                "app.test.lib",
+                Playlist {
+                    playlist_id: Some(playlist_id.clone()),
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap();
+        assert_is_empty!(&after_delete);
+        (playlist_id, scan_result)
+    })
+    .await
+    .unwrap();
+
+    assert!(!playlist_id.is_empty());
+    assert_ok!(scan_result);
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_provider_and_account_scopes_and_listing(
+    reply_context: TestReplyContext,
+) {
+    let TestReplyContext { handler, sm, .. } = reply_context;
+    sm.get_extension_handler()
+        .set_reply_handler(Arc::new(StateReplyHandler::new(sm.clone())));
+    install_test_extension(&sm, "app.test.basic", vec![]).await;
+    install_test_extension(
+        &sm,
+        "app.test.searcher",
+        vec![ScopePermission {
+            scope: ExtensionProviderScope::Search as i32,
+            justification: "Search".to_string(),
+        }],
+    )
+    .await;
+    install_test_extension(
+        &sm,
+        "app.test.manager",
+        vec![
+            ScopePermission {
+                scope: ExtensionProviderScope::ProviderAccess as i32,
+                justification: "Providers".to_string(),
+            },
+            ScopePermission {
+                scope: ExtensionProviderScope::AccountManagement as i32,
+                justification: "Accounts".to_string(),
+            },
+        ],
+    )
+    .await;
+
+    let account = ExtensionAccountDetail {
+        id: "search_acc".to_string(),
+        package_name: "app.test.searcher".to_string(),
+        name: "Searcher".to_string(),
+        logged_in: true,
+        ..Default::default()
+    };
+
+    let (denied_providers, denied_accounts, all_providers, search_providers, accounts) =
+        tokio::task::spawn_blocking(move || {
+            handler.set_account("app.test.searcher", account).unwrap();
+            let denied_providers =
+                handler.list_providers("app.test.basic", ListProvidersRequest { scope: None });
+            let denied_accounts =
+                handler.list_all_accounts("app.test.basic", ListAllAccountsRequest {});
+            let all_providers = handler
+                .list_providers("app.test.manager", ListProvidersRequest { scope: None })
+                .unwrap();
+            let search_providers = handler
+                .list_providers(
+                    "app.test.manager",
+                    ListProvidersRequest {
+                        scope: Some(ExtensionProviderScope::Search as i32),
+                    },
+                )
+                .unwrap();
+            let accounts = handler
+                .list_all_accounts("app.test.manager", ListAllAccountsRequest {})
+                .unwrap();
+            (
+                denied_providers,
+                denied_accounts,
+                all_providers,
+                search_providers,
+                accounts,
+            )
+        })
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        denied_providers,
+        Err(ExtensionError::MissingScope { .. })
+    ));
+    assert!(matches!(
+        denied_accounts,
+        Err(ExtensionError::MissingScope { .. })
+    ));
+    assert_len_eq_x!(&all_providers.providers, 3);
+    assert_len_eq_x!(&search_providers.providers, 1);
+    assert_eq!(search_providers.providers[0].key, "app.test.searcher");
+    assert_len_eq_x!(&accounts.accounts, 1);
+    assert_eq!(accounts.accounts[0].id, "search_acc");
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_settings_controls_validation_and_extension_prefs(
+    reply_context: TestReplyContext,
+) {
+    let TestReplyContext { handler, sm, .. } = reply_context;
+    sm.get_extension_handler()
+        .set_reply_handler(Arc::new(StateReplyHandler::new(sm.clone())));
+    install_test_extension(&sm, "app.test.no_settings", vec![]).await;
+    install_test_extension(
+        &sm,
+        "app.test.settings",
+        vec![ScopePermission {
+            scope: ExtensionProviderScope::SettingsControls as i32,
+            justification: "Manage settings".to_string(),
+        }],
+    )
+    .await;
+
+    let internal_key = ALL_PREFERENCES
+        .iter()
+        .find(|specification| specification.internal)
+        .map(|specification| specification.item.id.clone())
+        .expect("at least one internal preference exists");
+    let extension_key = "ext:app.test.settings:enabled".to_string();
+    let log_level_key = LOG_LEVEL.id.clone();
+
+    let result = tokio::task::spawn_blocking(move || {
+        handler
+            .register_user_preference(
+                "app.test.settings",
+                vec![PreferenceItem {
+                    id: "enabled".to_string(),
+                    title: "Enabled".to_string(),
+                    pref_type: PreferenceType::ToggleGroup as i32,
+                    ..Default::default()
+                }],
+            )
+            .unwrap();
+        let denied = handler.list_settings("app.test.no_settings", ListSettingsRequest {});
+        let listed = handler
+            .list_settings("app.test.settings", ListSettingsRequest {})
+            .unwrap();
+        let internal_rejected =
+            handler.get_setting("app.test.settings", GetSettingRequest { key: internal_key });
+        let unknown_rejected = handler.get_setting(
+            "app.test.settings",
+            GetSettingRequest {
+                key: "unknown.secret.key".to_string(),
+            },
+        );
+        let before_save = handler
+            .get_setting(
+                "app.test.settings",
+                GetSettingRequest {
+                    key: extension_key.clone(),
+                },
+            )
+            .unwrap();
+        let bad_ext_type = handler.set_setting(
+            "app.test.settings",
+            SetSettingRequest {
+                key: extension_key.clone(),
+                value: Some(PreferenceValue {
+                    value: Some(PreferenceRawValue::StringValue("not-a-bool".to_string())),
+                }),
+            },
+        );
+        handler
+            .set_setting(
+                "app.test.settings",
+                SetSettingRequest {
+                    key: extension_key.clone(),
+                    value: Some(PreferenceValue {
+                        value: Some(PreferenceRawValue::BoolValue(true)),
+                    }),
+                },
+            )
+            .unwrap();
+        let after_save = handler
+            .get_setting(
+                "app.test.settings",
+                GetSettingRequest {
+                    key: extension_key.clone(),
+                },
+            )
+            .unwrap();
+        let bad_option = handler.set_setting(
+            "app.test.settings",
+            SetSettingRequest {
+                key: log_level_key.clone(),
+                value: Some(PreferenceValue {
+                    value: Some(PreferenceRawValue::StringValue("invalid_level".to_string())),
+                }),
+            },
+        );
+        handler
+            .set_setting(
+                "app.test.settings",
+                SetSettingRequest {
+                    key: log_level_key.clone(),
+                    value: Some(PreferenceValue {
+                        value: Some(PreferenceRawValue::StringValue("debug".to_string())),
+                    }),
+                },
+            )
+            .unwrap();
+        handler
+            .reset_setting(
+                "app.test.settings",
+                ResetSettingRequest { key: log_level_key },
+            )
+            .unwrap();
+        (
+            denied,
+            listed,
+            internal_rejected,
+            unknown_rejected,
+            before_save,
+            bad_ext_type,
+            after_save,
+            bad_option,
+        )
+    })
+    .await
+    .unwrap();
+
+    assert!(matches!(result.0, Err(ExtensionError::MissingScope { .. })));
+    assert!(
+        result
+            .1
+            .settings
+            .iter()
+            .any(|item| item.id == "ext:app.test.settings:enabled")
+    );
+    assert!(result.2.is_err());
+    assert!(result.3.is_err());
+    assert_eq!(
+        result.4.setting.as_ref().map(|item| item.pref_type),
+        Some(PreferenceType::ToggleGroup as i32)
+    );
+    assert!(result.5.is_err());
+    assert_eq!(
+        result
+            .6
+            .setting
+            .as_ref()
+            .and_then(|item| item.value.as_ref())
+            .and_then(|value| value.value.as_ref()),
+        Some(&PreferenceRawValue::BoolValue(true))
+    );
+    assert!(result.7.is_err());
 }

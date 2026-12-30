@@ -509,7 +509,11 @@ fn apply_song_filters(
     }
     if let Some(v) = song.show_in_library {
         push_cond(qb, has_where, joiner);
-        qb.push("a.show_in_library = ").push_bind(v);
+        if v {
+            qb.push("COALESCE(a.show_in_library, 1) != 0");
+        } else {
+            qb.push("a.show_in_library = 0");
+        }
     }
 }
 

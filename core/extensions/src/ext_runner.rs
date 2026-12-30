@@ -98,12 +98,22 @@ impl ExtensionHandlerInner {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn remove_pending_by_package(&self, package_name: &str) {
-        self.pending_unsigned
-            .lock()
-            .unwrap()
-            .retain(|u| u.manifest.package_name != package_name);
+    pub(crate) fn remove_pending_by_package(
+        &self,
+        package_name: &str,
+    ) -> Option<UnsignedExtension> {
+        let mut removed = None;
+        self.pending_unsigned.lock().unwrap().retain(|u| {
+            if u.manifest.package_name == package_name {
+                if removed.is_none() {
+                    removed = Some(u.clone());
+                }
+                return false;
+            }
+            true
+        });
         self.on_pending_changed.emit(());
+        removed
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

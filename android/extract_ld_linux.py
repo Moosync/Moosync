@@ -3,7 +3,7 @@
 import argparse
 import tarfile
 
-from tools.elf_align import align_elf_16k
+from android.elf_align import align_elf_16k
 
 
 def extract_member(archive_path: str, member_name: str, align_16k: bool = False) -> bytes:

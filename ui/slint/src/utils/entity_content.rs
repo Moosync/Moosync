@@ -15,9 +15,9 @@ use tracing::Instrument;
 use types::prelude::SongsExt;
 
 use crate::{
-    ExtensionProviderItem, MainWindow, SongDetailAction, SongModel,
+    AppProps, ExtensionProviderItem, MainWindow, SongDetailAction, SongModel,
     error::UiError,
-    utils::{IntoVec, make_lazy_song_model},
+    utils::{IntoVec, make_lazy_song_model, playback_source_for_page},
 };
 
 #[derive(Debug, Default, Clone)]
@@ -510,6 +510,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         }
 
         let (entity, _) = P::get_entity(&main_window);
+        let origin = playback_source_for_page(main_window.global::<AppProps>().get_active_page());
         let state_manager = self.state_manager.clone();
         let weak = self.weak.clone();
         let pagination = self.pagination.clone();
@@ -522,23 +523,14 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                     .filter_map(|s| s.get_id().map(|id| id.into_owned()))
                     .collect();
 
-                let origin = weak
-                    .upgrade()
-                    .map(|window| {
-                        crate::playback_origin_for_page(
-                            window.global::<crate::AppProps>().get_active_page(),
-                        )
-                    })
-                    .unwrap_or("playlist");
                 let queue = state_manager.get_player_handler();
                 match action {
                     SongDetailAction::Play => {
-                        queue.player_data.set_playback_origin(origin);
-                        queue.play_now(initial_songs).await;
+                        queue.play_now_with_origin(initial_songs, origin).await;
                     }
                     SongDetailAction::AddToQueue => {
                         let count = initial_songs.len();
-                        queue.add_to_queue(initial_songs).await;
+                        queue.add_to_queue_with_origin(initial_songs, origin).await;
                         if count > 0 {
                             let msg = if count == 1 {
                                 "Added 1 song to queue".to_string()
@@ -613,7 +605,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                                     next_token,
                                 );
                                 if !to_enqueue.is_empty() {
-                                    queue.add_to_queue(to_enqueue).await;
+                                    queue.add_to_queue_with_origin(to_enqueue, origin).await;
                                 }
                             }
                             Err(error) => {

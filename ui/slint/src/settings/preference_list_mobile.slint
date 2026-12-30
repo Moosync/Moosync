@@ -23,6 +23,7 @@ export component PreferenceListMobile inherits VerticalLayout {
         }
         if item.pref_type == PreferenceType.SingleFileInput: SingleFileInputMobile {
             preference: item;
+            filter: item.validation;
         }
         if item.pref_type == PreferenceType.NumberInputGroup: NumberInputGroupMobile {
             preference: item;

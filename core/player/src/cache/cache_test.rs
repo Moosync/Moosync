@@ -1,19 +1,24 @@
 use std::{
+    collections::HashMap,
     fs,
     io::{Read, Seek, SeekFrom},
     sync::{
-        Arc,
+        Arc, Mutex, RwLock,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
 
 use assertables::{assert_gt, assert_ok};
-use cache::CacheManager;
+use cache::{CacheCrypto, CacheError, CacheManager};
+use extensions_proto::moosync::types::{PlaybackDetailsRequestedResponse, WidevineConfig};
 use rodio::Source;
 use tempdir::TempDir;
 use tokio::runtime::Runtime;
-use types::player::{AudioCacheContext, AudioCacheStatus};
+use types::{
+    player::{AudioCacheContext, AudioCacheStatus},
+    subscription::SubscriberList,
+};
 use wiremock::{
     Mock, MockServer, Request, Respond, ResponseTemplate,
     matchers::{method, path},
@@ -289,10 +294,10 @@ fn test_active_session_deduplication_reuses_shared_state() {
     cache_ctx.register_key(&url, "dedup-key");
 
     let s1 = cache_ctx
-        .acquire_session(&url, "dedup-key", None)
+        .acquire_session(&url, "dedup-key", None, false)
         .expect("acquire s1 failed");
     let s2 = cache_ctx
-        .acquire_session(&url, "dedup-key", None)
+        .acquire_session(&url, "dedup-key", None, false)
         .expect("acquire s2 failed");
     assert!(Arc::ptr_eq(&s1.shared, &s2.shared));
     assert_eq!(s1.shared.state.lock().unwrap().active_readers, 2);
@@ -302,7 +307,7 @@ fn test_active_session_deduplication_reuses_shared_state() {
 
     drop(s2);
     let s3 = cache_ctx
-        .acquire_session(&url, "dedup-key", None)
+        .acquire_session(&url, "dedup-key", None, false)
         .expect("acquire s3 failed");
     assert_eq!(s3.shared.state.lock().unwrap().active_readers, 1);
 }
@@ -598,4 +603,121 @@ fn test_open_in_memory_stream_downloads_without_disk() {
     assert_ok!(stream.read_to_end(&mut out));
 
     assert_eq!(out, payload);
+}
+
+struct XorTestCrypto(u8);
+
+impl CacheCrypto for XorTestCrypto {
+    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        Ok(plaintext.iter().map(|b| b ^ self.0).collect())
+    }
+
+    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, CacheError> {
+        Ok(ciphertext.iter().map(|b| b ^ self.0).collect())
+    }
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_widevine_persistent_license_and_encrypted_sidecar_roundtrip() {
+    let cache_dir = TempDir::new("audio_cache_wv_roundtrip").unwrap();
+    let manager = Arc::new(CacheManager::with_crypto(
+        cache_dir.path().to_path_buf(),
+        None,
+        Arc::new(XorTestCrypto(0x5a)),
+    ));
+    let cache_ctx = DiskAudioCacheContext {
+        cache_manager: Arc::clone(&manager),
+        url_keys: RwLock::new(HashMap::new()),
+        active_sessions: Mutex::new(HashMap::new()),
+        on_status_changed: SubscriberList::new(),
+    };
+    let resp = PlaybackDetailsRequestedResponse {
+        url: "https://cdn.example.com/track.m3u8".to_string(),
+        cache_key: Some("ext:track-1".to_string()),
+        widevine: Some(WidevineConfig {
+            license_url: "https://lic.example.com/wv".to_string(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    cache_ctx.set_persistent_license("ext:track-1", Some("persisted-session-42"));
+    let loaded_license = cache_ctx.get_persistent_license("ext:track-1");
+    cache_ctx.store_prefetched_widevine("song-1", &resp);
+    let sidecar_path = cache_ctx.widevine_sidecar_path("song-1");
+    let raw_disk_bytes = fs::read(&sidecar_path).unwrap();
+    let loaded_prefetched = cache_ctx.load_prefetched_widevine("song-1");
+    let offline_before_complete = cache_ctx.load_offline_widevine_src("song-1");
+    let mut sparse =
+        SparseCacheFile::open_or_create(Arc::clone(&manager), "ext:track-1", None).unwrap();
+    sparse.meta.complete = true;
+    sparse.persist_meta().unwrap();
+    drop(sparse);
+    let offline_after_complete = cache_ctx.load_offline_widevine_src("song-1");
+
+    assert_eq!(loaded_license.as_deref(), Some("persisted-session-42"));
+    assert!(!raw_disk_bytes.windows(10).any(|w| w == b"cdn.exampl"));
+    assert_eq!(
+        loaded_prefetched.as_ref().map(|r| r.url.as_str()),
+        Some("https://cdn.example.com/track.m3u8")
+    );
+    assert!(offline_before_complete.is_none());
+    assert!(offline_after_complete.is_some());
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_http_cache_fmp4_fragment_seeks_avoid_range_thrashing() {
+    let rt = Runtime::new().unwrap();
+    let _guard = rt.enter();
+    let total_size = 1536 * 1024;
+    let payload: Vec<u8> = (0..total_size).map(|i| (i % 251) as u8).collect();
+    let cache_dir = TempDir::new("audio_cache_fmp4_seeks").unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let server = rt.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/track.mp4"))
+            .respond_with(RangeResponder {
+                data: payload.clone(),
+                hits: Arc::clone(&hits),
+            })
+            .mount(&server)
+            .await;
+        server
+    });
+    let url = format!("{}/track.mp4", server.uri());
+    let cache_ctx = DiskAudioCacheContext::new(cache_dir.path().to_path_buf());
+    cache_ctx.register_key(&url, "fmp4-probe-1");
+    let mut stream = cache_ctx
+        .open_stream(&url, None)
+        .expect("open_stream failed");
+    let offsets = [
+        320 * 1024u64,
+        640 * 1024,
+        960 * 1024,
+        1280 * 1024,
+        1440 * 1024,
+    ];
+    let mut reads = Vec::new();
+    let mut buf = [0u8; 32];
+
+    for offset in offsets {
+        stream.seek(SeekFrom::Start(offset)).unwrap();
+        stream.read_exact(&mut buf).unwrap();
+        reads.push((offset as usize, buf));
+    }
+    stream.seek(SeekFrom::Start(32 * 1024)).unwrap();
+    stream.read_exact(&mut buf).unwrap();
+    reads.push((32 * 1024, buf));
+
+    for (offset, actual) in reads {
+        assert_eq!(&actual[..], &payload[offset..offset + 32]);
+    }
+    assert!(
+        hits.load(Ordering::SeqCst) <= 2,
+        "expected <= 2 HTTP requests, got {}",
+        hits.load(Ordering::SeqCst)
+    );
 }

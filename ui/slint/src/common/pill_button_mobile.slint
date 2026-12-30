@@ -1,4 +1,5 @@
 import { ButtonMobile } from "button_mobile.slint";
+import { Spinner } from "spinner_mobile.slint";
 import { Theme } from "../constants_mobile.slint";
 
 export { PillButtonMobile as PillButton }
@@ -6,7 +7,11 @@ export component PillButtonMobile inherits ButtonMobile {
     in property <bool> filled: true;
     in property <bool> is_destructive: false;
     in property <bool> is_neutral: false;
+    in property <string> loading_label: @tr("Loading");
 
+    has_custom_layout: root.is_loading;
+    accessible-label: root.is_loading ? "" : root.text;
+    opacity: root.enabled && !root.is_loading ? 1.0 : 0.6;
     height: Theme.mobilePillButtonHeight;
     vertical-stretch: 0;
     horizontal-stretch: 0;
@@ -29,4 +34,25 @@ export component PillButtonMobile inherits ButtonMobile {
         (root.pressed ? Theme.textInverse : Theme.accent));
 
     animate border-color { duration: Theme.durationFast; }
+
+    if root.is_loading: HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        padding-left: root.padding_h;
+        padding-right: root.padding_h;
+
+        VerticalLayout {
+            alignment: center;
+
+            Spinner {
+                width: Theme.iconSizeMd;
+                height: Theme.iconSizeMd;
+                accent_color: root.text_color;
+                active: true;
+                accessible-role: progress-indicator;
+                accessible-label: root.loading_label != "" ? root.loading_label : @tr("Loading");
+            }
+        }
+    }
 }

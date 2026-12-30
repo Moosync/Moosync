@@ -391,6 +391,20 @@ fn test_to_extension_item_with_permissions_and_scopes() {
 )]
 #[case(ExtensionProviderScope::PlayerProvider, ProviderScope::PlayerProvider)]
 #[case(ExtensionProviderScope::Analytics, ProviderScope::Analytics)]
+#[case(ExtensionProviderScope::PlayerControls, ProviderScope::PlayerControls)]
+#[case(
+    ExtensionProviderScope::LibraryControls,
+    ProviderScope::LibraryControls
+)]
+#[case(ExtensionProviderScope::ProviderAccess, ProviderScope::ProviderAccess)]
+#[case(
+    ExtensionProviderScope::AccountManagement,
+    ProviderScope::AccountManagement
+)]
+#[case(
+    ExtensionProviderScope::SettingsControls,
+    ProviderScope::SettingsControls
+)]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_provider_scope_from_proto(

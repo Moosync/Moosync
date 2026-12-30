@@ -1,17 +1,18 @@
 use assertables::{assert_len_eq_x, assert_none, assert_some_eq_x};
 use extensions_proto::moosync::types::{
     ContextMenuActionRequest, ContextMenuReturnType, ExtensionCommand, ExtensionCommandResponse,
-    RequestedAlbumSongsResponse, RequestedArtistSongsResponse,
+    RecommendationContext, RequestedAlbumSongsResponse, RequestedArtistSongsResponse,
     RequestedPlaylistContextMenuResponse, RequestedPlaylistSongsResponse,
-    RequestedPlaylistsResponse, RequestedRecommendationsResponse, RequestedSearchResultResponse,
-    RequestedSongContextMenuResponse, RequestedSongFromIdResponse, extension_command,
-    extension_command_response,
+    RequestedPlaylistsResponse, RequestedRecommendationsRequest, RequestedRecommendationsResponse,
+    RequestedSearchResultResponse, RequestedSongContextMenuResponse, RequestedSongFromIdResponse,
+    extension_command, extension_command_response,
 };
 use songs_proto::moosync::types::{Album, Artist, InnerSong, Playlist, Song};
 use tracing_test::traced_test;
 
 use crate::sanitize::{
-    Sanitize, sanitize_account, sanitize_album, sanitize_artist, sanitize_playlist, sanitize_song,
+    MAX_RECOMMENDATION_EXCLUSIONS, Sanitize, sanitize_account, sanitize_album, sanitize_artist,
+    sanitize_playlist, sanitize_song,
 };
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -389,4 +390,36 @@ fn test_sanitize_context_menu_action_command() {
         panic!("Expected ContextMenuAction");
     };
     assert_eq!(req.action_id, "action_1");
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_sanitize_requested_recommendations_preserves_prefixes_and_caps_exclusions() {
+    let mut exclude_ids: Vec<String> = (0..250).map(|i| format!("sample_pkg:song_{i}")).collect();
+    exclude_ids[0] = "other_pkg:song_other".to_string();
+    let exclude_keys: Vec<String> = (0..250).map(|i| format!("title_{i}|artist_{i}")).collect();
+    let cmd = ExtensionCommand {
+        package_name: "sample_pkg".to_string(),
+        event: Some(extension_command::Event::RequestedRecommendations(
+            RequestedRecommendationsRequest {
+                refresh: false,
+                related_songs: vec![create_test_song("sample_pkg:seed")],
+                context: Some(RecommendationContext::Autoplay as i32),
+                exclude_song_ids: exclude_ids,
+                exclude_titles_artists: exclude_keys,
+                limit: Some(30),
+            },
+        )),
+    };
+
+    let sanitized = cmd.sanitize("sample_pkg");
+
+    let Some(extension_command::Event::RequestedRecommendations(req)) = sanitized.event else {
+        panic!("Expected RequestedRecommendations");
+    };
+    assert_len_eq_x!(&req.exclude_song_ids, MAX_RECOMMENDATION_EXCLUSIONS);
+    assert_len_eq_x!(&req.exclude_titles_artists, MAX_RECOMMENDATION_EXCLUSIONS);
+    assert_eq!(req.exclude_song_ids[0], "other_pkg:song_other");
+    assert_eq!(req.exclude_song_ids[1], "sample_pkg:song_1");
 }

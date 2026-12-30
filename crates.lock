@@ -2,7 +2,7 @@
   "binary_crates": [
     "protoc-gen-prost 0.5.0"
   ],
-  "checksum": "52d61e832719ebad24bc109de1ef4827e502a133904c51eaa5adadbaae0ec3b1",
+  "checksum": "cd8d58cd23f6c5c6fbaf3c08a0883609a68cf251ac75c3b0dbd6740efa3da3d7",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -2471,6 +2471,34 @@
         }
       ],
       "version": "1.0.2"
+    },
+    "ar 0.9.0": {
+      "common_attrs": {
+        "edition": "2015"
+      },
+      "library_target_name": "ar",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "ar",
+      "package_url": "https://github.com/mdsteele/rust-ar",
+      "repository": {
+        "Http": {
+          "sha256": "d67af77d68a931ecd5cbd8a3b5987d63a1d1d1278f7f6a60ae33db485cdebb69",
+          "url": "https://static.crates.io/crates/ar/0.9.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "ar",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.9.0"
     },
     "arbitrary 1.5.0": {
       "common_attrs": {
@@ -30270,12 +30298,32 @@
           "selects": {
             "cfg(not(target_os = \"android\"))": [
               {
+                "id": "ar 0.9.0",
+                "target": "ar"
+              },
+              {
+                "id": "lzma-rust2 0.16.5",
+                "target": "lzma_rust2"
+              },
+              {
+                "id": "roxmltree 0.21.2",
+                "target": "roxmltree"
+              },
+              {
                 "id": "tao 0.34.8",
                 "target": "tao"
               },
               {
+                "id": "tar 0.4.46",
+                "target": "tar"
+              },
+              {
                 "id": "wry 0.54.4",
                 "target": "wry"
+              },
+              {
+                "id": "zip 8.6.0",
+                "target": "zip"
               }
             ],
             "cfg(target_os = \"ios\")": [
@@ -44813,10 +44861,10 @@
               "BINDGEN_EXTRA_CLANG_ARGS": "--target=arm64-apple-ios17.0-simulator"
             },
             "aarch64-linux-android": {
-              "BINDGEN_EXTRA_CLANG_ARGS": "--target=aarch64-linux-android23 --sysroot=$${pwd}/external/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot -D__float128=double -D__ssize_t=long -D__intptr_t=long"
+              "BINDGEN_EXTRA_CLANG_ARGS": "--target=aarch64-linux-android29 --sysroot=$${pwd}/external/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot -D__float128=double -D__ssize_t=long -D__intptr_t=long"
             },
             "x86_64-linux-android": {
-              "BINDGEN_EXTRA_CLANG_ARGS": "--target=x86_64-linux-android23 --sysroot=$${pwd}/external/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot -D__float128=double -D__ssize_t=long -D__intptr_t=long"
+              "BINDGEN_EXTRA_CLANG_ARGS": "--target=x86_64-linux-android29 --sysroot=$${pwd}/external/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot -D__float128=double -D__ssize_t=long -D__intptr_t=long"
             },
             "x86_64-pc-windows-gnu": {
               "BINDGEN_EXTRA_CLANG_ARGS": "--target=x86_64-pc-windows-gnu --sysroot=$${pwd}/external/+_repo_rules2+mingw_compiler_files/x86_64-w64-mingw32 -D__float128=double -D__ssize_t=long -D__intptr_t=long"
@@ -50937,10 +50985,35 @@
     },
     "tar 0.4.46": {
       "common_attrs": {
-        "crate_features": [
-          "default",
-          "xattr"
-        ],
+        "crate_features": {
+          "common": [],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "default",
+              "xattr"
+            ],
+            "aarch64-unknown-linux-gnu": [
+              "default",
+              "xattr"
+            ],
+            "x86_64-apple-darwin": [
+              "default",
+              "xattr"
+            ],
+            "x86_64-pc-windows-gnu": [
+              "default",
+              "xattr"
+            ],
+            "x86_64-pc-windows-msvc": [
+              "default",
+              "xattr"
+            ],
+            "x86_64-unknown-linux-gnu": [
+              "default",
+              "xattr"
+            ]
+          }
+        },
         "deps": {
           "common": [
             {
@@ -67556,6 +67629,7 @@
   },
   "direct_deps": [
     "apple-native-keyring-store 1.0.2",
+    "ar 0.9.0",
     "assertables 10.1.0",
     "async-trait 0.1.92",
     "auto-launch 0.6.0",
@@ -67590,6 +67664,7 @@
     "libpulse-binding 2.30.1",
     "lofty 0.24.0",
     "lru 0.19.0",
+    "lzma-rust2 0.16.5",
     "m3u8-rs 6.0.1",
     "md-5 0.10.6",
     "mockall 0.15.0",
@@ -67613,6 +67688,7 @@
     "reqwest 0.12.28",
     "rfd 0.17.2",
     "rodio 0.22.2",
+    "roxmltree 0.21.2",
     "rsmpeg 0.18.0+ffmpeg.8.0",
     "rstest 0.28.0",
     "rusty_ffmpeg 0.16.7+ffmpeg.8",
@@ -67629,6 +67705,7 @@
     "syn 3.0.9",
     "sysuri 0.4.0",
     "tao 0.34.8",
+    "tar 0.4.46",
     "tempdir 0.3.7",
     "thiserror 2.0.21",
     "tikv-jemallocator 0.7.0",
@@ -67647,6 +67724,7 @@
     "windows 0.62.2",
     "wiremock 0.6.5",
     "wry 0.54.4",
+    "zip 8.6.0",
     "zip-extensions 0.14.1"
   ],
   "direct_dev_deps": [],

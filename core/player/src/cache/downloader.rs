@@ -103,6 +103,7 @@ pub(crate) struct CacheState {
     pub(crate) stream_eof: bool,
     pub(crate) active_readers: usize,
     pub(crate) seekable_while_downloading: bool,
+    pub(crate) allow_encrypted: bool,
 }
 
 /// Synchronization primitives and cancellation handle for a background download
@@ -173,8 +174,10 @@ impl ChunkCacheSession {
         url: String,
         start_ms: u64,
         decryption_key_hash: Option<String>,
+        allow_encrypted: bool,
     ) -> IoResult<Self> {
         validate_download_url(&url)?;
+        let allow_encrypted = allow_encrypted || decryption_key_hash.is_some();
         let store = SparseCacheFile::in_memory_with_key(decryption_key_hash);
         let seekable_while_downloading = is_seekable_while_downloading(&url);
         let shared = Arc::new(SessionShared {
@@ -185,6 +188,7 @@ impl ChunkCacheSession {
                 stream_eof: false,
                 active_readers: 1,
                 seekable_while_downloading,
+                allow_encrypted,
             }),
             condvar: Condvar::new(),
             wake_bg: Notify::new(),
@@ -211,7 +215,14 @@ impl ChunkCacheSession {
         cache_key: String,
         decryption_key_hash: Option<String>,
     ) -> IoResult<Self> {
-        Self::open_with_notifier(url, cache_manager, cache_key, decryption_key_hash, None)
+        Self::open_with_notifier(
+            url,
+            cache_manager,
+            cache_key,
+            decryption_key_hash,
+            false,
+            None,
+        )
     }
 
     /// Opens or resumes caching `url` under `cache_key`, spawning the
@@ -223,9 +234,11 @@ impl ChunkCacheSession {
         cache_manager: Arc<CacheManager>,
         cache_key: String,
         decryption_key_hash: Option<String>,
+        allow_encrypted: bool,
         on_status_changed: Option<SubscriberList<(String, AudioCacheStatus)>>,
     ) -> IoResult<Self> {
         validate_download_url(&url)?;
+        let allow_encrypted = allow_encrypted || decryption_key_hash.is_some();
         let store =
             SparseCacheFile::open_or_create(cache_manager, &cache_key, decryption_key_hash)?;
         let already_complete = store.meta.complete;
@@ -239,6 +252,7 @@ impl ChunkCacheSession {
                 stream_eof: already_complete,
                 active_readers: 1,
                 seekable_while_downloading,
+                allow_encrypted,
             }),
             condvar: Condvar::new(),
             wake_bg: Notify::new(),

@@ -26,6 +26,8 @@ pub struct ChunkMeta {
     pub range_supported: bool,
     pub decryption_key_hash: Option<String>,
     pub content_type: Option<String>,
+    #[serde(default)]
+    pub persistent_license_id: Option<String>,
 }
 
 impl ChunkMeta {
@@ -41,6 +43,7 @@ impl ChunkMeta {
             range_supported: true,
             decryption_key_hash,
             content_type: None,
+            persistent_license_id: None,
         }
     }
 
@@ -203,6 +206,7 @@ impl Debug for SparseCacheFile {
 
 impl SparseCacheFile {
     /// Creates an ephemeral in-memory chunk store with zero disk I/O.
+    #[cfg(test)]
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn in_memory() -> Self { Self::in_memory_with_key(None) }
 
@@ -285,6 +289,53 @@ impl SparseCacheFile {
             return false;
         };
         parsed.complete && parsed.decryption_key_hash.as_deref() == decryption_key_hash
+    }
+
+    /// Reads the persisted Widevine license ID from the `.meta` file for
+    /// `cache_key`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn read_persistent_license(
+        cache_manager: &CacheManager,
+        cache_key: &str,
+    ) -> Option<String> {
+        let meta_path = cache_manager
+            .audio_cache_dir()
+            .join(format!("{}.meta", hash_key(cache_key)));
+        let bytes = fs::read(&meta_path).ok()?;
+        let parsed = serde_json::from_slice::<ChunkMeta>(&bytes).ok()?;
+        parsed.persistent_license_id.filter(|id| !id.is_empty())
+    }
+
+    /// Updates or clears `persistent_license_id` in the `.meta` file for
+    /// `cache_key`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn write_persistent_license(
+        cache_manager: &CacheManager,
+        cache_key: &str,
+        license_id: Option<&str>,
+    ) -> IoResult<()> {
+        let audio_dir = cache_manager.audio_cache_dir();
+        cache_manager
+            .ensure_dir(&audio_dir)
+            .map_err(IoError::other)?;
+        let meta_path = audio_dir.join(format!("{}.meta", hash_key(cache_key)));
+        let mut meta = match fs::read(&meta_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<ChunkMeta>(&bytes).ok())
+        {
+            Some(existing) => existing,
+            None => ChunkMeta::new(DEFAULT_CHUNK_SIZE as u32, None),
+        };
+        meta.persistent_license_id = license_id.filter(|id| !id.is_empty()).map(str::to_string);
+        let serialized = serde_json::to_vec(&meta).map_err(IoError::other)?;
+        cache_manager
+            .write(
+                CacheCategory::AudioCache,
+                AUDIO_CACHE_OWNER,
+                &meta_path,
+                &serialized,
+            )
+            .map_err(IoError::other)
     }
 
     /// Writes `.meta` to disk and syncs the `.part` entry in [`CacheManager`].

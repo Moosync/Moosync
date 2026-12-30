@@ -3,7 +3,7 @@
     package="app.moosync.android">
 
     <uses-sdk
-        android:minSdkVersion="23"
+        android:minSdkVersion="29"
         android:targetSdkVersion="34" />
 
     <uses-feature android:glEsVersion="0x00020000" android:required="true"/>

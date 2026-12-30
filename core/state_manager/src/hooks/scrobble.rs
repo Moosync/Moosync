@@ -13,6 +13,7 @@ use futures::StreamExt;
 use player::PlayerHandler;
 use songs_proto::moosync::types::Song;
 use tracing::{Instrument, error};
+use types::prelude::SongsExt;
 
 use super::Hook;
 use crate::StateManager;
@@ -68,6 +69,15 @@ impl ScrobbleSession {
         self.scrobbled = true;
         Some(self.song.clone())
     }
+
+    /// Updates cached song metadata in place if the updated song has the same
+    /// ID, without resetting accumulated play time or scrobble state.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn update_song_metadata(&mut self, updated: Song) {
+        if self.song.get_id().is_some() && self.song.get_id() == updated.get_id() {
+            self.song = updated;
+        }
+    }
 }
 
 pub struct ScrobbleHook {
@@ -117,16 +127,25 @@ impl ScrobbleHook {
     #[tracing::instrument(level = "debug", skip_all)]
     fn bind_song_changes(&self, player_handler: &Arc<PlayerHandler>) {
         let session_lock = Arc::clone(&self.session);
-        let ph = Arc::clone(player_handler);
 
         player_handler
             .player_data
             .on_song_changed
             .listen(move |new_song| {
                 let now = Instant::now();
-                let is_playing = ph.player_data.is_playing();
                 let mut guard = session_lock.lock().unwrap();
-                *guard = new_song.map(|song| ScrobbleSession::new(song, is_playing, now));
+                *guard = new_song.map(|song| ScrobbleSession::new(song, false, now));
+            });
+
+        let session_meta = Arc::clone(&self.session);
+        player_handler
+            .player_data
+            .on_song_metadata_updated
+            .listen(move |updated_song| {
+                let mut guard = session_meta.lock().unwrap();
+                if let Some(session) = guard.as_mut() {
+                    session.update_song_metadata(updated_song);
+                }
             });
     }
 
@@ -161,8 +180,12 @@ impl ScrobbleHook {
                             session.pause(now);
                             session.take_scrobble_if_ready(now)
                         }
+                        ProtoPlayerEvent::Loading(_) => {
+                            session.pause(now);
+                            None
+                        }
                         ProtoPlayerEvent::TimeUpdate(_) => session.take_scrobble_if_ready(now),
-                        ProtoPlayerEvent::Loading(_) | ProtoPlayerEvent::Error(_) => None,
+                        ProtoPlayerEvent::Error(_) => None,
                     }
                 };
 
@@ -181,6 +204,10 @@ impl Hook for ScrobbleHook {
         state_manager: &StateManager,
     ) -> Result<(), Box<dyn Error + Send + Sync>> {
         let player_handler = state_manager.plugins.get::<PlayerHandler>();
+        if let Some(current_song) = player_handler.player_data.current_song() {
+            *self.session.lock().unwrap() =
+                Some(ScrobbleSession::new(current_song, false, Instant::now()));
+        }
         self.bind_song_changes(&player_handler);
         self.bind_player_events(state_manager, &player_handler);
         Ok(())

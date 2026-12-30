@@ -1,10 +1,10 @@
 use std::{env::temp_dir, fs, path::PathBuf, time::Duration};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use database::Database;
+use database::{Database, PlaybackSessionRecord};
 use songs_proto::moosync::types::{
-    Album, Artist, Genre, GetSongOptions, InnerSong, LyricLine, Lyrics, Playlist, SearchableSong,
-    Song, SongType,
+    Album, AnalyticsQueryOptions, Artist, Genre, GetSongOptions, InnerSong, LyricLine, Lyrics,
+    PlaybackSource, Playlist, SearchableSong, Song, SongType,
 };
 use uuid::Uuid;
 
@@ -385,25 +385,31 @@ fn bench_db_ops(c: &mut Criterion) {
         });
     });
 
-    update_group.bench_function("increment_play_count", |b| {
-        let target_id = inserted_huge[0].song.as_ref().unwrap().id.clone().unwrap();
+    update_group.bench_function("record_playback_session", |b| {
+        let target_song = inserted_huge[0].clone();
         b.iter(|| {
-            rt.block_on(shared_db.increment_play_count(&target_id))
-                .unwrap();
+            rt.block_on(shared_db.record_playback_session(PlaybackSessionRecord {
+                song: &target_song,
+                started_at: 1_700_000_000,
+                listened_seconds: 245.5,
+                completed: true,
+                skipped: false,
+                source: PlaybackSource::Manual,
+                session_id: Some(1),
+                replayed: false,
+            }))
+            .unwrap();
         });
     });
 
-    update_group.bench_function("increment_play_time", |b| {
-        let target_id = inserted_huge[0].song.as_ref().unwrap().id.clone().unwrap();
+    update_group.bench_function("get_song_analytics", |b| {
         b.iter(|| {
-            rt.block_on(shared_db.increment_play_time(&target_id, 245.5))
+            let _ = rt
+                .block_on(shared_db.get_song_analytics(AnalyticsQueryOptions {
+                    limit: Some(10),
+                    ..Default::default()
+                }))
                 .unwrap();
-        });
-    });
-
-    update_group.bench_function("get_top_listened", |b| {
-        b.iter(|| {
-            let _ = rt.block_on(shared_db.get_top_listened_songs()).unwrap();
         });
     });
 

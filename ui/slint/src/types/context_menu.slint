@@ -179,6 +179,10 @@ export global ContextMenuItems {
         return @tr("Remove from Playlist");
     }
 
+    pure public function get_not_interested_title() -> string {
+        return @tr("Not interested");
+    }
+
     pure public function get_playlist_icon() -> image {
         return @image-url("../icons/playlists.svg");
     }

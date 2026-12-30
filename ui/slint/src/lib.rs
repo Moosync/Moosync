@@ -6,6 +6,8 @@ include!(concat!(env!("OUT_DIR"), "/app.rs"));
 
 #[cfg(target_os = "android")]
 use std::sync::OnceLock;
+#[cfg(not(target_os = "ios"))]
+use std::thread::available_parallelism;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -17,8 +19,6 @@ use std::{
     },
     time::Duration,
 };
-#[cfg(not(target_os = "ios"))]
-use std::thread::available_parallelism;
 
 use extensions_proto::moosync::types::{
     PlayerEvent as PlayerEventMessage, player_event::Event as PlayerEvent,
@@ -28,7 +28,7 @@ use player_proto::moosync::types::RepeatMode;
 use preferences::keys::MINIMIZE_TO_TRAY;
 use preferences::keys::{DISABLE_AUDIO_CACHE, PreferenceItemExt};
 use slint::{Image, Model, ModelRc, VecModel};
-use songs_proto::moosync::types::{GetSongOptions, Playlist, Song};
+use songs_proto::moosync::types::{GetSongOptions, PlaybackSource, Playlist, Song};
 use state_manager::StateManager;
 #[cfg(not(target_os = "ios"))]
 use tokio::runtime::Builder;
@@ -47,8 +47,8 @@ use crate::utils::android::get_android_context;
 use crate::{
     pages::{NavigationManager, PageLifecycleManager},
     utils::{
-        find_cached_or_local_image, load_image, load_or_fetch_image, resolve_image,
-        update_lazy_model_item,
+        find_cached_or_local_image, load_image, load_or_fetch_image, playback_source_for_page,
+        record_playlist_adds, resolve_image, update_lazy_model_item,
     },
 };
 
@@ -67,6 +67,7 @@ pub mod settings;
 pub mod test_utils;
 pub mod updater;
 pub mod utils;
+pub mod widevine;
 mod window_info;
 
 #[cfg(test)]
@@ -75,6 +76,8 @@ mod lib_test;
 mod pages_test;
 #[cfg(test)]
 mod updater_test;
+#[cfg(test)]
+mod widevine_test;
 #[cfg(test)]
 mod window_info_test;
 
@@ -363,12 +366,18 @@ fn activate_macos_app() {
     }
 
     unsafe {
-        let msg_id: unsafe extern "C" fn(ObjId, Sel) -> ObjId = std::mem::transmute(objc_msgSend as *const ());
-        let msg_void_bool: unsafe extern "C" fn(ObjId, Sel, bool) = std::mem::transmute(objc_msgSend as *const ());
-        let msg_void_id: unsafe extern "C" fn(ObjId, Sel, ObjId) = std::mem::transmute(objc_msgSend as *const ());
-        let msg_bool: unsafe extern "C" fn(ObjId, Sel) -> bool = std::mem::transmute(objc_msgSend as *const ());
-        let msg_usize: unsafe extern "C" fn(ObjId, Sel) -> usize = std::mem::transmute(objc_msgSend as *const ());
-        let msg_id_usize: unsafe extern "C" fn(ObjId, Sel, usize) -> ObjId = std::mem::transmute(objc_msgSend as *const ());
+        let msg_id: unsafe extern "C" fn(ObjId, Sel) -> ObjId =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_void_bool: unsafe extern "C" fn(ObjId, Sel, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_void_id: unsafe extern "C" fn(ObjId, Sel, ObjId) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_bool: unsafe extern "C" fn(ObjId, Sel) -> bool =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_usize: unsafe extern "C" fn(ObjId, Sel) -> usize =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_id_usize: unsafe extern "C" fn(ObjId, Sel, usize) -> ObjId =
+            std::mem::transmute(objc_msgSend as *const ());
 
         let ns_app_class = objc_getClass(b"NSApplication\0".as_ptr().cast::<c_char>());
         if ns_app_class.is_null() {
@@ -744,19 +753,6 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
     );
 }
 
-#[tracing::instrument(level = "trace", skip_all)]
-pub(crate) fn playback_origin_for_page(page: Pages) -> &'static str {
-    match page {
-        Pages::Search => "search",
-        Pages::Explore => "explore",
-        Pages::Playlists | Pages::PlaylistContent => "playlist",
-        Pages::Albums | Pages::AlbumContent => "album",
-        Pages::Artists | Pages::ArtistContent => "artist",
-        Pages::Genres | Pages::GenreContent => "genre",
-        Pages::AllSongs => "all_songs",
-    }
-}
-
 #[derive(Default)]
 struct SmartPlaylistPickerState {
     all_songs: Vec<(String, String, String)>,
@@ -798,22 +794,23 @@ fn setup_song_cbs(
 ) {
     let picker_state = Arc::new(Mutex::new(SmartPlaylistPickerState::default()));
     let sm = state_manager.clone();
-    let main_window_weak = main_window.as_weak();
+    let main_window_weak_play = main_window.as_weak();
     crate::slint_cb!(
         main_window.global::<AppCallbacks>(),
         on_play_song,
         move |song_model| {
-            let origin = main_window_weak
-                .upgrade()
-                .map(|w| playback_origin_for_page(w.global::<AppProps>().get_active_page()))
-                .unwrap_or("all_songs");
             let song = Song::from(song_model);
+            let origin = main_window_weak_play
+                .upgrade()
+                .map(|window| {
+                    playback_source_for_page(window.global::<AppProps>().get_active_page())
+                })
+                .unwrap_or(PlaybackSource::Manual);
             let sm = sm.clone();
             tokio::spawn(
                 async move {
                     let queue = sm.get_player_handler();
-                    queue.player_data.set_playback_origin(origin);
-                    queue.play_now(vec![song]).await;
+                    queue.play_now_with_origin(vec![song], origin).await;
                 }
                 .in_current_span(),
             );
@@ -1096,12 +1093,18 @@ fn setup_song_cbs(
         move |song_model| {
             let song = Song::from(song_model);
             let message = format_queue_toast_message(std::slice::from_ref(&song), "Added");
+            let origin = main_window_weak
+                .upgrade()
+                .map(|window| {
+                    playback_source_for_page(window.global::<AppProps>().get_active_page())
+                })
+                .unwrap_or(PlaybackSource::Manual);
             let sm = sm.clone();
             let weak = main_window_weak.clone();
             tokio::spawn(
                 async move {
                     let queue = sm.get_player_handler();
-                    queue.add_to_queue(vec![song]).await;
+                    queue.add_to_queue_with_origin(vec![song], origin).await;
                     show_toast(&weak, message);
                 }
                 .in_current_span(),
@@ -1120,8 +1123,10 @@ fn setup_song_cbs(
                 .filter_map(|i| song_models.row_data(i))
                 .map(Song::from)
                 .collect::<Vec<_>>();
+            let mut origin = PlaybackSource::Manual;
             if let Some(window) = main_window_weak.upgrade() {
                 let active_page = window.global::<AppProps>().get_active_page();
+                origin = playback_source_for_page(active_page);
                 if lifecycle_song_detail.borrow().handle_song_detail_action(
                     active_page,
                     action,
@@ -1135,10 +1140,6 @@ fn setup_song_cbs(
             } else {
                 None
             };
-            let origin = main_window_weak
-                .upgrade()
-                .map(|w| playback_origin_for_page(w.global::<AppProps>().get_active_page()))
-                .unwrap_or("all_songs");
             let sm = sm.clone();
             let weak = main_window_weak.clone();
             tokio::spawn(
@@ -1146,11 +1147,10 @@ fn setup_song_cbs(
                     let queue = sm.get_player_handler();
                     match action {
                         SongDetailAction::Play => {
-                            queue.player_data.set_playback_origin(origin);
-                            queue.play_now(songs).await;
+                            queue.play_now_with_origin(songs, origin).await;
                         }
                         SongDetailAction::AddToQueue => {
-                            queue.add_to_queue(songs).await;
+                            queue.add_to_queue_with_origin(songs, origin).await;
                             if let Some(toast_message) = message {
                                 show_toast(&weak, toast_message);
                             }
@@ -1397,14 +1397,14 @@ async fn toggle_current_song_favorite(
         }
     } else {
         ensure_favorites_playlist(&database).await;
-        if let Err(err) = database.insert_songs(vec![song.clone()]).await {
-            tracing::error!("Failed to persist liked song '{}': {:?}", song_id, err);
-        }
         match database
             .add_to_playlist(FAVORITES_PLAYLIST_ID, &[song])
             .await
         {
-            Ok(()) => true,
+            Ok(added_songs) => {
+                record_playlist_adds(&database, &added_songs).await;
+                true
+            }
             Err(err) => {
                 tracing::error!("Failed to add song '{}' to Favorites: {:?}", song_id, err);
                 false
@@ -1521,6 +1521,19 @@ fn setup_player_listener(main_window: &MainWindow, state_manager: &StateManager)
                 .on_song_changed
                 .listen(move |song| {
                     apply_current_song(mw_weak_song.clone(), sm_song.clone(), song);
+                });
+
+            let main_window_weak_meta = main_window_weak.clone();
+            let state_manager_meta = state_manager.clone();
+            player_handler
+                .player_data
+                .on_song_metadata_updated
+                .listen(move |song| {
+                    apply_current_song(
+                        main_window_weak_meta.clone(),
+                        state_manager_meta.clone(),
+                        Some(song),
+                    );
                 });
 
             let mw_weak_repeat = main_window_weak.clone();
@@ -1907,6 +1920,7 @@ fn setup_ui(main_window: &MainWindow, state_manager: &StateManager) {
     setup_player_events(main_window, state_manager);
     settings::setup_settings(main_window, state_manager);
     updater::setup_updater(main_window, state_manager);
+    widevine::setup_widevine(main_window, state_manager);
     accounts::AccountsHandler::setup(main_window, state_manager);
     accounts::AccountsHandler::setup_uri_scheme(main_window, state_manager);
 }

@@ -1,4 +1,9 @@
-use std::{collections::HashMap, fs};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    time::Duration,
+};
 
 use extensions::ExtensionInfo;
 use extensions_proto::moosync::types::ExtensionManifest;
@@ -12,7 +17,7 @@ use crate::{
     AppCallbacks, ExtensionDetailsState, ExtensionItem, ExtensionsPageProps, MainWindow,
     pages::PageHandler,
     settings::{
-        extensions::{ExtensionsPageHandler, PendingExtensionPrompt},
+        extensions::{ExtensionsPageHandler, PendingExtensionPrompt, PromptQueue},
         handle_preference_change,
     },
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
@@ -273,7 +278,7 @@ async fn test_extensions_page_handler_keeps_unsigned_listener_alive(
     let handler = ExtensionsPageHandler::new(&main_window, &sm);
     assert_eq!(handler.cancel_handles_len(), 0);
     handler.initialize();
-    assert_eq!(handler.cancel_handles_len(), 5);
+    assert_eq!(handler.cancel_handles_len(), 6);
 }
 
 #[rstest]
@@ -551,4 +556,130 @@ async fn test_apply_extension_loading_updates_vec_model_row(
     assert!(row.loading);
     assert!(row.is_installed);
     assert!((row.download_progress - 0.42).abs() < 1e-5);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_queue_or_apply_prompt_deduplicates_active_and_queued_prompts(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let prompt_queue: PromptQueue = Default::default();
+    let prompt_a = PendingExtensionPrompt {
+        manifest: Box::new(ExtensionManifest {
+            display_name: "Dup A".to_string(),
+            package_name: "app.test.dup_a".to_string(),
+            version: "1.0.0".to_string(),
+            ..Default::default()
+        }),
+        local_package_path: String::new(),
+        is_unsigned: true,
+        unsigned_manifest_path: Some(PathBuf::from("/ext/dup_a/manifest.pb")),
+    };
+    let prompt_b = PendingExtensionPrompt {
+        manifest: Box::new(ExtensionManifest {
+            display_name: "Dup B".to_string(),
+            package_name: "app.test.dup_b".to_string(),
+            version: "1.0.0".to_string(),
+            ..Default::default()
+        }),
+        local_package_path: String::new(),
+        is_unsigned: true,
+        unsigned_manifest_path: Some(PathBuf::from("/ext/dup_b/manifest.pb")),
+    };
+
+    ExtensionsPageHandler::queue_or_apply_prompt(
+        &main_window,
+        &sm,
+        &prompt_queue,
+        prompt_a.clone(),
+    );
+    ExtensionsPageHandler::queue_or_apply_prompt(&main_window, &sm, &prompt_queue, prompt_a);
+    ExtensionsPageHandler::queue_or_apply_prompt(
+        &main_window,
+        &sm,
+        &prompt_queue,
+        prompt_b.clone(),
+    );
+    ExtensionsPageHandler::queue_or_apply_prompt(&main_window, &sm, &prompt_queue, prompt_b);
+
+    let details_state = main_window.global::<ExtensionDetailsState>();
+    assert!(details_state.get_show_modal());
+    assert_eq!(details_state.get_item().package_name, "app.test.dup_a");
+    let queue = prompt_queue.lock().unwrap();
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0].manifest.package_name, "app.test.dup_b");
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_refresh_sets_refreshing_state(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ExtensionsPageHandler::new(&main_window, &sm);
+    handler.initialize();
+    let props = main_window.global::<ExtensionsPageProps>();
+    props.set_is_refreshing_registries(false);
+    let callbacks = main_window.global::<AppCallbacks>();
+
+    callbacks.invoke_refresh_extension_registries();
+    let started = props.get_is_refreshing_registries();
+    callbacks.invoke_refresh_extension_registries();
+
+    assert!(started);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_extensions_page_handler_on_show_syncs_refreshing_registries(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let handler = ExtensionsPageHandler::new(&main_window, &sm);
+    let props = main_window.global::<ExtensionsPageProps>();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(200))
+                .set_body_bytes(Vec::<u8>::new()),
+        )
+        .mount(&server)
+        .await;
+    let ext_handler = sm.get_extension_handler();
+    let registries = HashSet::from([format!("{}/manifest.pb", server.uri())]);
+    props.set_is_refreshing_registries(true);
+    handler.on_show();
+    let initial_sync = props.get_is_refreshing_registries();
+    let fetch_task = tokio::spawn({
+        let sm = sm.clone();
+        async move {
+            sm.get_extension_handler()
+                .fetch_remote_manifests(registries)
+                .await
+        }
+    });
+    for _ in 0..100 {
+        if ext_handler.is_fetching_remote_manifests() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    handler.on_show();
+    let during_fetch = props.get_is_refreshing_registries();
+    let _ = fetch_task.await.unwrap();
+
+    assert!(!initial_sync);
+    assert!(during_fetch);
 }

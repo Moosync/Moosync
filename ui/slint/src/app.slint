@@ -137,6 +137,8 @@ import {
 import { LanSyncBlockingModal } from "common/lan_sync_blocking_modal.slint";
 import { LanSyncConflictModal } from "common/lan_sync_conflict_modal.slint";
 import { LanSyncDevicesModal } from "common/lan_sync_devices_modal.slint";
+import { WidevineConsentModal } from "common/widevine_consent_modal.slint";
+import { WidevineState, WidevineUiStatus } from "common/widevine_props.slint";
 import { PlayerProps } from "bottombar/playback_props.slint";
 import { AppProps } from "app_props.slint";
 import { QueuePageProps } from "main_content/queue_props.slint";
@@ -232,6 +234,8 @@ export {
     UpdaterState,
     UpdaterUiStatus,
     ToastState,
+    WidevineState,
+    WidevineUiStatus,
 }
 export { AppTray } from "tray.slint";
 export component MainWindow inherits Window {
@@ -490,6 +494,12 @@ export component MainWindow inherits Window {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+            }
+
+            if WidevineState.show_consent_modal: WidevineConsentModal {
+                close => {
+                    WidevineState.dismiss_consent();
                 }
             }
         }

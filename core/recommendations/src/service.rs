@@ -15,7 +15,7 @@ use preferences::{
 };
 use songs_proto::moosync::types::{
     Album, AnalyticsQueryOptions, AnalyticsSortBy, Artist, Genre, GetSongOptions, InnerSong,
-    Playlist, Song, SongType,
+    PlaybackSource, Playlist, Song, SongType,
 };
 use taste_explorer_engine::{
     clustering::{BlendOverride, ProfileBlender},
@@ -418,7 +418,9 @@ impl RecommendationService {
         if songs_to_enrich.is_empty() {
             return;
         }
-        self.online.enrich_songs_metadata(&mut songs_to_enrich).await;
+        self.online
+            .enrich_songs_metadata(&mut songs_to_enrich)
+            .await;
         for (index, enriched) in missing_indices.into_iter().zip(songs_to_enrich.into_iter()) {
             let genres: Vec<String> = enriched
                 .genre
@@ -716,6 +718,11 @@ async fn load_listening_history(db: &Database) -> Vec<ListeningEvent> {
             break;
         };
         for entry in response.entries {
+            let origin = match entry.source() {
+                PlaybackSource::Autoplay => PlaybackOrigin::Autoplay,
+                PlaybackSource::Unknown => PlaybackOrigin::Unknown,
+                _ => PlaybackOrigin::Manual,
+            };
             let Some(song) = entry.song else {
                 continue;
             };
@@ -723,11 +730,6 @@ async fn load_listening_history(db: &Database) -> Vec<ListeningEvent> {
             if metadata.duration_secs.is_none() {
                 metadata.duration_secs = entry.song_duration;
             }
-            let origin = match entry.playback_origin.as_deref() {
-                Some("autoplay") => PlaybackOrigin::Autoplay,
-                Some("") | None => PlaybackOrigin::Unknown,
-                Some(_) => PlaybackOrigin::Manual,
-            };
             events.push(ListeningEvent {
                 track: metadata,
                 started_at_secs: entry.started_at,

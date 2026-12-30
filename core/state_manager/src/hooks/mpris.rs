@@ -11,7 +11,7 @@ use mpris::{MediaControlEvent, MediaPosition, MprisHolder, SeekDirection};
 use player::PlayerHandler;
 use player_proto::moosync::types::RepeatMode;
 use tokio::runtime::Handle;
-use tracing::Instrument;
+use tracing::{Instrument, error};
 use types::prelude::SongsExt;
 
 use super::Hook;
@@ -89,6 +89,19 @@ impl MprisHook {
                     }
                 } else if let Err(e) = mpris.set_playback_state(PlayerState::Stopped) {
                     tracing::error!("Failed to clear MPRIS playback state: {:?}", e);
+                }
+            });
+
+        let mpris_meta = mpris_holder.clone();
+        player_handler
+            .player_data
+            .on_song_metadata_updated
+            .listen(move |song| {
+                if let Err(e) = mpris_meta.set_metadata(&song) {
+                    error!(
+                        "Failed to update MPRIS metadata on metadata refresh: {:?}",
+                        e
+                    );
                 }
             });
     }

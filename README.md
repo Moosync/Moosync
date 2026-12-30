@@ -45,7 +45,7 @@ bazel run --config=ios_arm64 -c opt //package/ios:install -- "<device name or UD
 
 ## LAN Sync
 
-LAN Sync keeps several Moosync installs (desktop, iOS, and Android; any number of them) in sync over your local network. Nothing goes through the internet or a cloud service, and sync runs **only while the app is open in the foreground** (no background sync on desktop or mobile).
+LAN Sync keeps several Moosync installs (desktop, iOS, and Android; any number of them) in sync over your local network. Nothing goes through the internet or a cloud service, and sync runs **while the app is open in the foreground** (and on iOS, also while music is actively playing in the background).
 
 ### Setting it up
 
@@ -83,7 +83,7 @@ When a sync has many changes (300 or more items, or about 2 MB), both devices sh
 
 ### Automatic sync
 
-With **Sync automatically** on, devices sync on their own while open in the foreground (no background sync). Small automatic syncs run quietly without per-sync toast popups. Turn it off to sync only with **Sync now**.
+With **Sync automatically** on, devices sync on their own while open in the foreground (or while music is playing in the background on iOS). Small automatic syncs run quietly without per-sync toast popups. Turn it off to sync only with **Sync now**.
 
 ### Sending now playing
 
@@ -95,7 +95,7 @@ Tap the **Devices** button in the player (desktop bottom bar, iOS mini player, o
 - Devices discover each other via **Bonjour / mDNS (`_moosync._tcp`)** (native Apple Bonjour on macOS and iOS with no paid multicast entitlement required, and an mDNS wire fallback on Windows, Linux, and Android) and sync over TCP port **47616** (another port if that one is taken). Allow these in your firewall if it asks, on private networks only.
 - Some public, guest or office Wi-Fi networks isolate devices from each other ("client" or "AP isolation"). LAN Sync cannot work there.
 - Connections from public IP addresses are refused, and only paired devices can sync. All traffic is encrypted and authenticated (ChaCha20-Poly1305 with per-session keys derived with BLAKE3). Pairing codes expire after 10 minutes. **Forget** removes a device and its key.
-- Sync runs only while Moosync is open in the foreground on desktop, iOS, and Android.
+- Sync runs while Moosync is open in the foreground on desktop, iOS, and Android; on iOS, it also keeps running while music is playing in the background and stops automatically shortly after playback pauses.
 
 ### Building
 

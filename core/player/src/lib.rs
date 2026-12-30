@@ -1504,7 +1504,7 @@ impl PlayerHandler {
                     && target
                         .song
                         .get_id()
-                        .is_some_and(|id| self.autoplay.contains_id(id.as_ref()))
+                        .is_some_and(|id| self.autoplay.is_first_id(id.as_ref()))
             }
         }
     }

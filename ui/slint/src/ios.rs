@@ -2,12 +2,16 @@ use std::{
     cell::RefCell,
     env, fs,
     path::PathBuf,
-    sync::{Arc, OnceLock},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     thread::available_parallelism,
+    time::Duration,
 };
 
 use database::relocate::relocate_container;
-use lan_sync::LanSyncService;
+use extensions_proto::moosync::types::player_event::Event;
 use slint::{ComponentHandle, Weak};
 use state_manager::StateManager;
 use tokio::runtime::{Builder, Handle};
@@ -29,28 +33,83 @@ thread_local! {
     static MAIN_WINDOW: RefCell<Option<Weak<MainWindow>>> = const { RefCell::new(None) };
 }
 
-static LIFECYCLE_SYNC: OnceLock<(Handle, Arc<LanSyncService>)> = OnceLock::new();
+/// Grace period before stopping LAN sync once iOS is both backgrounded and
+/// paused, avoiding teardowns during track transitions or lock-screen toggles.
+const BACKGROUND_STOP_GRACE: Duration = Duration::from_secs(5);
+
+struct IosSyncLifecycle {
+    handle: Handle,
+    state_manager: StateManager,
+    in_foreground: AtomicBool,
+    is_playing: AtomicBool,
+    stop_gen: AtomicU64,
+}
+
+impl IosSyncLifecycle {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn reconcile(&self) {
+        let should_run =
+            self.in_foreground.load(Ordering::SeqCst) || self.is_playing.load(Ordering::SeqCst);
+        let gen = self.stop_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let state_manager = self.state_manager.clone();
+        if should_run {
+            let service = state_manager.get_lan_sync();
+            self.handle.spawn(
+                async move {
+                    if service.config().enabled && !service.is_running() {
+                        if let Err(err) = service.start().await {
+                            tracing::error!(
+                                "Failed to restart LAN sync on foreground/playback: {:?}",
+                                err
+                            );
+                        }
+                    }
+                }
+                .in_current_span(),
+            );
+            return;
+        }
+
+        self.handle.spawn(
+            async move {
+                tokio::time::sleep(BACKGROUND_STOP_GRACE).await;
+                let Some(lifecycle) = LIFECYCLE_SYNC.get() else {
+                    return;
+                };
+                if lifecycle.stop_gen.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                if lifecycle.in_foreground.load(Ordering::SeqCst)
+                    || lifecycle.is_playing.load(Ordering::SeqCst)
+                    || state_manager
+                        .get_player_handler()
+                        .player_data
+                        .is_playing()
+                {
+                    return;
+                }
+                state_manager.get_lan_sync().stop();
+            }
+            .in_current_span(),
+        );
+    }
+}
+
+static LIFECYCLE_SYNC: OnceLock<IosSyncLifecycle> = OnceLock::new();
 
 #[tracing::instrument(level = "debug", skip_all)]
 extern "C" fn on_lifecycle_changed(active: bool) {
-    let Some((handle, lan_sync)) = LIFECYCLE_SYNC.get() else {
+    let Some(lifecycle) = LIFECYCLE_SYNC.get() else {
         return;
     };
-    if !active {
-        lan_sync.stop();
-        return;
-    }
-    let service = Arc::clone(lan_sync);
-    handle.spawn(
-        async move {
-            if service.config().enabled && !service.is_running() {
-                if let Err(err) = service.start().await {
-                    tracing::error!("Failed to restart LAN sync on foreground: {:?}", err);
-                }
-            }
-        }
-        .in_current_span(),
-    );
+    lifecycle.in_foreground.store(active, Ordering::SeqCst);
+    let playing = lifecycle
+        .state_manager
+        .get_player_handler()
+        .player_data
+        .is_playing();
+    lifecycle.is_playing.store(playing, Ordering::SeqCst);
+    lifecycle.reconcile();
 }
 
 /// Points the platform directories at the only parts of the container that iOS
@@ -140,7 +199,34 @@ pub fn run() {
 
     let main_window = MainWindow::new().expect("Failed to create the main window");
     let state_manager = StateManager::new().expect("StateManager::new failed");
-    let _ = LIFECYCLE_SYNC.set((runtime.handle().clone(), state_manager.get_lan_sync()));
+    let initially_playing = state_manager.get_player_handler().player_data.is_playing();
+    let _ = LIFECYCLE_SYNC.set(IosSyncLifecycle {
+        handle: runtime.handle().clone(),
+        state_manager: state_manager.clone(),
+        in_foreground: AtomicBool::new(true),
+        is_playing: AtomicBool::new(initially_playing),
+        stop_gen: AtomicU64::new(0),
+    });
+    let _playback_lifecycle_sub = state_manager
+        .get_player_handler()
+        .player_data
+        .on_player_event
+        .listen(move |event| {
+            let Some(lifecycle) = LIFECYCLE_SYNC.get() else {
+                return;
+            };
+            match event.event {
+                Some(Event::Play(_)) => {
+                    lifecycle.is_playing.store(true, Ordering::SeqCst);
+                    lifecycle.reconcile();
+                }
+                Some(Event::Pause(_)) | Some(Event::Ended(_)) => {
+                    lifecycle.is_playing.store(false, Ordering::SeqCst);
+                    lifecycle.reconcile();
+                }
+                _ => {}
+            }
+        });
     MAIN_WINDOW.with(|cell| *cell.borrow_mut() = Some(main_window.as_weak()));
 
     setup_ui(&main_window, &state_manager);

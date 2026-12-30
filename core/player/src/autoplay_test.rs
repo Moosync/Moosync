@@ -274,6 +274,7 @@ fn test_autoplay_peek_contains_and_take_by_id() {
 
     let peeked = handler.peek_next(false).unwrap();
     let peeked_id = peeked.get_id().unwrap().into_owned();
+    assert_eq!(peeked_id, "a1");
     let still_present = handler.contains_id(&peeked_id);
     let taken = handler.take_by_id(&peeked_id, HashSet::new());
 
@@ -281,6 +282,48 @@ fn test_autoplay_peek_contains_and_take_by_id() {
     assert_eq!(taken.unwrap().get_id().as_deref(), Some(peeked_id.as_str()));
     assert!(!handler.contains_id(&peeked_id));
     assert_eq!(handler.get_queue().len(), 1);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_take_next_follows_queue_order() {
+    let handler = AutoplayHandler::new_with_queue(vec![
+        make_song("a1"),
+        make_song("a2"),
+        make_song("a3"),
+    ]);
+
+    assert!(handler.is_first_id("a1"));
+    assert!(!handler.is_first_id("a2"));
+
+    assert_eq!(
+        handler
+            .take_next(true, HashSet::new())
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("a1")
+    );
+    assert!(handler.is_first_id("a2"));
+    assert_eq!(
+        handler
+            .take_next(true, HashSet::new())
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("a2")
+    );
+    assert!(handler.is_first_id("a3"));
+    assert_eq!(
+        handler
+            .take_next(true, HashSet::new())
+            .unwrap()
+            .get_id()
+            .as_deref(),
+        Some("a3")
+    );
+    assert!(!handler.is_first_id("a3"));
+    assert!(handler.take_next(true, HashSet::new()).is_none());
 }
 
 #[tokio::test]

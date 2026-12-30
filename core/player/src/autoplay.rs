@@ -150,6 +150,16 @@ impl AutoplayState {
         Some(self.queue.remove(idx))
     }
 
+    /// Removes and returns the first queued autoplay song so playback matches
+    /// the order displayed in the Auto-play Queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn take_first(&mut self) -> Option<Song> {
+        if self.queue.is_empty() {
+            return None;
+        }
+        Some(self.queue.remove(0))
+    }
+
     /// Clones a random autoplay candidate without removing it from the queue.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn peek_random(&self) -> Option<Song> {
@@ -159,6 +169,10 @@ impl AutoplayState {
         let idx = rand::rng().random_range(0..self.queue.len());
         self.queue.get(idx).cloned()
     }
+
+    /// Clones the first queued autoplay candidate without removing it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn peek_first(&self) -> Option<Song> { self.queue.first().cloned() }
 
     /// Removes and returns the first queued song matching `song_id`.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -176,6 +190,17 @@ impl AutoplayState {
         self.queue
             .iter()
             .any(|s| s.get_id().as_deref() == Some(song_id))
+    }
+
+    /// Returns `true` if `song_id` is currently the first song in the autoplay
+    /// queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_first_id(&self, song_id: &str) -> bool {
+        self.queue
+            .first()
+            .and_then(|s| s.get_id())
+            .as_deref()
+            == Some(song_id)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -309,7 +334,7 @@ impl AutoplayHandler {
             if !state.should_pick_autoplay(at_queue_end) {
                 return None;
             }
-            let song = state.take_random();
+            let song = state.take_first();
             let remaining = state.queue();
             (song, remaining)
         };
@@ -320,7 +345,7 @@ impl AutoplayHandler {
         song
     }
 
-    /// Picks a candidate autoplay track for prequeuing without removing it from
+    /// Picks the next autoplay track for prequeuing without removing it from
     /// the queue yet. Call `take_by_id` once playback actually transitions
     /// to the prequeued track.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -329,7 +354,7 @@ impl AutoplayHandler {
         if !state.should_pick_autoplay(at_queue_end) {
             return None;
         }
-        state.peek_random()
+        state.peek_first()
     }
 
     /// Consumes a previously peeked autoplay song by ID when its transition
@@ -355,6 +380,13 @@ impl AutoplayHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn contains_id(&self, song_id: &str) -> bool {
         self.state.read().unwrap().contains_id(song_id)
+    }
+
+    /// Returns `true` if `song_id` is currently at the head of the autoplay
+    /// queue.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_first_id(&self, song_id: &str) -> bool {
+        self.state.read().unwrap().is_first_id(song_id)
     }
 
     /// Removes any autoplay candidate matching `song_id` and emits an update.

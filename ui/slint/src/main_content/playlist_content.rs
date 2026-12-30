@@ -9,7 +9,10 @@ use crate::{
     SongDetailAction, SongModel,
     error::UiError,
     pages::PageHandler,
-    utils::{EntityContentCoordinator, EntitySongProvider, IntoVec},
+    utils::{
+        EntityContentCoordinator, EntitySongProvider, IntoVec, is_usable_cover_path,
+        load_or_fetch_image,
+    },
 };
 
 #[derive(Clone)]
@@ -116,6 +119,7 @@ impl EntitySongProvider for PlaylistSongProvider {
 
 pub struct PlaylistContentPageHandler {
     main_window: MainWindow,
+    state_manager: StateManager,
     coordinator: EntityContentCoordinator<PlaylistSongProvider>,
 }
 
@@ -124,7 +128,42 @@ impl PlaylistContentPageHandler {
     pub fn new(main_window: &MainWindow, state_manager: &StateManager) -> Self {
         Self {
             main_window: main_window.clone_strong(),
+            state_manager: state_manager.clone(),
             coordinator: EntityContentCoordinator::new(main_window, state_manager),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn ensure_selected_cover_loaded(&self) {
+        let props = self.main_window.global::<PlaylistsPageProps>();
+        let mut selected = props.get_selected_playlist();
+        if !selected.coverPath.size().is_empty() {
+            return;
+        }
+        let cover_url = selected.coverPathUrl.to_string();
+        if !is_usable_cover_path(&cover_url) {
+            return;
+        }
+        let expected_id = selected.id.clone();
+        let expected_title = selected.title.clone();
+        let weak = self.main_window.as_weak();
+        let image = load_or_fetch_image(
+            &cover_url,
+            &self.state_manager.get_cache_dir(),
+            move |img| {
+                if let Some(window) = weak.upgrade() {
+                    let props = window.global::<PlaylistsPageProps>();
+                    let mut current = props.get_selected_playlist();
+                    if current.id == expected_id && current.title == expected_title {
+                        current.coverPath = img;
+                        props.set_selected_playlist(current);
+                    }
+                }
+            },
+        );
+        if !image.size().is_empty() {
+            selected.coverPath = image;
+            props.set_selected_playlist(selected);
         }
     }
 }
@@ -152,7 +191,10 @@ impl PageHandler for PlaylistContentPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_show(&self) { self.coordinator.on_show(); }
+    fn on_show(&self) {
+        self.ensure_selected_cover_loaded();
+        self.coordinator.on_show();
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) { self.coordinator.on_hide(); }

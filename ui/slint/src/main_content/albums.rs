@@ -9,7 +9,7 @@ use crate::{
     pages::PageHandler,
     utils::{
         EntityListCoordinator, EntityListProvider, build_album_context_menu_items,
-        dispatch_album_context_action,
+        dispatch_album_context_action, is_usable_cover_path,
     },
 };
 
@@ -37,11 +37,11 @@ impl EntityListProvider for AlbumListProvider {
             let has_high = album
                 .album_coverpath_high
                 .as_deref()
-                .is_some_and(|path| !path.trim().is_empty());
+                .is_some_and(is_usable_cover_path);
             let has_low = album
                 .album_coverpath_low
                 .as_deref()
-                .is_some_and(|path| !path.trim().is_empty());
+                .is_some_and(is_usable_cover_path);
             if !has_high && !has_low {
                 let options = GetSongOptions {
                     album: Some(album.clone()),

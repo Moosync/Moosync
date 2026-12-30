@@ -1,7 +1,6 @@
 use std::{
     collections::HashSet,
     error::Error,
-    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -11,7 +10,7 @@ use extensions_proto::moosync::types::{
     ExtensionProviderScope, RequestedCoverArtRequest, requested_cover_art_request::Item,
 };
 use futures::StreamExt;
-use image_utils::download_and_save_image;
+use image_utils::{download_and_save_image_with_url, is_usable_cover_path};
 use player::PlayerHandler;
 use songs_proto::moosync::types::{Album, Artist, GetSongOptions, SearchableSong, Song};
 use tokio::sync::Mutex;
@@ -43,26 +42,26 @@ impl CoverEntity {
         match self {
             CoverEntity::Song(song) => song.song.as_ref().is_some_and(|s| {
                 s.song_cover_path_high
-                    .as_ref()
-                    .is_some_and(|h| !h.is_empty())
+                    .as_deref()
+                    .is_some_and(is_usable_cover_path)
                     || s.song_cover_path_low
-                        .as_ref()
-                        .is_some_and(|l| !l.is_empty())
+                        .as_deref()
+                        .is_some_and(is_usable_cover_path)
             }),
             CoverEntity::Album(album) => {
                 album
                     .album_coverpath_high
-                    .as_ref()
-                    .is_some_and(|h| !h.is_empty())
+                    .as_deref()
+                    .is_some_and(is_usable_cover_path)
                     || album
                         .album_coverpath_low
-                        .as_ref()
-                        .is_some_and(|l| !l.is_empty())
+                        .as_deref()
+                        .is_some_and(is_usable_cover_path)
             }
             CoverEntity::Artist(artist) => artist
                 .artist_coverpath
-                .as_ref()
-                .is_some_and(|h| !h.is_empty()),
+                .as_deref()
+                .is_some_and(is_usable_cover_path),
         }
     }
 
@@ -86,16 +85,14 @@ impl CoverEntity {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn save_cover(&self, state_manager: &StateManager, high: &Path, low: &Path) {
-        let high_str = high.to_str().unwrap_or_default();
-        let low_str = low.to_str().unwrap_or_default();
+    pub async fn save_cover(&self, state_manager: &StateManager, cover_url: &str) {
         let db = state_manager.get_database();
 
         match self {
             CoverEntity::Song(_) => {
                 if let Some(id) = self.id()
                     && let Err(e) = db
-                        .update_song_cover(&id, Some(high_str), Some(low_str))
+                        .update_song_cover(&id, Some(cover_url), Some(cover_url))
                         .await
                 {
                     error!("Failed to update song cover in database for {id}: {e:?}");
@@ -103,15 +100,15 @@ impl CoverEntity {
             }
             CoverEntity::Album(album) => {
                 let mut updated_album = album.clone();
-                updated_album.album_coverpath_high = Some(high_str.to_string());
-                updated_album.album_coverpath_low = Some(low_str.to_string());
+                updated_album.album_coverpath_high = Some(cover_url.to_string());
+                updated_album.album_coverpath_low = Some(cover_url.to_string());
                 if let Err(e) = db.update_album(updated_album).await {
                     error!("Failed to update album cover in database: {e:?}");
                 }
             }
             CoverEntity::Artist(artist) => {
                 let mut updated_artist = artist.clone();
-                updated_artist.artist_coverpath = Some(high_str.to_string());
+                updated_artist.artist_coverpath = Some(cover_url.to_string());
                 if let Err(e) = db.update_artist(updated_artist).await {
                     error!("Failed to update artist cover in database: {e:?}");
                 }
@@ -141,11 +138,7 @@ impl CoverArtHook {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn fetch_and_save(
-        &self,
-        state_manager: &StateManager,
-        item: Item,
-    ) -> Option<(PathBuf, PathBuf)> {
+    async fn fetch_and_save(&self, state_manager: &StateManager, item: Item) -> Option<String> {
         let ext_handler = state_manager.get_extension_handler();
         let cover_extensions = ext_handler
             .get_extensions_with_scope(ExtensionProviderScope::CoverArt)
@@ -166,9 +159,10 @@ impl CoverArtHook {
         while let Some(res) = stream.next().await {
             match res {
                 Ok(resp) if !resp.cover_urls.is_empty() => {
-                    if let Some(paths) = download_and_save_image(&resp.cover_urls, &cache_dir).await
+                    if let Some((url, _, _)) =
+                        download_and_save_image_with_url(&resp.cover_urls, &cache_dir).await
                     {
-                        return Some(paths);
+                        return Some(url);
                     }
                 }
                 Ok(_) => {}
@@ -201,9 +195,8 @@ impl CoverArtHook {
 
         debug!("Resolving missing cover art for {key}");
 
-        let paths = self.fetch_and_save(state_manager, entity.to_item()).await;
-        if let Some((high, low)) = paths {
-            entity.save_cover(state_manager, &high, &low).await;
+        if let Some(cover_url) = self.fetch_and_save(state_manager, entity.to_item()).await {
+            entity.save_cover(state_manager, &cover_url).await;
         }
 
         let mut in_flight = self.in_flight.lock().await;

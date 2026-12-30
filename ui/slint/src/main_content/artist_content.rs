@@ -12,7 +12,10 @@ use crate::{
     SongDetailAction, SongModel,
     error::UiError,
     pages::PageHandler,
-    utils::{EntityContentCoordinator, EntitySongProvider, IntoVec, load_or_fetch_image},
+    utils::{
+        EntityContentCoordinator, EntitySongProvider, IntoVec, is_usable_cover_path,
+        load_or_fetch_image,
+    },
 };
 
 /// Picks the best matching remote artist for `target_name` by preferring exact
@@ -116,7 +119,7 @@ impl EntitySongProvider for ArtistSongProvider {
     ) {
         let props = main_window.global::<ArtistsPageProps>();
         let mut selected = props.get_selected_artist();
-        if !selected.coverPathUrl.is_empty() {
+        if is_usable_cover_path(selected.coverPathUrl.as_str()) {
             return;
         }
         let Some(cover_url) = resolved
@@ -231,6 +234,7 @@ impl EntitySongProvider for ArtistSongProvider {
 
 pub struct ArtistContentPageHandler {
     main_window: MainWindow,
+    state_manager: StateManager,
     coordinator: EntityContentCoordinator<ArtistSongProvider>,
 }
 
@@ -239,7 +243,42 @@ impl ArtistContentPageHandler {
     pub fn new(main_window: &MainWindow, state_manager: &StateManager) -> Self {
         Self {
             main_window: main_window.clone_strong(),
+            state_manager: state_manager.clone(),
             coordinator: EntityContentCoordinator::new(main_window, state_manager),
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn ensure_selected_cover_loaded(&self) {
+        let props = self.main_window.global::<ArtistsPageProps>();
+        let mut selected = props.get_selected_artist();
+        if !selected.coverPath.size().is_empty() {
+            return;
+        }
+        let cover_url = selected.coverPathUrl.to_string();
+        if !is_usable_cover_path(&cover_url) {
+            return;
+        }
+        let expected_id = selected.id.clone();
+        let expected_title = selected.title.clone();
+        let weak = self.main_window.as_weak();
+        let image = load_or_fetch_image(
+            &cover_url,
+            &self.state_manager.get_cache_dir(),
+            move |img| {
+                if let Some(window) = weak.upgrade() {
+                    let props = window.global::<ArtistsPageProps>();
+                    let mut current = props.get_selected_artist();
+                    if current.id == expected_id && current.title == expected_title {
+                        current.coverPath = img;
+                        props.set_selected_artist(current);
+                    }
+                }
+            },
+        );
+        if !image.size().is_empty() {
+            selected.coverPath = image;
+            props.set_selected_artist(selected);
         }
     }
 }
@@ -267,7 +306,10 @@ impl PageHandler for ArtistContentPageHandler {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_show(&self) { self.coordinator.on_show(); }
+    fn on_show(&self) {
+        self.ensure_selected_cover_loaded();
+        self.coordinator.on_show();
+    }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn on_hide(&self) { self.coordinator.on_hide(); }

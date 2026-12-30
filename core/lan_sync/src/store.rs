@@ -120,14 +120,38 @@ fn local_query(inner: &InnerSong) -> LocalSongQuery {
 
 /// Cover art that is a local file path is meaningless on another device.
 #[tracing::instrument(level = "trace", skip_all)]
-fn portable_playlist(mut playlist: Playlist) -> Playlist {
-    let keep_cover = playlist
-        .playlist_coverpath
+fn keep_remote_cover(cover: &mut Option<String>) {
+    let keep = cover
         .as_deref()
-        .is_some_and(|cover| cover.starts_with("http://") || cover.starts_with("https://"));
-    if !keep_cover {
-        playlist.playlist_coverpath = None;
+        .is_some_and(|path| path.starts_with("http://") || path.starts_with("https://"));
+    if !keep {
+        *cover = None;
     }
+}
+
+/// Strips machine-local cover cache paths from a song before sending it to
+/// another device so peers fetch covers over the network instead of storing
+/// dead paths.
+#[tracing::instrument(level = "trace", skip_all)]
+fn portable_song(mut song: Song) -> Song {
+    if let Some(inner) = song.song.as_mut() {
+        keep_remote_cover(&mut inner.song_cover_path_high);
+        keep_remote_cover(&mut inner.song_cover_path_low);
+    }
+    if let Some(album) = song.album.as_mut() {
+        keep_remote_cover(&mut album.album_coverpath_high);
+        keep_remote_cover(&mut album.album_coverpath_low);
+    }
+    for artist in &mut song.artists {
+        keep_remote_cover(&mut artist.artist_coverpath);
+    }
+    song
+}
+
+/// Cover art that is a local file path is meaningless on another device.
+#[tracing::instrument(level = "trace", skip_all)]
+fn portable_playlist(mut playlist: Playlist) -> Playlist {
+    keep_remote_cover(&mut playlist.playlist_coverpath);
     playlist.playlist_path = None;
     playlist
 }
@@ -366,7 +390,10 @@ impl SyncStore {
         Ok(Some(PlaylistSnapshot {
             playlist: portable_playlist(playlist),
             keys: songs.iter().map(song_key).collect(),
-            songs: songs.iter().map(|song| song.encode_to_vec()).collect(),
+            songs: songs
+                .into_iter()
+                .map(|song| portable_song(song).encode_to_vec())
+                .collect(),
         }))
     }
 

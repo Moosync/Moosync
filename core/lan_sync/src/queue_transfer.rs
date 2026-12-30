@@ -24,13 +24,6 @@ pub(crate) fn strip_cached_playback_url(mut song: Song) -> Song {
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn snapshot(player: &PlayerHandler) -> QueuePayload {
-    let position_ms = match player.get_current_pos() {
-        Ok(position) => position.as_millis() as u64,
-        Err(err) => {
-            tracing::debug!("No playback position to send: {:?}", err);
-            0
-        }
-    };
     QueuePayload {
         songs: player
             .player_data
@@ -49,7 +42,7 @@ pub fn snapshot(player: &PlayerHandler) -> QueuePayload {
             })
             .collect(),
         current_idx: player.player_data.get_current_idx() as u64,
-        position_ms,
+        position_ms: 0,
         is_playing: player.player_data.is_playing(),
         repeat_mode: player.player_data.get_repeat_mode() as i32,
     }
@@ -112,22 +105,13 @@ pub async fn apply(
         return Ok(0);
     };
     let count = songs.len();
-    let resumes_same_song = kept
-        .get(payload.current_idx as usize)
-        .copied()
-        .unwrap_or(false);
-    let position = if resumes_same_song && payload.position_ms > 0 {
-        Duration::from_millis(payload.position_ms)
-    } else {
-        Duration::ZERO
-    };
 
     match RepeatMode::try_from(payload.repeat_mode) {
         Ok(mode) => player.player_data.set_repeat_mode(mode),
         Err(err) => tracing::warn!("Ignoring unknown repeat mode: {:?}", err),
     }
     player
-        .apply_transferred_queue(songs, autoplay_songs, index, position, payload.is_playing)
+        .apply_transferred_queue(songs, autoplay_songs, index, Duration::ZERO, payload.is_playing)
         .await;
     tracing::info!("Applied transferred queue with {} songs", count);
     Ok(count)

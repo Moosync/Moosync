@@ -7,6 +7,7 @@ use std::{
 
 use extensions::ExtensionInfo;
 use image::{DynamicImage, ImageFormat, RgbImage};
+use image_utils::{find_cached_path, is_usable_cover_path};
 use rstest::rstest;
 use songs_proto::moosync::types::{Album, Artist, GetSongOptions, InnerSong, SearchableSong, Song};
 use tempdir::TempDir;
@@ -181,6 +182,7 @@ async fn insert_test_entities(sm: &StateManager, server_uri: &str) {
 #[tracing::instrument(level = "debug", skip_all)]
 async fn wait_for_covers_to_show_up(sm: &StateManager) {
     let db = sm.get_database();
+    let cache_dir = sm.get_cache_dir();
     let mut resolved = false;
 
     for _ in 0..100 {
@@ -196,8 +198,8 @@ async fn wait_for_covers_to_show_up(sm: &StateManager) {
         let song_has_cover = songs.iter().any(|s| {
             if let Some(inner) = &s.song
                 && let Some(high) = &inner.song_cover_path_high
-                && !high.is_empty()
-                && Path::new(high).exists()
+                && is_usable_cover_path(high)
+                && find_cached_path(high, &cache_dir, false).is_some()
             {
                 true
             } else {
@@ -209,8 +211,8 @@ async fn wait_for_covers_to_show_up(sm: &StateManager) {
         let album_has_cover = match albums_res {
             Ok(albums) => albums.iter().any(|a| {
                 if let Some(high) = &a.album_coverpath_high
-                    && !high.is_empty()
-                    && Path::new(high).exists()
+                    && is_usable_cover_path(high)
+                    && find_cached_path(high, &cache_dir, false).is_some()
                 {
                     true
                 } else {
@@ -224,8 +226,8 @@ async fn wait_for_covers_to_show_up(sm: &StateManager) {
         let artist_has_cover = match artists_res {
             Ok(artists) => artists.iter().any(|a| {
                 if let Some(cover) = &a.artist_coverpath
-                    && !cover.is_empty()
-                    && Path::new(cover).exists()
+                    && is_usable_cover_path(cover)
+                    && find_cached_path(cover, &cache_dir, false).is_some()
                 {
                     true
                 } else {

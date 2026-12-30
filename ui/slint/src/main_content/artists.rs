@@ -1,14 +1,15 @@
 use slint::{ComponentHandle, ModelRc};
-use songs_proto::moosync::types::Artist;
+use songs_proto::moosync::types::{Artist, GetSongOptions};
 use state_manager::StateManager;
 
 use crate::{
     ArtistModel, ArtistsPageProps, ContextMenuCallbacks, MainWindow,
     error::UiError,
+    main_content::playlists::extract_first_song_cover,
     pages::PageHandler,
     utils::{
         EntityListCoordinator, EntityListProvider, build_artist_context_menu_items,
-        dispatch_artist_context_action,
+        dispatch_artist_context_action, is_usable_cover_path,
     },
 };
 
@@ -31,7 +32,34 @@ impl EntityListProvider for ArtistListProvider {
     async fn fetch_entities(state_manager: &StateManager) -> Result<Vec<Artist>, UiError> {
         tracing::debug!("Fetching artists from database");
         let database = state_manager.get_database();
-        Ok(database.get_artists(Artist::default(), false).await?)
+        let mut artists = database.get_artists(Artist::default(), false).await?;
+        for artist in &mut artists {
+            let has_cover = artist
+                .artist_coverpath
+                .as_deref()
+                .is_some_and(is_usable_cover_path);
+            if !has_cover {
+                let options = GetSongOptions {
+                    artist: Some(artist.clone()),
+                    ..Default::default()
+                };
+                match database.get_songs_by_options(options).await {
+                    Ok(songs) => {
+                        if let Some(cover) = extract_first_song_cover(&songs) {
+                            artist.artist_coverpath = Some(cover);
+                        }
+                    }
+                    Err(error) => {
+                        tracing::debug!(
+                            "Failed to load songs for artist cover fallback '{:?}': {:?}",
+                            artist.artist_name,
+                            error
+                        );
+                    }
+                }
+            }
+        }
+        Ok(artists)
     }
 }
 

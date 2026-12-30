@@ -26,11 +26,11 @@ meant to support macos, and ios
 - Easy to use interface
 - Customizable theme engine
 - Develop own apps on top of Moosync Extension API
-- Available on Windows and Linux and MacOS
+- Available on Windows, Linux, macOS, Android, and iOS
 
 ## Moosync on iPhone
 
-The iOS app shares its code and interface with the Android app. You need a Mac with Xcode, and a development provisioning profile that covers `app.moosync.ios` (Xcode's team wildcard profile works) and lists your iPhone.
+The iOS app shares its code and interface with the Android app. You need a Mac with Xcode, and a development provisioning profile that covers `app.moosync.ios` (Xcode's team wildcard profile works) and lists your iPhone. Free Apple Developer signing works without paid multicast or background-execution entitlements.
 
 ```bash
 bazel run --config=ios_arm64 -c opt //package/ios:install -- "<device name or UDID>"
@@ -38,11 +38,14 @@ bazel run --config=ios_arm64 -c opt //package/ios:install -- "<device name or UD
 
 - Copy music into the **Moosync** folder in the Files app, or add folders in the app's settings.
 - Use `--config=ios_sim_arm64` with `bazel build //package/ios:app` for the simulator.
-- iOS does not let apps run other programs, so extensions that ship their own executables do not work. All others run in an interpreter.
+- iOS does not let apps run other programs, so extensions that ship their own executables do not work. All others run in the Wasmtime interpreter with iOS-safe memory/GC limits.
+- Disconnecting headphones pauses playback automatically via `AVAudioSession` route-change handling.
+- The Now Playing screen includes **Favorite**, **Skip Song**, and **Devices** handoff controls, and the Queue and mini player include the **Devices** button.
+- Remote artwork URLs are stored portably in the library database (instead of machine-local cache paths) and missing covers fall back to song artwork while re-fetching automatically.
 
 ## LAN Sync
 
-LAN Sync keeps several Moosync installs (desktop and Android, any number of them) in sync over your local network. Nothing goes through the internet or a cloud service.
+LAN Sync keeps several Moosync installs (desktop, iOS, and Android; any number of them) in sync over your local network. Nothing goes through the internet or a cloud service, and sync runs **only while the app is open in the foreground** (no background sync on desktop or mobile).
 
 ### Setting it up
 
@@ -80,19 +83,19 @@ When a sync has many changes (300 or more items, or about 2 MB), both devices sh
 
 ### Automatic sync
 
-With **Sync automatically** on, devices sync on their own within about 10 to 30 seconds of a change on either side. Turn it off to sync only with **Sync now**.
+With **Sync automatically** on, devices sync on their own while open in the foreground (no background sync). Small automatic syncs run quietly without per-sync toast popups. Turn it off to sync only with **Sync now**.
 
 ### Sending now playing
 
-**Send now playing** on a paired device sends the current song, the queue, the playback position and the repeat mode to that device, which continues from the same spot; this device pauses. This only happens when you press the button.
+Tap the **Devices** button in the player (desktop bottom bar, iOS mini player, or iOS Now Playing) or in the **Queue** header to see paired devices that are currently online. Pressing **Play on this device** transfers the queue, autoplay queue, and repeat mode to that device, pauses the sender, clears stale playback URL/audio caches on the receiver, and starts the song from the beginning (`0:00`). This only happens when you press the button.
 
 ### Network requirements and security
 
 - Both devices must be on the same local network, for example the same Wi-Fi (a phone on Wi-Fi and a desktop on Ethernet behind the same router works too).
-- Moosync uses TCP port **47616** for sync (another port if that one is taken) and UDP port **47617** to find paired devices. Allow both in your firewall if it asks, on private networks only.
+- Devices discover each other via **Bonjour / mDNS (`_moosync._tcp`)** (native Apple Bonjour on macOS and iOS with no paid multicast entitlement required, and an mDNS wire fallback on Windows, Linux, and Android) and sync over TCP port **47616** (another port if that one is taken). Allow these in your firewall if it asks, on private networks only.
 - Some public, guest or office Wi-Fi networks isolate devices from each other ("client" or "AP isolation"). LAN Sync cannot work there.
 - Connections from public IP addresses are refused, and only paired devices can sync. All traffic is encrypted and authenticated (ChaCha20-Poly1305 with per-session keys derived with BLAKE3). Pairing codes expire after 10 minutes. **Forget** removes a device and its key.
-- On Android, sync runs while Moosync is open.
+- Sync runs only while Moosync is open in the foreground on desktop, iOS, and Android.
 
 ### Building
 

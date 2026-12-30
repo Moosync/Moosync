@@ -26,7 +26,7 @@ use crate::{
     pages::PageHandler,
     utils::{
         EntityListProvider, IntoVec, build_playlist_context_menu_items, generate_collage_image,
-        handle_extension_context_action, make_lazy_card_model,
+        handle_extension_context_action, is_usable_cover_path, make_lazy_card_model,
     },
 };
 
@@ -56,12 +56,12 @@ pub(crate) fn extract_song_covers(songs: &[Song], max_count: usize) -> Vec<Strin
                 inner
                     .song_cover_path_high
                     .as_deref()
-                    .filter(|path| !path.trim().is_empty())
+                    .filter(|path| is_usable_cover_path(path))
                     .or_else(|| {
                         inner
                             .song_cover_path_low
                             .as_deref()
-                            .filter(|path| !path.trim().is_empty())
+                            .filter(|path| is_usable_cover_path(path))
                     })
             })
             .or_else(|| {
@@ -69,12 +69,12 @@ pub(crate) fn extract_song_covers(songs: &[Song], max_count: usize) -> Vec<Strin
                     album
                         .album_coverpath_high
                         .as_deref()
-                        .filter(|path| !path.trim().is_empty())
+                        .filter(|path| is_usable_cover_path(path))
                         .or_else(|| {
                             album
                                 .album_coverpath_low
                                 .as_deref()
-                                .filter(|path| !path.trim().is_empty())
+                                .filter(|path| is_usable_cover_path(path))
                         })
                 })
             });
@@ -128,7 +128,7 @@ impl PlaylistListProvider {
             let has_cover = playlist
                 .playlist_coverpath
                 .as_deref()
-                .is_some_and(|path| !path.trim().is_empty());
+                .is_some_and(is_usable_cover_path);
             let is_favorites = playlist.playlist_id.as_deref() == Some("favorites");
             if !has_cover || is_favorites {
                 let options = GetSongOptions {

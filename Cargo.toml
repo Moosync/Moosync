@@ -108,7 +108,7 @@ roxmltree = "0.21.2"
 tao = "0.34"
 tar = { version = "0.4.46", default-features = false }
 wry = "0.54"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"

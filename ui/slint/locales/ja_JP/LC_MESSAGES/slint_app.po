@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-10-01 22:27\n"
+"PO-Revision-Date: 2026-12-30 14:47\n"
 "Language: ja_JP\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -47,23 +47,23 @@ msgstr "曲をフィルタリング..."
 msgid "Card Title"
 msgstr "カード名"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "タイトル"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "日付"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "アルバム"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "トラック番号"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "アーティスト"
 
@@ -87,7 +87,7 @@ msgstr "歌詞を表示"
 msgid "Save as playlist"
 msgstr "プレイリストとして保存"
 
-#: ui/slint/src/main_content/queue_page.slint:274
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:165
 msgid "Clear"
 msgstr "クリア"
 
@@ -642,4 +642,992 @@ msgstr "設定"
 #: ui/slint/src/main_content/search.slint:278
 msgid "No results found"
 msgstr "結果が見つかりませんでした"
+
+#: ui/slint/src/bottombar/track_info_mobile.slint:46
+msgid "No song playing"
+msgstr "再生中の曲がありません"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Signed in"
+msgstr "サインイン済み"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Tap to sign in"
+msgstr "タップしてサインイン"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign out"
+msgstr "サインアウト"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign in"
+msgstr "サインイン"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Manage your accounts"
+msgstr "アカウントを管理する"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Welcome to Moosync"
+msgstr "Moosyncへようこそ"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Hide more accounts"
+msgstr "さらにアカウントを隠す"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Show more accounts"
+msgstr "アカウントをもっと表示"
+
+#: ui/slint/src/common/binary_permission_warning.slint:30
+msgid "SECURITY WARNING: NATIVE BINARIES"
+msgstr "セキュリティ警告：二極性の<unk>"
+
+#: ui/slint/src/common/binary_permission_warning.slint:40
+msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
+msgstr "この拡張機能は、システム上でネイティブ実行可能バイナリを実行する権限を要求します。 信頼できないバイナリ実行ファイルは、マシンにフルアクセスしたり、機密データを侵害したり、任意のコードを実行したりすることができます。 開発者を信頼し、バイナリチェックサムを検査している場合にのみ、この拡張を承認してください。"
+
+#: ui/slint/src/common/binary_permission_warning.slint:56
+msgid "Binary Name: "
+msgstr "バイナリ名: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "Binary Justification: "
+msgstr "バイナリの正当性: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "No justification provided"
+msgstr "義理化が提供されていません"
+
+#: ui/slint/src/common/binary_permission_warning.slint:70
+msgid "Justification: "
+msgstr "根拠: "
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Database Song Events"
+msgstr "データベース曲のイベント"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:36
+msgid "Database Playlist Events"
+msgstr "データベースプレイリストイベント"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Player Provider"
+msgstr "プレイヤープロバイダー"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Provider"
+msgstr "プロバイダー"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:128
+msgid "SECURITY WARNING: UNSIGNED EXTENSION"
+msgstr "セキュリティ警告：無印の拡張"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:135
+msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
+msgstr "この拡張は信頼できるレジストリキーによって署名されていません。その整合性とパブリッシャーは確認できません。 自分でビルドした場合、またはそのソースを完全に信頼している場合にのみ、この拡張を許可してください。"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:186
+msgid "Capabilities"
+msgstr "機能"
+
+#: ui/slint/src/common/extension_details_modal.slint:171
+msgid "Extension Installation Request: Review permissions and justifications below before approving."
+msgstr "拡張機能のインストール要求: 承認する前に以下の権限と正当化を確認します。"
+
+#: ui/slint/src/common/extension_details_modal.slint:255
+msgid "Extension Failed to Load"
+msgstr "エクステンションの読み込みに失敗しました"
+
+#: ui/slint/src/common/extension_details_modal.slint:350
+msgid "Network Justification: "
+msgstr "ネットワークの正当性: "
+
+#: ui/slint/src/common/extension_details_modal.slint:399
+msgid "Filesystem Justification: "
+msgstr "ファイルシステムの正当性: "
+
+#: ui/slint/src/common/extension_details_modal.slint:463
+msgid "Scope Justification: "
+msgstr "スコープの正当性: "
+
+#: ui/slint/src/common/extension_details_modal.slint:482
+msgid "Reject"
+msgstr "拒否"
+
+#: ui/slint/src/common/extension_details_modal.slint:483
+msgid "Reject Extension Installation"
+msgstr "拡張機能のインストールを拒否"
+
+#: ui/slint/src/common/extension_details_modal.slint:492
+msgid "Approve & Install"
+msgstr "承認してインストール"
+
+#: ui/slint/src/common/extension_details_modal.slint:493
+msgid "Approve Extension Installation"
+msgstr "拡張機能のインストールを承認"
+
+#: ui/slint/src/common/extension_provider_menu_mobile.slint:85
+msgid "Filter by Extension"
+msgstr "エクステンションでフィルター"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:79
+msgid "Authentication Error"
+msgstr "認証エラー"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Visit the URL below in your browser and enter the device code:"
+msgstr "以下のURLをブラウザで開き、デバイスコードを入力してください。"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Authorization URL:"
+msgstr "認証URL:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:181
+msgid "Copy"
+msgstr "コピー"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:195
+msgid "Device Code"
+msgstr "デバイス コード"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:248
+msgid "Paste the authorization code or redirected URL below:"
+msgstr "認証コードまたはリダイレクトされたURLを以下に貼り付けてください。"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:271
+msgid "Authorization code input"
+msgstr "認証コード入力"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:294
+msgid "Submitting"
+msgstr "送信中"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Done"
+msgstr "完了"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Refresh"
+msgstr "更新"
+
+#: ui/slint/src/common/oauth_modal.slint:168
+msgid "Copy URL"
+msgstr "URLをコピー"
+
+#: ui/slint/src/common/oauth_modal.slint:233
+msgid "Copy Code"
+msgstr "コードをコピー"
+
+#: ui/slint/src/common/save_playlist_modal_mobile.slint:80
+msgid "Cover Image"
+msgstr "カバー画像"
+
+#: ui/slint/src/common/save_playlist_modal.slint:21
+msgid "New Playlist"
+msgstr "新規プレイリスト"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "1 Song"
+msgstr "1曲"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "{} Songs"
+msgstr "{} 曲"
+
+#: ui/slint/src/common/song_item_components_mobile.slint:68
+msgid "Extension Icon"
+msgstr "拡張機能アイコン"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:169
+msgid "{} songs"
+msgstr "{} 曲"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:176
+msgid "Play All"
+msgstr "すべて再生"
+
+#: ui/slint/src/main_content/explore_mobile.slint:21
+msgid "No recommendations available"
+msgstr "おすすめはありません"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:129
+msgid "More options"
+msgstr "その他のオプション"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:286
+msgid "Playing"
+msgstr "再生中"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:437
+msgid "Up Next"
+msgstr "次へ"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:513
+msgid "Auto-play Queue"
+msgstr "キューの自動再生"
+
+#: ui/slint/src/settings/cache_mobile.slint:9
+msgid "Cache"
+msgstr "キャッシュ"
+
+#: ui/slint/src/settings/cache_mobile.slint:20
+msgid "Total Tracked & Orphan Cache"
+msgstr "トラッキングと孤立キャッシュの合計"
+
+#: ui/slint/src/settings/cache_mobile.slint:27
+msgid "Scanning..."
+msgstr "スキャン中..."
+
+#: ui/slint/src/settings/cache_mobile.slint:49
+msgid "Clear Orphans"
+msgstr "孤児をクリア"
+
+#: ui/slint/src/settings/cache_mobile.slint:58
+msgid "Clear All"
+msgstr "すべてクリア"
+
+#: ui/slint/src/settings/cache_mobile.slint:69
+msgid "Application Cache"
+msgstr "アプリケーションキャッシュ"
+
+#: ui/slint/src/settings/cache_mobile.slint:82
+msgid "{} files"
+msgstr "{} ファイル"
+
+#: ui/slint/src/settings/cache_mobile.slint:92
+msgid "Extension Caches"
+msgstr "エクステンションキャッシュ"
+
+#: ui/slint/src/settings/cache_mobile.slint:99
+msgid "No installed extensions"
+msgstr "インストールされた拡張機能はありません"
+
+#: ui/slint/src/settings/cache_mobile.slint:110
+msgid "Package: {}"
+msgstr "パッケージ: {}"
+
+#: ui/slint/src/settings/cache_mobile.slint:111
+msgid "Disk: {} | DB: {} ({} entries)"
+msgstr "ディスク: {} | DB: {} ({} entries)"
+
+#: ui/slint/src/settings/cache_mobile.slint:121
+msgid "Orphan Cache Entries"
+msgstr "孤立したキャッシュ項目"
+
+#: ui/slint/src/settings/cache_mobile.slint:128
+msgid "No orphan cache entries found"
+msgstr "オーファンキャッシュエントリが見つかりませんでした"
+
+#: ui/slint/src/settings/cache_mobile.slint:140
+msgid "{} entries"
+msgstr "{} 項目"
+
+#: ui/slint/src/settings/cache_props.slint:56
+msgid "Image Cache"
+msgstr "画像キャッシュ"
+
+#: ui/slint/src/settings/cache_props.slint:59
+msgid "Blurred Queue Covers"
+msgstr "ぼかしのキューカバー"
+
+#: ui/slint/src/settings/cache_props.slint:62
+msgid "Embedded Thumbnails"
+msgstr "Embedded Thumbnails"
+
+#: ui/slint/src/settings/cache_props.slint:65
+msgid "WASM Compilation Cache"
+msgstr "WASMコンパイルキャッシュ"
+
+#: ui/slint/src/settings/cache_props.slint:67
+msgid "Logs"
+msgstr "ログ"
+
+#: ui/slint/src/settings/cache_props.slint:72
+msgid "Downloaded remote album, artist, and playlist cover art"
+msgstr "リモートアルバム、アーティスト、プレイリストカバーアートをダウンロードしました"
+
+#: ui/slint/src/settings/cache_props.slint:75
+msgid "Blurred background cover images generated for the queue view"
+msgstr "キュービュー用に生成された背景カバー画像をぼかす"
+
+#: ui/slint/src/settings/cache_props.slint:78
+msgid "Extracted cover art thumbnails from local audio files"
+msgstr "ローカルオーディオファイルからカバーアートのサムネイルを抽出しました"
+
+#: ui/slint/src/settings/cache_props.slint:81
+msgid "Compiled WebAssembly machine code cache for extensions"
+msgstr "エクステンションの WebAssembly マシンコードキャッシュ"
+
+#: ui/slint/src/settings/cache_props.slint:83
+msgid "Application and profiling log files"
+msgstr "アプリケーションとプロファイルのログ ファイル"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Untracked Cache Files"
+msgstr "追跡されていないキャッシュファイル"
+
+#: ui/slint/src/settings/cache_props.slint:91
+msgid "Stale Cache DB Records"
+msgstr "古いキャッシュDBレコード"
+
+#: ui/slint/src/settings/cache_props.slint:94
+msgid "Uninstalled Extension Disk ({})"
+msgstr "エクステンションディスクをアンインストールしました ({})"
+
+#: ui/slint/src/settings/cache_props.slint:97
+msgid "Uninstalled Extension DB ({})"
+msgstr "アンインストールされたエクステンションDB ({})"
+
+#: ui/slint/src/settings/cache_props.slint:100
+msgid "Expired Extension Cache Entries"
+msgstr "期限切れのエクステンションキャッシュ項目"
+
+#: ui/slint/src/settings/cache_props.slint:102
+msgid "Orphan Song Lyrics"
+msgstr "Orphan Songの歌詞"
+
+#: ui/slint/src/settings/cache_props.slint:107
+msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
+msgstr "キャッシュデータベースに記録されていないimage_cache または サムネイルのディスク上のファイル"
+
+#: ui/slint/src/settings/cache_props.slint:110
+msgid "Database entries referencing cache files that no longer exist on disk"
+msgstr "ディスクに存在しないキャッシュファイルを参照するデータベース エントリ"
+
+#: ui/slint/src/settings/cache_props.slint:113
+msgid "Disk cache directory left behind by uninstalled extension {}"
+msgstr "アンインストールされたエクステンション{}によって残されたディスクキャッシュディレクトリ"
+
+#: ui/slint/src/settings/cache_props.slint:116
+msgid "Database cache entries left behind by uninstalled extension {}"
+msgstr "アンインストールされた拡張 {} によって残されたデータベース キャッシュ エントリ。"
+
+#: ui/slint/src/settings/cache_props.slint:119
+msgid "Extension database cache entries whose TTL has expired"
+msgstr "エクステンションデータベースキャッシュエントリの有効期限が切れています"
+
+#: ui/slint/src/settings/cache_props.slint:121
+msgid "Cached lyrics for songs no longer present in the library database"
+msgstr "ライブラリデータベースに曲の歌詞が存在しなくなりました"
+
+#: ui/slint/src/settings/cache.slint:9
+msgid "Settings > Cache"
+msgstr "設定 > キャッシュ"
+
+#: ui/slint/src/settings/logs.slint:6 ui/slint/src/settings/logs.slint:7
+msgid "Settings > Logs"
+msgstr "設定 > ログ"
+
+#: ui/slint/src/settings/settings_mobile.slint:177
+msgid "Paths Settings"
+msgstr "パスの設定"
+
+#: ui/slint/src/settings/settings_mobile.slint:187
+msgid "System Settings"
+msgstr "システム設定"
+
+#: ui/slint/src/settings/settings_mobile.slint:197
+msgid "Extensions Settings"
+msgstr "拡張機能の設定"
+
+#: ui/slint/src/settings/settings_mobile.slint:207
+msgid "Themes Settings"
+msgstr "テーマ設定"
+
+#: ui/slint/src/settings/settings_mobile.slint:217
+msgid "Cache Settings"
+msgstr "キャッシュの設定"
+
+#: ui/slint/src/settings/settings_mobile.slint:227
+msgid "Logs Settings"
+msgstr "ログの設定"
+
+#: ui/slint/src/settings/settings.slint:91
+msgid "Settings Cache"
+msgstr "設定キャッシュ"
+
+#: ui/slint/src/settings/settings.slint:97
+msgid "Settings Logs"
+msgstr "設定ログ"
+
+#: ui/slint/src/settings/single_file_input_mobile.slint:50
+msgid "No file selected"
+msgstr "ファイルが選択されていません"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:24
+msgid "Bottom Bar Songs"
+msgstr "ボトムバーの曲"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:30
+msgid "Bottom Bar Playlists"
+msgstr "ボトムバーのプレイリスト"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:36
+msgid "Bottom Bar Artists"
+msgstr "ボトムバーアーティスト"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:42
+msgid "Bottom Bar Albums"
+msgstr "ボトムバーのアルバム"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:48
+msgid "Bottom Bar Explore"
+msgstr "ボトムバー探索"
+
+#: ui/slint/src/topbar/search_bar_mobile.slint:6
+msgid "Search songs, albums, artists..."
+msgstr "曲、アルバム、アーティストを検索..."
+
+#: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
+msgid "Sort"
+msgstr "並べ替え"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:42
+msgid "{} selected"
+msgstr "{} が選択されました"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:58
+msgid "Select all"
+msgstr "すべて選択"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:197
+msgid "Close Search"
+msgstr "検索を閉じる"
+
+#: ui/slint/src/tray.slint:14
+msgid "Show Moosync"
+msgstr "ムース同期を表示"
+
+#: ui/slint/src/tray.slint:21
+msgid "Quit"
+msgstr "終了"
+
+#: ui/slint/src/types/context_menu.slint:142
+msgid "New Playlist…"
+msgstr "新規プレイリスト…"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:46
+msgid "Account Extension Icon"
+msgstr "アカウント拡張アイコン"
+
+#: ui/slint/src/common/card_view_mobile.slint:38
+msgid "Playlist Extension Icon"
+msgstr "プレイリスト拡張アイコン"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:182
+msgid "Color Saturation and Value"
+msgstr "色の彩度と値"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:228
+msgid "Color Hue"
+msgstr "色相の色"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:275
+msgid "Color Opacity"
+msgstr "色の透明度"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:333
+msgid "Close Color Picker"
+msgstr "カラーピッカーを閉じる"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Analytics"
+msgstr "分析"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:69
+msgid "Log out"
+msgstr "ログアウト"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {} ({})?"
+msgstr "{} ({})からログアウトしてもよろしいですか？"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {}?"
+msgstr "{}からログアウトしてもよろしいですか？"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:113
+msgid "Cancel Logout"
+msgstr "ログアウトをキャンセル"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:122
+msgid "Confirm Logout"
+msgstr "ログアウトの確認"
+
+#: ui/slint/src/main_content/albums_mobile.slint:11
+msgid "No albums"
+msgstr "アルバムがありません"
+
+#: ui/slint/src/main_content/artists_mobile.slint:11
+msgid "No artists"
+msgstr "アーティストなし"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Release to remove"
+msgstr "離して削除"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Remove"
+msgstr "削除"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:923
+msgid "Reorder queue"
+msgstr "キューの順序変更"
+
+#: ui/slint/src/settings/cache_props.slint:69
+msgid "Audio Stream Cache"
+msgstr "オーディオストリームキャッシュ"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Cached remote song audio chunks for offline and seekable playback"
+msgstr "オフラインおよびシーク可能な再生のためにリモート曲のオーディオチャンクをキャッシュしました"
+
+#: ui/slint/src/settings/cache_props.slint:114
+msgid "Files on disk in the cache directory not recorded in the cache database"
+msgstr "キャッシュデータベースに記録されていないキャッシュディレクトリ内のディスク上のファイル"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:32
+msgid "Live Logs"
+msgstr "ライブログ"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:50
+msgid "Resume"
+msgstr "再開"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:106
+msgid "Filter text..."
+msgstr "テキストをフィルタ..."
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:114
+msgid "Filter source / span / crate..."
+msgstr "ソース/スパン/クレートをフィルター..."
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:126
+msgid "From HH:MM:SS"
+msgstr "HHから:MM:SS"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:135
+msgid "To HH:MM:SS"
+msgstr "HHへ:MM:SS"
+
+#: ui/slint/src/settings/log_viewer.slint:155
+msgid "Text"
+msgstr "テキスト"
+
+#: ui/slint/src/settings/log_viewer.slint:156
+msgid "Search message..."
+msgstr "メッセージを検索..."
+
+#: ui/slint/src/settings/log_viewer.slint:165
+msgid "Source"
+msgstr "ソース"
+
+#: ui/slint/src/settings/log_viewer.slint:166
+msgid "Origin, target, file:line, span..."
+msgstr "起源, ターゲット, file:line, span..."
+
+#: ui/slint/src/settings/log_viewer.slint:199
+msgid "Crate:"
+msgstr "クレート:"
+
+#: ui/slint/src/settings/log_viewer.slint:265
+msgid "From"
+msgstr "差出人:"
+
+#: ui/slint/src/settings/log_viewer.slint:275
+msgid "To"
+msgstr "終了日"
+
+#: ui/slint/src/settings/log_viewer.slint:294
+msgid "No log entries match the current filters."
+msgstr "現在のフィルタに一致するログエントリはありません。"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:270
+msgid "SECURITY WARNING: WEBVIEW SESSION CAPTURE"
+msgstr "セキュリティ警告：ウェブビューのセッションキャプチャ。"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:278
+msgid "This extension may open a WebView login window and capture these exact browser keys. Research whether you trust this extension and understand what each key stands for."
+msgstr "この拡張機能は、WebViewのログインウィンドウを開き、これらの正確なブラウザキーをキャプチャすることができます。 この拡張機能を信頼し、各キーが何を意味するかを理解するかどうかを調べます。"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Local Storage"
+msgstr "ローカルストレージ"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "IndexedDB"
+msgstr "IndexedDB"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Cookie"
+msgstr "クッキー"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:296
+msgid "Origin: "
+msgstr "原点: "
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:88
+msgid "WebView Login Warning"
+msgstr "WebViewログイン警告"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:104
+msgid "Close WebView Login Warning"
+msgstr "WebView Login Warning"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:133
+msgid "Waiting for WebView login"
+msgstr "WebView のログインを待っています"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:139
+msgid "Complete sign-in in the WebView window. Only approved keys will be captured."
+msgstr "WebView ウィンドウでサインインを完了します。承認されたキーのみがキャプチャされます。"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:170
+msgid "READ CAREFULLY BEFORE CONTINUING"
+msgstr "続行する前に注意深く読んでください"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:178
+msgid "Moosync will open an embedded WebView for {}. Only the exact keys listed below will be returned to this extension; all other session data is cleared on close."
+msgstr "Moosyncは{}の埋め込みWebViewを開きます。 以下に記載されている正確なキーのみがこの拡張機能に戻されます。他のすべてのセッションデータは終了時に消去されます。"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:185
+msgid "Do your own research to verify whether you trust this extension and know what each key stands for."
+msgstr "この拡張機能を信頼し、各キーが何を意味するかを知るために、独自の研究を行います。"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:198
+msgid "Login URL"
+msgstr "ログインURL"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:216
+msgid "Keys Allowed to Be Captured"
+msgstr "捕獲を許可された鍵"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:254
+msgid "I trust this extension and understand these keys"
+msgstr "私はこの拡張機能を信頼し、これらの鍵を理解します"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:288
+msgid "I have done my own research, trust this extension, and understand what these keys stand for."
+msgstr "私は自分の研究を行い、この拡張機能を信頼し、これらの鍵が何を意味するかを理解しています。"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:305
+msgid "Cancel Login"
+msgstr "ログインをキャンセル"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:306
+msgid "Cancel WebView Login"
+msgstr "WebViewログインをキャンセル"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:314
+msgid "Open Login Window"
+msgstr "ログイン画面を開く"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:315
+msgid "Open WebView Login Window"
+msgstr "WebView ログイン ウィンドウを開く"
+
+#: ui/slint/src/common/webview_login_modal.slint:69
+msgid "WebView Login Security Warning"
+msgstr "WebView ログインセキュリティ警告"
+
+#: ui/slint/src/common/webview_login_modal.slint:110
+msgid "Complete sign-in in the opened WebView window. Only the approved keys will be captured."
+msgstr "開いた WebView ウィンドウでサインインを完了します。承認されたキーのみがキャプチャされます。"
+
+#: ui/slint/src/common/webview_login_modal.slint:161
+msgid "Moosync is about to open an embedded WebView window for {} so you can sign in. Only the exact keys declared below will be returned to this extension — all other cookies and browser data are discarded when the window closes."
+msgstr "Moosyncは{}の埋め込みWebViewウィンドウを開こうとしていますので、サインインできます。 以下に宣言された正確なキーのみがこの拡張機能に戻されます — ウィンドウが閉じると、他のすべてのクッキーとブラウザのデータは破棄されます。"
+
+#: ui/slint/src/common/webview_login_modal.slint:168
+msgid "Please do your own research on whether you trust this extension and whether you understand what each key below stands for. Captured session keys can grant full access to your account."
+msgstr "この拡張機能を信頼しているかどうか、下記の各キーが何を表しているかを理解しているかどうか、独自の研究を行ってください。 キャプチャされたセッションキーは、あなたのアカウントにフルアクセスを許可することができます。"
+
+#: ui/slint/src/common/webview_login_modal.slint:200
+msgid "WebView Login URL"
+msgstr "WebView ログイン URL"
+
+#: ui/slint/src/common/webview_login_modal.slint:221
+msgid "No storage keys will be captured — only the sign-in redirect URL will be returned."
+msgstr "ストレージキーはキャプチャされません — サインインリダイレクトURLのみが返されます。"
+
+#: ui/slint/src/common/webview_login_modal.slint:322
+msgid "I have done my own research, trust this extension, and understand what the listed keys stand for."
+msgstr "私は自分の研究を行い、この拡張機能を信頼し、リストされたキーが何を意味するかを理解しています。"
+
+#: ui/slint/src/common/webview_permission_warning.slint:57
+msgid "This extension may open a WebView login window and capture the exact browser keys listed below. Session keys can grant access to your account. Do your own research to verify whether you trust this extension and understand what each key stands for."
+msgstr "この拡張機能は、WebViewのログインウィンドウを開き、下記の正確なブラウザキーをキャプチャします。セッションキーは、あなたのアカウントへのアクセスを許可することができます。 この拡張を信頼し、各キーが何を意味するかを理解するために、独自の研究を行ってください。"
+
+#: ui/slint/src/common/webview_permission_warning.slint:97
+msgid "WebView Key: "
+msgstr "WebViewキー: "
+
+#: ui/slint/src/common/webview_permission_warning.slint:116
+msgid "WebView Origin: "
+msgstr "WebView Origin: "
+
+#: ui/slint/src/common/webview_permission_warning.slint:125
+msgid "WebView Key Justification: "
+msgstr "WebViewキーの正当性: "
+
+#: ui/slint/src/topbar/title_bar.slint:90
+msgid "Moosync Logo"
+msgstr "Moosync ロゴ"
+
+#: ui/slint/src/topbar/title_bar.slint:106
+msgid "Minimize Window"
+msgstr "ウィンドウを最小化する"
+
+#: ui/slint/src/topbar/title_bar.slint:114
+msgid "Restore Window"
+msgstr "ウィンドウを復元"
+
+#: ui/slint/src/topbar/title_bar.slint:114
+msgid "Maximize Window"
+msgstr "ウィンドウの最大化"
+
+#: ui/slint/src/topbar/title_bar.slint:124
+msgid "Close Window"
+msgstr "ウィンドウを閉じる"
+
+#: ui/slint/src/common/update_modal_mobile.slint:58
+msgid "Update Available"
+msgstr "アップデートがあります"
+
+#: ui/slint/src/common/update_modal_mobile.slint:74
+msgid "Pre-release"
+msgstr "プレリリース"
+
+#: ui/slint/src/common/update_modal_mobile.slint:142
+msgid "Allow Moosync to install unknown apps to complete the update."
+msgstr "Moosync に不明なアプリのインストールを許可して更新を完了します。"
+
+#: ui/slint/src/common/update_modal_mobile.slint:152
+msgid "Open Settings"
+msgstr "設定を開く"
+
+#: ui/slint/src/common/update_modal_mobile.slint:153
+msgid "Open Install Permission Settings"
+msgstr "インストール権限設定を開く"
+
+#: ui/slint/src/common/update_modal_mobile.slint:187
+msgid "A new version of Moosync is ready to download and install."
+msgstr "新しいバージョンの Moosync がダウンロードしてインストールする準備ができています。"
+
+#: ui/slint/src/common/update_modal_mobile.slint:204
+msgid "Downloading update..."
+msgstr "アップデートをダウンロードしています..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:205
+msgid "Verifying checksum..."
+msgstr "チェックサムを確認中..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:206
+msgid "Installing update..."
+msgstr "アップデートをインストールしています..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:219
+msgid "Updating"
+msgstr "更新中"
+
+#: ui/slint/src/common/update_modal_mobile.slint:248
+msgid "Skip Version"
+msgstr "バージョンをスキップ"
+
+#: ui/slint/src/common/update_modal_mobile.slint:259
+msgid "Cancel Update Download"
+msgstr "アップデートのダウンロードをキャンセル"
+
+#: ui/slint/src/common/update_modal_mobile.slint:267
+msgid "Later"
+msgstr "後で"
+
+#: ui/slint/src/common/update_modal_mobile.slint:268
+msgid "Remind Later"
+msgstr "後で通知する"
+
+#: ui/slint/src/common/update_modal_mobile.slint:276
+msgid "Retry"
+msgstr "再試行する"
+
+#: ui/slint/src/common/update_modal_mobile.slint:276
+msgid "Download & Install"
+msgstr "ダウンロードとインストール"
+
+#: ui/slint/src/common/update_modal_mobile.slint:277
+msgid "Retry Update"
+msgstr "更新を再試行する"
+
+#: ui/slint/src/common/update_modal.slint:239
+msgid "View on GitHub"
+msgstr "GitHubで見る"
+
+#: ui/slint/src/settings/update_section_mobile.slint:24
+msgid "Updates"
+msgstr "更新"
+
+#: ui/slint/src/settings/update_section_mobile.slint:41
+msgid "Update Management Status"
+msgstr "管理ステータスの更新"
+
+#: ui/slint/src/settings/update_section_mobile.slint:43
+msgid "Updates are managed by {}"
+msgstr "更新は {} によって管理されています"
+
+#: ui/slint/src/settings/update_section_mobile.slint:44
+msgid "Automatic updates are unavailable for this build"
+msgstr "このビルドでは自動更新は利用できません"
+
+#: ui/slint/src/settings/update_section_mobile.slint:51
+msgid "Checking for updates..."
+msgstr "アップデートを確認しています..."
+
+#: ui/slint/src/settings/update_section_mobile.slint:52
+msgid "Moosync is up to date"
+msgstr "Moosyncは最新です"
+
+#: ui/slint/src/settings/update_section_mobile.slint:53
+msgid "Update available: v{}"
+msgstr "利用可能な更新: v{}"
+
+#: ui/slint/src/settings/update_section_mobile.slint:57
+msgid "Permission required to install update"
+msgstr "更新プログラムをインストールするための権限が必要です"
+
+#: ui/slint/src/settings/update_section_mobile.slint:59
+msgid "Check for new Moosync releases"
+msgstr "新しいMoosyncリリースを確認する"
+
+#: ui/slint/src/settings/update_section_mobile.slint:72
+msgid "Checking for updates"
+msgstr "アップデートを確認中"
+
+#: ui/slint/src/settings/update_section_mobile.slint:77
+msgid "View Update"
+msgstr "更新を表示"
+
+#: ui/slint/src/settings/update_section_mobile.slint:85
+msgid "Check for Updates"
+msgstr "アップデートの確認"
+
+#: ui/slint/src/settings/update_section_mobile.slint:103
+msgid "Check for updates on startup"
+msgstr "起動時に更新を確認する"
+
+#: ui/slint/src/settings/update_section_mobile.slint:104
+msgid "Automatically check for new Moosync releases when the app starts"
+msgstr "アプリの起動時に自動的に新しいMoosyncリリースを確認する"
+
+#: ui/slint/src/settings/update_section_mobile.slint:112
+msgid "Include pre-releases"
+msgstr "プレリリースを含める"
+
+#: ui/slint/src/settings/update_section_mobile.slint:113
+msgid "Opt in to beta and pre-release Moosync versions"
+msgstr "ベータ版とプレリリース版へのオプトイン"
+
+#: ui/slint/src/common/pill_button_mobile.slint:10
+msgid "Loading"
+msgstr "読み込み中"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:29
+msgid "Widevine CDM Required"
+msgstr "Widevine CDM が必要"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:47
+msgid "Playing DRM-protected tracks requires Google's official Widevine CDM library (~5–15 MB). Moosync will download and verify it from official distribution servers."
+msgstr "DRMで保護されたトラックを再生するには、Googleの公式Widevine CDMライブラリ(〜5〜15MB)が必要です。"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:87
+msgid "Downloading Widevine CDM"
+msgstr "Widevine CDMのダウンロード"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:92
+msgid "Downloading Widevine CDM..."
+msgstr "Widevine CDMをダウンロードしています..."
+
+#: ui/slint/src/common/widevine_consent_modal.slint:105
+msgid "Cancel Widevine Download"
+msgstr "Widevine のダウンロードをキャンセル"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:114
+msgid "Download Widevine CDM"
+msgstr "Widevine CDMをダウンロード"
+
+#: ui/slint/src/settings/text_array_input_mobile.slint:58
+msgid "Refreshing extension registries"
+msgstr "拡張レジストリを更新中"
+
+#: ui/slint/src/settings/widevine_section.slint:32
+msgid "Widevine DRM"
+msgstr "Widevine DRM"
+
+#: ui/slint/src/settings/widevine_section.slint:49
+msgid "Widevine CDM Status"
+msgstr "Widevine CDM ステータス"
+
+#: ui/slint/src/settings/widevine_section.slint:54
+msgid "{} — {}"
+msgstr "{} — {}"
+
+#: ui/slint/src/settings/widevine_section.slint:57
+msgid "Not installed. Download the official CDM or select a local library."
+msgstr "インストールされていません。公式CDMをダウンロードするか、ローカルライブラリを選択してください。"
+
+#: ui/slint/src/settings/widevine_section.slint:75
+msgid "Download CDM"
+msgstr "CDMをダウンロード"
+
+#: ui/slint/src/settings/widevine_section.slint:83
+msgid "Choose Library..."
+msgstr "ライブラリを選択..."
+
+#: ui/slint/src/settings/widevine_section.slint:84
+msgid "Choose Widevine Library"
+msgstr "Widevine ライブラリを選択"
+
+#: ui/slint/src/settings/widevine_section.slint:93
+msgid "Reset"
+msgstr "Reset"
+
+#: ui/slint/src/settings/widevine_section.slint:94
+msgid "Reset Widevine Library"
+msgstr "Widevine ライブラリをリセット"
+
+#: ui/slint/src/main_content/explore_mobile.slint:141
+msgid "Refreshing recommendations"
+msgstr "レコメンデーションの更新"
+
+#: ui/slint/src/main_content/explore_mobile.slint:209
+msgid "No recommendations yet"
+msgstr "おすすめはまだありません"
+
+#: ui/slint/src/main_content/explore_mobile.slint:217
+msgid "Listen to a few tracks or enable a music provider extension to get personalized picks."
+msgstr "いくつかのトラックを聴くか、音楽プロバイダ拡張機能を有効にして、パーソナライズされたピックを取得します。"
+
+#: ui/slint/src/types/context_menu.slint:162
+msgid "Not interested"
+msgstr "興味がありません"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:37
+msgid "Player Controls"
+msgstr "プレイヤーコントロール"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:38
+msgid "Library Controls"
+msgstr "ライブラリコントロール"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Provider Access"
+msgstr "プロバイダーへのアクセス"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Account Management"
+msgstr "アカウント管理"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:41
+msgid "Settings Controls"
+msgstr "設定コントロール"
 

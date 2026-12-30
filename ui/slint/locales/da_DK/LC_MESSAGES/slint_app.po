@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-10-01 22:27\n"
+"PO-Revision-Date: 2026-12-30 14:47\n"
 "Language: da_DK\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -47,23 +47,23 @@ msgstr "Filtrer sange..."
 msgid "Card Title"
 msgstr "Kort Titel"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "Titel"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "Dato"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "Album"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "Nummer På Spor"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "Kunstner"
 
@@ -87,7 +87,7 @@ msgstr "Vis Sangtekster"
 msgid "Save as playlist"
 msgstr "Gem som afspilningsliste"
 
-#: ui/slint/src/main_content/queue_page.slint:274
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:165
 msgid "Clear"
 msgstr "Ryd"
 
@@ -642,4 +642,992 @@ msgstr "Indstillinger"
 #: ui/slint/src/main_content/search.slint:278
 msgid "No results found"
 msgstr "Ingen resultater fundet"
+
+#: ui/slint/src/bottombar/track_info_mobile.slint:46
+msgid "No song playing"
+msgstr "Ingen sang afspilles"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Signed in"
+msgstr "Logget ind"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Tap to sign in"
+msgstr "Tryk for at logge ind"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign out"
+msgstr "Log ud"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign in"
+msgstr "Log ind"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Manage your accounts"
+msgstr "Administrer dine konti"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Welcome to Moosync"
+msgstr "Velkommen til Moosync"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Hide more accounts"
+msgstr "Skjul flere konti"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Show more accounts"
+msgstr "Vis flere konti"
+
+#: ui/slint/src/common/binary_permission_warning.slint:30
+msgid "SECURITY WARNING: NATIVE BINARIES"
+msgstr "ADVARSEL: NATIVE BINARIER"
+
+#: ui/slint/src/common/binary_permission_warning.slint:40
+msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
+msgstr "Denne udvidelse anmoder om tilladelse til at udføre native eksekverbare binære filer på dit system. Ikke-betroede binære eksekverbare kan få fuld adgang til din maskine, kompromittere fortrolige data eller udføre vilkårlig kode. Godkend kun denne udvidelse, hvis du stoler på udvikleren og har inspiceret de binære checksums."
+
+#: ui/slint/src/common/binary_permission_warning.slint:56
+msgid "Binary Name: "
+msgstr "Binært Navn: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "Binary Justification: "
+msgstr "Binær Begrundelse: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "No justification provided"
+msgstr "Ingen begrundelse"
+
+#: ui/slint/src/common/binary_permission_warning.slint:70
+msgid "Justification: "
+msgstr "Begrundelse: "
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Database Song Events"
+msgstr "Database Sang- Begivenheder"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:36
+msgid "Database Playlist Events"
+msgstr "Database Spilleliste Begivenheder"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Player Provider"
+msgstr "Spiller Udbyder"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Provider"
+msgstr "Udbyder"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:128
+msgid "SECURITY WARNING: UNSIGNED EXTENSION"
+msgstr "ADVARSEL: UNSIGNERET UDVIDELSE"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:135
+msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
+msgstr "Denne udvidelse er ikke underskrevet af en betroet registernøgle. Dens integritet og udgiveren kan ikke verificeres. Tillad kun denne udvidelse, hvis du selv byggede den eller helt stoler på kilden."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:186
+msgid "Capabilities"
+msgstr "Kapaciteter"
+
+#: ui/slint/src/common/extension_details_modal.slint:171
+msgid "Extension Installation Request: Review permissions and justifications below before approving."
+msgstr "Udvidelse Installation Request: Gennemgå tilladelser og begrundelser nedenfor, før du godkender."
+
+#: ui/slint/src/common/extension_details_modal.slint:255
+msgid "Extension Failed to Load"
+msgstr "Udvidelse mislykkedes at indlæse"
+
+#: ui/slint/src/common/extension_details_modal.slint:350
+msgid "Network Justification: "
+msgstr "Netværksbegrundelse: "
+
+#: ui/slint/src/common/extension_details_modal.slint:399
+msgid "Filesystem Justification: "
+msgstr "Filsystem Begrundelse: "
+
+#: ui/slint/src/common/extension_details_modal.slint:463
+msgid "Scope Justification: "
+msgstr "Anvendelsesområde Begrundelse: "
+
+#: ui/slint/src/common/extension_details_modal.slint:482
+msgid "Reject"
+msgstr "Afvis"
+
+#: ui/slint/src/common/extension_details_modal.slint:483
+msgid "Reject Extension Installation"
+msgstr "Afvis Udvidelse Installation"
+
+#: ui/slint/src/common/extension_details_modal.slint:492
+msgid "Approve & Install"
+msgstr "Godkend & Installer"
+
+#: ui/slint/src/common/extension_details_modal.slint:493
+msgid "Approve Extension Installation"
+msgstr "Godkend Udvidelse Installation"
+
+#: ui/slint/src/common/extension_provider_menu_mobile.slint:85
+msgid "Filter by Extension"
+msgstr "Filtrer efter filendelse"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:79
+msgid "Authentication Error"
+msgstr "Godkendelsesfejl"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Visit the URL below in your browser and enter the device code:"
+msgstr "Besøg webadressen nedenfor i din browser og indtast enhedskoden:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Authorization URL:"
+msgstr "Autorisations URL:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:181
+msgid "Copy"
+msgstr "Kopiér"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:195
+msgid "Device Code"
+msgstr "Enheds Kode"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:248
+msgid "Paste the authorization code or redirected URL below:"
+msgstr "Indsæt autorisationskoden eller omdirigeret URL nedenfor:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:271
+msgid "Authorization code input"
+msgstr "Tilladelse kode input"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:294
+msgid "Submitting"
+msgstr "Indsender"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Done"
+msgstr "Udført"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Refresh"
+msgstr "Opdater"
+
+#: ui/slint/src/common/oauth_modal.slint:168
+msgid "Copy URL"
+msgstr "Kopiér URL"
+
+#: ui/slint/src/common/oauth_modal.slint:233
+msgid "Copy Code"
+msgstr "Kopier Kode"
+
+#: ui/slint/src/common/save_playlist_modal_mobile.slint:80
+msgid "Cover Image"
+msgstr "Omslag Billede"
+
+#: ui/slint/src/common/save_playlist_modal.slint:21
+msgid "New Playlist"
+msgstr "Ny Spilleliste"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "1 Song"
+msgstr "1 Sang"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "{} Songs"
+msgstr "{} Sange"
+
+#: ui/slint/src/common/song_item_components_mobile.slint:68
+msgid "Extension Icon"
+msgstr "Udvidelse Ikon"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:169
+msgid "{} songs"
+msgstr "{} sange"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:176
+msgid "Play All"
+msgstr "Afspil Alle"
+
+#: ui/slint/src/main_content/explore_mobile.slint:21
+msgid "No recommendations available"
+msgstr "Ingen anbefalinger tilgængelige"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:129
+msgid "More options"
+msgstr "Flere valgmuligheder"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:286
+msgid "Playing"
+msgstr "Afspiller"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:437
+msgid "Up Next"
+msgstr "Op Næste"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:513
+msgid "Auto-play Queue"
+msgstr "Auto-afspil Kø"
+
+#: ui/slint/src/settings/cache_mobile.slint:9
+msgid "Cache"
+msgstr "Cache"
+
+#: ui/slint/src/settings/cache_mobile.slint:20
+msgid "Total Tracked & Orphan Cache"
+msgstr "Total Tracked & Orphan Cache"
+
+#: ui/slint/src/settings/cache_mobile.slint:27
+msgid "Scanning..."
+msgstr "Søger..."
+
+#: ui/slint/src/settings/cache_mobile.slint:49
+msgid "Clear Orphans"
+msgstr "Ryd Orphans"
+
+#: ui/slint/src/settings/cache_mobile.slint:58
+msgid "Clear All"
+msgstr "Ryd Alle"
+
+#: ui/slint/src/settings/cache_mobile.slint:69
+msgid "Application Cache"
+msgstr "Applikations Cache"
+
+#: ui/slint/src/settings/cache_mobile.slint:82
+msgid "{} files"
+msgstr "{} filer"
+
+#: ui/slint/src/settings/cache_mobile.slint:92
+msgid "Extension Caches"
+msgstr "Udvidelse Caches"
+
+#: ui/slint/src/settings/cache_mobile.slint:99
+msgid "No installed extensions"
+msgstr "Ingen installerede udvidelser"
+
+#: ui/slint/src/settings/cache_mobile.slint:110
+msgid "Package: {}"
+msgstr "Pakke: {}"
+
+#: ui/slint/src/settings/cache_mobile.slint:111
+msgid "Disk: {} | DB: {} ({} entries)"
+msgstr "Disk: {} ¤ DB: {} ({} entries)"
+
+#: ui/slint/src/settings/cache_mobile.slint:121
+msgid "Orphan Cache Entries"
+msgstr "Poster Til Udsnit Cache"
+
+#: ui/slint/src/settings/cache_mobile.slint:128
+msgid "No orphan cache entries found"
+msgstr "Ingen forældreløse cache poster fundet"
+
+#: ui/slint/src/settings/cache_mobile.slint:140
+msgid "{} entries"
+msgstr "{} poster"
+
+#: ui/slint/src/settings/cache_props.slint:56
+msgid "Image Cache"
+msgstr "Billede Cache"
+
+#: ui/slint/src/settings/cache_props.slint:59
+msgid "Blurred Queue Covers"
+msgstr "Sløret Kø Omslag"
+
+#: ui/slint/src/settings/cache_props.slint:62
+msgid "Embedded Thumbnails"
+msgstr "Embedded Thumbnails"
+
+#: ui/slint/src/settings/cache_props.slint:65
+msgid "WASM Compilation Cache"
+msgstr "WASM Compilation Cache"
+
+#: ui/slint/src/settings/cache_props.slint:67
+msgid "Logs"
+msgstr "Logfiler"
+
+#: ui/slint/src/settings/cache_props.slint:72
+msgid "Downloaded remote album, artist, and playlist cover art"
+msgstr "Downloadet fjernalbum, kunstner og afspilningsliste omslagskunst"
+
+#: ui/slint/src/settings/cache_props.slint:75
+msgid "Blurred background cover images generated for the queue view"
+msgstr "Sløret baggrundsbillede genereret til køvisningen"
+
+#: ui/slint/src/settings/cache_props.slint:78
+msgid "Extracted cover art thumbnails from local audio files"
+msgstr "Ekstraherede cover art miniaturer fra lokale lydfiler"
+
+#: ui/slint/src/settings/cache_props.slint:81
+msgid "Compiled WebAssembly machine code cache for extensions"
+msgstr "Kompileret WebAssembly maskine kode cache til udvidelser"
+
+#: ui/slint/src/settings/cache_props.slint:83
+msgid "Application and profiling log files"
+msgstr "Applikations- og profileringslogfiler"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Untracked Cache Files"
+msgstr "Usporet Cache-Filer"
+
+#: ui/slint/src/settings/cache_props.slint:91
+msgid "Stale Cache DB Records"
+msgstr "Gamle Cache DB Poster"
+
+#: ui/slint/src/settings/cache_props.slint:94
+msgid "Uninstalled Extension Disk ({})"
+msgstr "Afinstalleret Udvidelsesdisk ({})"
+
+#: ui/slint/src/settings/cache_props.slint:97
+msgid "Uninstalled Extension DB ({})"
+msgstr "Afinstalleret Udvidelse DB ({})"
+
+#: ui/slint/src/settings/cache_props.slint:100
+msgid "Expired Extension Cache Entries"
+msgstr "Udløbet Udvidelse Cache Indgange"
+
+#: ui/slint/src/settings/cache_props.slint:102
+msgid "Orphan Song Lyrics"
+msgstr "Orphan Sangtekster"
+
+#: ui/slint/src/settings/cache_props.slint:107
+msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
+msgstr "Filer på disken i image_cache eller miniaturer ikke registreret i cache-databasen"
+
+#: ui/slint/src/settings/cache_props.slint:110
+msgid "Database entries referencing cache files that no longer exist on disk"
+msgstr "Database poster refererer til cache filer, der ikke længere findes på disken"
+
+#: ui/slint/src/settings/cache_props.slint:113
+msgid "Disk cache directory left behind by uninstalled extension {}"
+msgstr "Disk cache mappe tilbage af afinstalleret udvidelse {}"
+
+#: ui/slint/src/settings/cache_props.slint:116
+msgid "Database cache entries left behind by uninstalled extension {}"
+msgstr "Database cache poster efterladt af afinstalleret udvidelse {}"
+
+#: ui/slint/src/settings/cache_props.slint:119
+msgid "Extension database cache entries whose TTL has expired"
+msgstr "Udvidelse database cache poster hvis TTL er udløbet"
+
+#: ui/slint/src/settings/cache_props.slint:121
+msgid "Cached lyrics for songs no longer present in the library database"
+msgstr "Cachelagrede sangtekster til sange er ikke længere til stede i biblioteksdatabasen"
+
+#: ui/slint/src/settings/cache.slint:9
+msgid "Settings > Cache"
+msgstr "Indstillinger > Cache"
+
+#: ui/slint/src/settings/logs.slint:6 ui/slint/src/settings/logs.slint:7
+msgid "Settings > Logs"
+msgstr "Indstillinger > Logs"
+
+#: ui/slint/src/settings/settings_mobile.slint:177
+msgid "Paths Settings"
+msgstr "Stier Indstillinger"
+
+#: ui/slint/src/settings/settings_mobile.slint:187
+msgid "System Settings"
+msgstr "Systemindstillinger"
+
+#: ui/slint/src/settings/settings_mobile.slint:197
+msgid "Extensions Settings"
+msgstr "Indstillinger For Udvidelser"
+
+#: ui/slint/src/settings/settings_mobile.slint:207
+msgid "Themes Settings"
+msgstr "Indstillinger For Temaer"
+
+#: ui/slint/src/settings/settings_mobile.slint:217
+msgid "Cache Settings"
+msgstr "Cache Indstillinger"
+
+#: ui/slint/src/settings/settings_mobile.slint:227
+msgid "Logs Settings"
+msgstr "Indstillinger For Logfiler"
+
+#: ui/slint/src/settings/settings.slint:91
+msgid "Settings Cache"
+msgstr "Opsætning Cache"
+
+#: ui/slint/src/settings/settings.slint:97
+msgid "Settings Logs"
+msgstr "Opsætning Logs"
+
+#: ui/slint/src/settings/single_file_input_mobile.slint:50
+msgid "No file selected"
+msgstr "Ingen fil valgt"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:24
+msgid "Bottom Bar Songs"
+msgstr "Nederste Bjælke Sange"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:30
+msgid "Bottom Bar Playlists"
+msgstr "Bund Bar Spillelister"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:36
+msgid "Bottom Bar Artists"
+msgstr "Nederste Bjælke Kunstnere"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:42
+msgid "Bottom Bar Albums"
+msgstr "Nederste Bjælke Albums"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:48
+msgid "Bottom Bar Explore"
+msgstr "Nederste Bjælke Udforsk"
+
+#: ui/slint/src/topbar/search_bar_mobile.slint:6
+msgid "Search songs, albums, artists..."
+msgstr "Søg efter sange, albums, kunstnere..."
+
+#: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
+msgid "Sort"
+msgstr "Sortér"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:42
+msgid "{} selected"
+msgstr "{} valgt"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:58
+msgid "Select all"
+msgstr "Vælg alle"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:197
+msgid "Close Search"
+msgstr "Luk Søgning"
+
+#: ui/slint/src/tray.slint:14
+msgid "Show Moosync"
+msgstr "Vis Moosynk"
+
+#: ui/slint/src/tray.slint:21
+msgid "Quit"
+msgstr "Afslut"
+
+#: ui/slint/src/types/context_menu.slint:142
+msgid "New Playlist…"
+msgstr "Ny Spilleliste…"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:46
+msgid "Account Extension Icon"
+msgstr "Konto Udvidelsesikon"
+
+#: ui/slint/src/common/card_view_mobile.slint:38
+msgid "Playlist Extension Icon"
+msgstr "Spillelistens Udvidelsesikon"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:182
+msgid "Color Saturation and Value"
+msgstr "Farvemætning og værdi"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:228
+msgid "Color Hue"
+msgstr "Farve Farvetone"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:275
+msgid "Color Opacity"
+msgstr "Farve Gennemsigtighed"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:333
+msgid "Close Color Picker"
+msgstr "Luk Farvevælger"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Analytics"
+msgstr "Analyser"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:69
+msgid "Log out"
+msgstr "Log ud"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {} ({})?"
+msgstr "Er du sikker på, at du vil logge ud af {} ({})?"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {}?"
+msgstr "Er du sikker på, at du vil logge ud af {}?"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:113
+msgid "Cancel Logout"
+msgstr "Annuller Log Ud"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:122
+msgid "Confirm Logout"
+msgstr "Bekræft Log Ud"
+
+#: ui/slint/src/main_content/albums_mobile.slint:11
+msgid "No albums"
+msgstr "Ingen albummer"
+
+#: ui/slint/src/main_content/artists_mobile.slint:11
+msgid "No artists"
+msgstr "Ingen kunstnere"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Release to remove"
+msgstr "Slip for at fjerne"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Remove"
+msgstr "Fjern"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:923
+msgid "Reorder queue"
+msgstr "Genbestil kø"
+
+#: ui/slint/src/settings/cache_props.slint:69
+msgid "Audio Stream Cache"
+msgstr "Lyd Stream Cache"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Cached remote song audio chunks for offline and seekable playback"
+msgstr "Cached remote sang lyd chunks til offline og søgbar afspilning"
+
+#: ui/slint/src/settings/cache_props.slint:114
+msgid "Files on disk in the cache directory not recorded in the cache database"
+msgstr "Filer på disken i cache-mappen ikke registreret i cache-databasen"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:32
+msgid "Live Logs"
+msgstr "Live Logs"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:50
+msgid "Resume"
+msgstr "Genoptag"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:106
+msgid "Filter text..."
+msgstr "Filtrér tekst..."
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:114
+msgid "Filter source / span / crate..."
+msgstr "Filtrér kilde / span / crate..."
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:126
+msgid "From HH:MM:SS"
+msgstr "Fra HH:MM:SS"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:135
+msgid "To HH:MM:SS"
+msgstr "Til HH:MM:SS"
+
+#: ui/slint/src/settings/log_viewer.slint:155
+msgid "Text"
+msgstr "Tekst"
+
+#: ui/slint/src/settings/log_viewer.slint:156
+msgid "Search message..."
+msgstr "Søg besked..."
+
+#: ui/slint/src/settings/log_viewer.slint:165
+msgid "Source"
+msgstr "Kilde"
+
+#: ui/slint/src/settings/log_viewer.slint:166
+msgid "Origin, target, file:line, span..."
+msgstr "Oprindelse, mål, fil:line, span..."
+
+#: ui/slint/src/settings/log_viewer.slint:199
+msgid "Crate:"
+msgstr "Crate:"
+
+#: ui/slint/src/settings/log_viewer.slint:265
+msgid "From"
+msgstr "Fra"
+
+#: ui/slint/src/settings/log_viewer.slint:275
+msgid "To"
+msgstr "Til"
+
+#: ui/slint/src/settings/log_viewer.slint:294
+msgid "No log entries match the current filters."
+msgstr "Ingen logposter matcher de aktuelle filtre."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:270
+msgid "SECURITY WARNING: WEBVIEW SESSION CAPTURE"
+msgstr "ADVARSEL: VEJLEDNING I SIKKERHEDSKAPTUR"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:278
+msgid "This extension may open a WebView login window and capture these exact browser keys. Research whether you trust this extension and understand what each key stands for."
+msgstr "Denne udvidelse kan åbne et WebView login vindue og fange disse nøjagtige browsernøgler. Undersøg, om du har tillid til denne udvidelse og forstå, hvad hver nøgle står for."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Local Storage"
+msgstr "Lokal Lagerplads"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "IndexedDB"
+msgstr "IndexedDB"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Cookie"
+msgstr "Cookie"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:296
+msgid "Origin: "
+msgstr "Oprindelse: "
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:88
+msgid "WebView Login Warning"
+msgstr "WebView Login Advarsel"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:104
+msgid "Close WebView Login Warning"
+msgstr "Luk WebView Log På Advarsel"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:133
+msgid "Waiting for WebView login"
+msgstr "Venter på WebView login"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:139
+msgid "Complete sign-in in the WebView window. Only approved keys will be captured."
+msgstr "Komplet log-in i WebView vinduet. Kun godkendte nøgler vil blive taget."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:170
+msgid "READ CAREFULLY BEFORE CONTINUING"
+msgstr "LÆS VEJLEDNING INDEN FORTSAT"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:178
+msgid "Moosync will open an embedded WebView for {}. Only the exact keys listed below will be returned to this extension; all other session data is cleared on close."
+msgstr "Moosync vil åbne en indlejret WebView for {}. Kun de eksakte nøgler listet nedenfor vil blive returneret til denne udvidelse. Alle andre sessionsdata ryddes ved lukning."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:185
+msgid "Do your own research to verify whether you trust this extension and know what each key stands for."
+msgstr "Gør din egen forskning for at kontrollere, om du har tillid til denne udvidelse og ved, hvad hver nøgle står for."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:198
+msgid "Login URL"
+msgstr "Log Ind URL"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:216
+msgid "Keys Allowed to Be Captured"
+msgstr "Nøgler tilladt at blive fanget"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:254
+msgid "I trust this extension and understand these keys"
+msgstr "Jeg har tillid til denne udvidelse og forstå disse nøgler"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:288
+msgid "I have done my own research, trust this extension, and understand what these keys stand for."
+msgstr "Jeg har gjort min egen forskning, tillid til denne udvidelse, og forstå, hvad disse nøgler står for."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:305
+msgid "Cancel Login"
+msgstr "Annuller Login"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:306
+msgid "Cancel WebView Login"
+msgstr "Annuller WebView-login"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:314
+msgid "Open Login Window"
+msgstr "Åbn Loginvindue"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:315
+msgid "Open WebView Login Window"
+msgstr "Åbn WebView Login-Vindue"
+
+#: ui/slint/src/common/webview_login_modal.slint:69
+msgid "WebView Login Security Warning"
+msgstr "WebView Login Sikkerhedsadvarsel"
+
+#: ui/slint/src/common/webview_login_modal.slint:110
+msgid "Complete sign-in in the opened WebView window. Only the approved keys will be captured."
+msgstr "Komplet log-in i det åbnede WebView vindue. Kun de godkendte nøgler vil blive taget."
+
+#: ui/slint/src/common/webview_login_modal.slint:161
+msgid "Moosync is about to open an embedded WebView window for {} so you can sign in. Only the exact keys declared below will be returned to this extension — all other cookies and browser data are discarded when the window closes."
+msgstr "Moosync er ved at åbne et indlejret WebView vindue for {} så du kan logge ind. Kun de nøjagtige nøgler erklæret nedenfor vil blive returneret til denne udvidelse - alle andre cookies og browserdata kasseres, når vinduet lukker."
+
+#: ui/slint/src/common/webview_login_modal.slint:168
+msgid "Please do your own research on whether you trust this extension and whether you understand what each key below stands for. Captured session keys can grant full access to your account."
+msgstr "Gør venligst din egen forskning om, hvorvidt du har tillid til denne udvidelse, og om du forstår, hvad hver nøgle nedenfor står for. Indfangede sessionsnøgler kan give fuld adgang til din konto."
+
+#: ui/slint/src/common/webview_login_modal.slint:200
+msgid "WebView Login URL"
+msgstr "WebView Login URL"
+
+#: ui/slint/src/common/webview_login_modal.slint:221
+msgid "No storage keys will be captured — only the sign-in redirect URL will be returned."
+msgstr "Ingen lagringsnøgler vil blive taget til fange — kun den log-in omdirigering URL vil blive returneret."
+
+#: ui/slint/src/common/webview_login_modal.slint:322
+msgid "I have done my own research, trust this extension, and understand what the listed keys stand for."
+msgstr "Jeg har gjort min egen forskning, tillid til denne udvidelse, og forstå, hvad de anførte nøgler står for."
+
+#: ui/slint/src/common/webview_permission_warning.slint:57
+msgid "This extension may open a WebView login window and capture the exact browser keys listed below. Session keys can grant access to your account. Do your own research to verify whether you trust this extension and understand what each key stands for."
+msgstr "Denne udvidelse kan åbne et WebView login-vindue og fange de nøjagtige browsernøgler anført nedenfor. Session nøgler kan give adgang til din konto. Gør din egen forskning for at kontrollere, om du har tillid til denne udvidelse og forstå, hvad hver nøgle står for."
+
+#: ui/slint/src/common/webview_permission_warning.slint:97
+msgid "WebView Key: "
+msgstr "WebView Nøgle: "
+
+#: ui/slint/src/common/webview_permission_warning.slint:116
+msgid "WebView Origin: "
+msgstr "WebView Oprindelse: "
+
+#: ui/slint/src/common/webview_permission_warning.slint:125
+msgid "WebView Key Justification: "
+msgstr "WebView Nøgle Begrundelse: "
+
+#: ui/slint/src/topbar/title_bar.slint:90
+msgid "Moosync Logo"
+msgstr "Moosync Logo"
+
+#: ui/slint/src/topbar/title_bar.slint:106
+msgid "Minimize Window"
+msgstr "Minimér Vindue"
+
+#: ui/slint/src/topbar/title_bar.slint:114
+msgid "Restore Window"
+msgstr "Gendan Vindue"
+
+#: ui/slint/src/topbar/title_bar.slint:114
+msgid "Maximize Window"
+msgstr "Maksimér Vindue"
+
+#: ui/slint/src/topbar/title_bar.slint:124
+msgid "Close Window"
+msgstr "Luk Vindue"
+
+#: ui/slint/src/common/update_modal_mobile.slint:58
+msgid "Update Available"
+msgstr "Opdatering Tilgængelig"
+
+#: ui/slint/src/common/update_modal_mobile.slint:74
+msgid "Pre-release"
+msgstr "Forudløsning"
+
+#: ui/slint/src/common/update_modal_mobile.slint:142
+msgid "Allow Moosync to install unknown apps to complete the update."
+msgstr "Tillad Moosync at installere ukendte apps for at fuldføre opdateringen."
+
+#: ui/slint/src/common/update_modal_mobile.slint:152
+msgid "Open Settings"
+msgstr "Åbn Indstillinger"
+
+#: ui/slint/src/common/update_modal_mobile.slint:153
+msgid "Open Install Permission Settings"
+msgstr "Åbn Indstillinger For Installationstilladelse"
+
+#: ui/slint/src/common/update_modal_mobile.slint:187
+msgid "A new version of Moosync is ready to download and install."
+msgstr "En ny version af Moosync er klar til at downloade og installere."
+
+#: ui/slint/src/common/update_modal_mobile.slint:204
+msgid "Downloading update..."
+msgstr "Downloader opdatering..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:205
+msgid "Verifying checksum..."
+msgstr "Verificerer tjeksum..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:206
+msgid "Installing update..."
+msgstr "Installerer opdatering..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:219
+msgid "Updating"
+msgstr "Opdaterer"
+
+#: ui/slint/src/common/update_modal_mobile.slint:248
+msgid "Skip Version"
+msgstr "Spring Versionen Over"
+
+#: ui/slint/src/common/update_modal_mobile.slint:259
+msgid "Cancel Update Download"
+msgstr "Annullér Download Af Opdatering"
+
+#: ui/slint/src/common/update_modal_mobile.slint:267
+msgid "Later"
+msgstr "Senere"
+
+#: ui/slint/src/common/update_modal_mobile.slint:268
+msgid "Remind Later"
+msgstr "Påmind Senere"
+
+#: ui/slint/src/common/update_modal_mobile.slint:276
+msgid "Retry"
+msgstr "Forsøg igen"
+
+#: ui/slint/src/common/update_modal_mobile.slint:276
+msgid "Download & Install"
+msgstr "Download & Installer"
+
+#: ui/slint/src/common/update_modal_mobile.slint:277
+msgid "Retry Update"
+msgstr "Forsøg Opdatering"
+
+#: ui/slint/src/common/update_modal.slint:239
+msgid "View on GitHub"
+msgstr "Se på GitHub"
+
+#: ui/slint/src/settings/update_section_mobile.slint:24
+msgid "Updates"
+msgstr "Opdateringer"
+
+#: ui/slint/src/settings/update_section_mobile.slint:41
+msgid "Update Management Status"
+msgstr "Opdater Management Status"
+
+#: ui/slint/src/settings/update_section_mobile.slint:43
+msgid "Updates are managed by {}"
+msgstr "Opdateringer håndteres af {}"
+
+#: ui/slint/src/settings/update_section_mobile.slint:44
+msgid "Automatic updates are unavailable for this build"
+msgstr "Automatiske opdateringer er ikke tilgængelige for dette build"
+
+#: ui/slint/src/settings/update_section_mobile.slint:51
+msgid "Checking for updates..."
+msgstr "Søger efter opdateringer..."
+
+#: ui/slint/src/settings/update_section_mobile.slint:52
+msgid "Moosync is up to date"
+msgstr "Moosync er opdateret"
+
+#: ui/slint/src/settings/update_section_mobile.slint:53
+msgid "Update available: v{}"
+msgstr "Opdatering tilgængelig: v{}"
+
+#: ui/slint/src/settings/update_section_mobile.slint:57
+msgid "Permission required to install update"
+msgstr "Tilladelse påkrævet for at installere opdatering"
+
+#: ui/slint/src/settings/update_section_mobile.slint:59
+msgid "Check for new Moosync releases"
+msgstr "Tjek for nye Moosync udgivelser"
+
+#: ui/slint/src/settings/update_section_mobile.slint:72
+msgid "Checking for updates"
+msgstr "Søger efter opdateringer"
+
+#: ui/slint/src/settings/update_section_mobile.slint:77
+msgid "View Update"
+msgstr "Vis Opdatering"
+
+#: ui/slint/src/settings/update_section_mobile.slint:85
+msgid "Check for Updates"
+msgstr "Søg efter opdateringer"
+
+#: ui/slint/src/settings/update_section_mobile.slint:103
+msgid "Check for updates on startup"
+msgstr "Søg efter opdateringer ved opstart"
+
+#: ui/slint/src/settings/update_section_mobile.slint:104
+msgid "Automatically check for new Moosync releases when the app starts"
+msgstr "Tjek automatisk for nye Moosync-udgivelser, når appen starter"
+
+#: ui/slint/src/settings/update_section_mobile.slint:112
+msgid "Include pre-releases"
+msgstr "Inkludér præudgivelser"
+
+#: ui/slint/src/settings/update_section_mobile.slint:113
+msgid "Opt in to beta and pre-release Moosync versions"
+msgstr "Vælg i beta- og pre-release Moosync versioner"
+
+#: ui/slint/src/common/pill_button_mobile.slint:10
+msgid "Loading"
+msgstr "Indlæser"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:29
+msgid "Widevine CDM Required"
+msgstr "Widevine CDM Kræves"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:47
+msgid "Playing DRM-protected tracks requires Google's official Widevine CDM library (~5–15 MB). Moosync will download and verify it from official distribution servers."
+msgstr "Afspilning af DRM-beskyttede spor kræver Googles officielle Widevine CDM-bibliotek (~5-15 MB). Moosync vil downloade og verificere det fra officielle distributionsservere."
+
+#: ui/slint/src/common/widevine_consent_modal.slint:87
+msgid "Downloading Widevine CDM"
+msgstr "Downloader Widevine CDM"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:92
+msgid "Downloading Widevine CDM..."
+msgstr "Downloader Widevine CDM..."
+
+#: ui/slint/src/common/widevine_consent_modal.slint:105
+msgid "Cancel Widevine Download"
+msgstr "Annuller Download Af Widevine"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:114
+msgid "Download Widevine CDM"
+msgstr "Download Widevine CDM"
+
+#: ui/slint/src/settings/text_array_input_mobile.slint:58
+msgid "Refreshing extension registries"
+msgstr "Opdaterer udvidelsesregistre"
+
+#: ui/slint/src/settings/widevine_section.slint:32
+msgid "Widevine DRM"
+msgstr "Widevine DRM"
+
+#: ui/slint/src/settings/widevine_section.slint:49
+msgid "Widevine CDM Status"
+msgstr "Widevine CDM Status"
+
+#: ui/slint/src/settings/widevine_section.slint:54
+msgid "{} — {}"
+msgstr "{} — {}"
+
+#: ui/slint/src/settings/widevine_section.slint:57
+msgid "Not installed. Download the official CDM or select a local library."
+msgstr "Ikke installeret. Download den officielle CDM eller vælg et lokalt bibliotek."
+
+#: ui/slint/src/settings/widevine_section.slint:75
+msgid "Download CDM"
+msgstr "Download CDM"
+
+#: ui/slint/src/settings/widevine_section.slint:83
+msgid "Choose Library..."
+msgstr "Vælg Bibliotek..."
+
+#: ui/slint/src/settings/widevine_section.slint:84
+msgid "Choose Widevine Library"
+msgstr "Vælg Widevine Bibliotek"
+
+#: ui/slint/src/settings/widevine_section.slint:93
+msgid "Reset"
+msgstr "Reset"
+
+#: ui/slint/src/settings/widevine_section.slint:94
+msgid "Reset Widevine Library"
+msgstr "Nulstil Widevine Bibliotek"
+
+#: ui/slint/src/main_content/explore_mobile.slint:141
+msgid "Refreshing recommendations"
+msgstr "Opdaterer anbefalinger"
+
+#: ui/slint/src/main_content/explore_mobile.slint:209
+msgid "No recommendations yet"
+msgstr "Endnu ingen anbefalinger"
+
+#: ui/slint/src/main_content/explore_mobile.slint:217
+msgid "Listen to a few tracks or enable a music provider extension to get personalized picks."
+msgstr "Lyt til et par spor eller aktivér en udvidelse af musikudbyderen for at få personlige picks."
+
+#: ui/slint/src/types/context_menu.slint:162
+msgid "Not interested"
+msgstr "Ikke interesseret"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:37
+msgid "Player Controls"
+msgstr "Afspiller Styring"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:38
+msgid "Library Controls"
+msgstr "Bibliotekskontroller"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Provider Access"
+msgstr "Udbyder Adgang"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Account Management"
+msgstr "Konto Administration"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:41
+msgid "Settings Controls"
+msgstr "Indstillinger Kontroller"
 

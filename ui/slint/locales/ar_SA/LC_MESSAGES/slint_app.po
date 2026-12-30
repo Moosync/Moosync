@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: moosync\n"
 "POT-Creation-Date: 2026-08-24 20:45+0000\n"
-"PO-Revision-Date: 2026-10-01 22:26\n"
+"PO-Revision-Date: 2026-12-30 14:46\n"
 "Language: ar_SA\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -47,23 +47,23 @@ msgstr "تصفية الأغاني..."
 msgid "Card Title"
 msgstr "عنوان البطاقة"
 
-#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75
+#: ui/slint/src/constants.slint:17 ui/slint/src/callbacks.slint:75 ui/slint/src/constants.slint:32
 msgid "Title"
 msgstr "العنوان"
 
-#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83
+#: ui/slint/src/constants.slint:25 ui/slint/src/callbacks.slint:83 ui/slint/src/constants.slint:40
 msgid "Date"
 msgstr "التاريخ"
 
-#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91
+#: ui/slint/src/constants.slint:33 ui/slint/src/callbacks.slint:91 ui/slint/src/constants.slint:48
 msgid "Album"
 msgstr "ألبوم"
 
-#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99
+#: ui/slint/src/constants.slint:41 ui/slint/src/callbacks.slint:99 ui/slint/src/constants.slint:56
 msgid "Track Number"
 msgstr "رقم المسار"
 
-#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107
+#: ui/slint/src/constants.slint:49 ui/slint/src/callbacks.slint:107 ui/slint/src/constants.slint:64
 msgid "Artist"
 msgstr "الفنان"
 
@@ -87,7 +87,7 @@ msgstr "إظهار كلمات الأغاني"
 msgid "Save as playlist"
 msgstr "حفظ كقائمة تشغيل"
 
-#: ui/slint/src/main_content/queue_page.slint:274
+#: ui/slint/src/main_content/queue_page.slint:274 ui/slint/src/settings/cache.slint:165
 msgid "Clear"
 msgstr "مسح"
 
@@ -642,4 +642,992 @@ msgstr "الإعدادات"
 #: ui/slint/src/main_content/search.slint:278
 msgid "No results found"
 msgstr "لم يتم العثور على نتائج"
+
+#: ui/slint/src/bottombar/track_info_mobile.slint:46
+msgid "No song playing"
+msgstr "لا يتم تشغيل الأغنية"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Signed in"
+msgstr "تسجيل الدخول"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:67
+msgid "Tap to sign in"
+msgstr "انقر لتسجيل الدخول"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign out"
+msgstr "تسجيل الخروج"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:79
+msgid "Sign in"
+msgstr "تسجيل الدخول"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Manage your accounts"
+msgstr "إدارة حساباتك"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:211
+msgid "Welcome to Moosync"
+msgstr "مرحبا بكم في موسينك"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Hide more accounts"
+msgstr "إخفاء المزيد من الحسابات"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:281
+msgid "Show more accounts"
+msgstr "إظهار المزيد من الحسابات"
+
+#: ui/slint/src/common/binary_permission_warning.slint:30
+msgid "SECURITY WARNING: NATIVE BINARIES"
+msgstr "تحذير الأمن: البيئات الوطنية"
+
+#: ui/slint/src/common/binary_permission_warning.slint:40
+msgid "This extension requests permission to execute native executable binaries on your system. Untrusted binary executables can gain full access to your machine, compromise confidential data, or execute arbitrary code. Only approve this extension if you trust the developer and have inspected the binary checksums."
+msgstr "هذا التمديد يطلب الإذن لتنفيذ ثنائيات محلية قابلة للتنفيذ على النظام الخاص بك. يمكن للجهاز التنفيذي الثنائي غير الموثوق به الوصول الكامل إلى آلتك أو المساس بالبيانات السرية أو تنفيذ التعليمات البرمجية الاعتباطية. الموافقة على هذه الإضافة فقط إذا كنت تثق في المطور وفتشت مقادير الفحص الثنائية."
+
+#: ui/slint/src/common/binary_permission_warning.slint:56
+msgid "Binary Name: "
+msgstr "اسم ثنائي: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "Binary Justification: "
+msgstr "المبررات الثنائية: "
+
+#: ui/slint/src/common/binary_permission_warning.slint:69
+msgid "No justification provided"
+msgstr "لم يقدم أي تبرير"
+
+#: ui/slint/src/common/binary_permission_warning.slint:70
+msgid "Justification: "
+msgstr "المبررات: "
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Database Song Events"
+msgstr "أحداث أغنية قاعدة البيانات"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:36
+msgid "Database Playlist Events"
+msgstr "أحداث قائمة تشغيل قاعدة البيانات"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Player Provider"
+msgstr "موفر اللاعب"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Provider"
+msgstr "موفر"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:128
+msgid "SECURITY WARNING: UNSIGNED EXTENSION"
+msgstr "تحذير الأمن: دورة فريق الأمم المتحدة"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:135
+msgid "This extension is not signed by a trusted registry key. Its integrity and publisher cannot be verified. Only allow this extension if you built it yourself or completely trust its source."
+msgstr "هذا التمديد غير موقع من قبل مفتاح سجل موثوق به. لا يمكن التحقق من سلامته وناشره. السماح بهذا التمديد فقط إذا قمت ببنائه بنفسك أو ثقتك الكاملة بمصدره."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:186
+msgid "Capabilities"
+msgstr "القدرات"
+
+#: ui/slint/src/common/extension_details_modal.slint:171
+msgid "Extension Installation Request: Review permissions and justifications below before approving."
+msgstr "طلب تثبيت الإضافة: مراجعة الأذونات والمبررات أدناه قبل الموافقة."
+
+#: ui/slint/src/common/extension_details_modal.slint:255
+msgid "Extension Failed to Load"
+msgstr "فشل تحميل الملحق"
+
+#: ui/slint/src/common/extension_details_modal.slint:350
+msgid "Network Justification: "
+msgstr "مبررات الشبكة: "
+
+#: ui/slint/src/common/extension_details_modal.slint:399
+msgid "Filesystem Justification: "
+msgstr "مبررات نظام الملفات: "
+
+#: ui/slint/src/common/extension_details_modal.slint:463
+msgid "Scope Justification: "
+msgstr "مبررات النطاق: "
+
+#: ui/slint/src/common/extension_details_modal.slint:482
+msgid "Reject"
+msgstr "رفض"
+
+#: ui/slint/src/common/extension_details_modal.slint:483
+msgid "Reject Extension Installation"
+msgstr "رفض تثبيت الملحق"
+
+#: ui/slint/src/common/extension_details_modal.slint:492
+msgid "Approve & Install"
+msgstr "الموافقة والتثبيت"
+
+#: ui/slint/src/common/extension_details_modal.slint:493
+msgid "Approve Extension Installation"
+msgstr "الموافقة على تثبيت الملحق"
+
+#: ui/slint/src/common/extension_provider_menu_mobile.slint:85
+msgid "Filter by Extension"
+msgstr "تصفية حسب الملحق"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:79
+msgid "Authentication Error"
+msgstr "خطأ المصادقة"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Visit the URL below in your browser and enter the device code:"
+msgstr "قم بزيارة عنوان URL أدناه في المتصفح الخاص بك وإدخال رمز الجهاز:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:145
+msgid "Authorization URL:"
+msgstr "رابط التصريح:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:181
+msgid "Copy"
+msgstr "نسخ"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:195
+msgid "Device Code"
+msgstr "رمز الجهاز"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:248
+msgid "Paste the authorization code or redirected URL below:"
+msgstr "لصق رمز التفويض أو إعادة توجيه عنوان URL أدناه:"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:271
+msgid "Authorization code input"
+msgstr "إدخال رمز التفويض"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:294
+msgid "Submitting"
+msgstr "الإرسال"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Done"
+msgstr "تم"
+
+#: ui/slint/src/common/oauth_modal_mobile.slint:299
+msgid "Refresh"
+msgstr "تحديث"
+
+#: ui/slint/src/common/oauth_modal.slint:168
+msgid "Copy URL"
+msgstr "نسخ الرابط"
+
+#: ui/slint/src/common/oauth_modal.slint:233
+msgid "Copy Code"
+msgstr "نسخ الرمز"
+
+#: ui/slint/src/common/save_playlist_modal_mobile.slint:80
+msgid "Cover Image"
+msgstr "صورة الغلاف"
+
+#: ui/slint/src/common/save_playlist_modal.slint:21
+msgid "New Playlist"
+msgstr "قائمة تشغيل جديدة"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "1 Song"
+msgstr "1 أغنية"
+
+#: ui/slint/src/common/save_playlist_modal.slint:178
+msgid "{} Songs"
+msgstr "{} أغاني"
+
+#: ui/slint/src/common/song_item_components_mobile.slint:68
+msgid "Extension Icon"
+msgstr "أيقونة الملحق"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:169
+msgid "{} songs"
+msgstr "{} أغاني"
+
+#: ui/slint/src/common/song_list_view_mobile.slint:176
+msgid "Play All"
+msgstr "تشغيل الكل"
+
+#: ui/slint/src/main_content/explore_mobile.slint:21
+msgid "No recommendations available"
+msgstr "لا توجد توصيات متاحة"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:129
+msgid "More options"
+msgstr "المزيد من الخيارات"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:286
+msgid "Playing"
+msgstr "تشغيل"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:437
+msgid "Up Next"
+msgstr "التالي"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:513
+msgid "Auto-play Queue"
+msgstr "قائمة انتظار التشغيل التلقائي"
+
+#: ui/slint/src/settings/cache_mobile.slint:9
+msgid "Cache"
+msgstr "مخبئ"
+
+#: ui/slint/src/settings/cache_mobile.slint:20
+msgid "Total Tracked & Orphan Cache"
+msgstr "إجمالي الذاكرة المؤقتة للأيتام و المتتالية"
+
+#: ui/slint/src/settings/cache_mobile.slint:27
+msgid "Scanning..."
+msgstr "جارٍ الفحص..."
+
+#: ui/slint/src/settings/cache_mobile.slint:49
+msgid "Clear Orphans"
+msgstr "مسح الأيتام"
+
+#: ui/slint/src/settings/cache_mobile.slint:58
+msgid "Clear All"
+msgstr "مسح الكل"
+
+#: ui/slint/src/settings/cache_mobile.slint:69
+msgid "Application Cache"
+msgstr "ذاكرة التخزين المؤقت للتطبيق"
+
+#: ui/slint/src/settings/cache_mobile.slint:82
+msgid "{} files"
+msgstr "{} ملفات"
+
+#: ui/slint/src/settings/cache_mobile.slint:92
+msgid "Extension Caches"
+msgstr "مخبآت الإضافات"
+
+#: ui/slint/src/settings/cache_mobile.slint:99
+msgid "No installed extensions"
+msgstr "لا توجد ملحقات مثبتة"
+
+#: ui/slint/src/settings/cache_mobile.slint:110
+msgid "Package: {}"
+msgstr "الحزمة: {}"
+
+#: ui/slint/src/settings/cache_mobile.slint:111
+msgid "Disk: {} | DB: {} ({} entries)"
+msgstr "القرص: {} <unk> DB: {} ({} مدخلات)"
+
+#: ui/slint/src/settings/cache_mobile.slint:121
+msgid "Orphan Cache Entries"
+msgstr "إدخالات التخزين المؤقت للأيتام"
+
+#: ui/slint/src/settings/cache_mobile.slint:128
+msgid "No orphan cache entries found"
+msgstr "لم يتم العثور على إدخالات التخزين المؤقت"
+
+#: ui/slint/src/settings/cache_mobile.slint:140
+msgid "{} entries"
+msgstr "{} إدخالات"
+
+#: ui/slint/src/settings/cache_props.slint:56
+msgid "Image Cache"
+msgstr "ذاكرة التخزين المؤقت للصور"
+
+#: ui/slint/src/settings/cache_props.slint:59
+msgid "Blurred Queue Covers"
+msgstr "غطاء طابور طمس"
+
+#: ui/slint/src/settings/cache_props.slint:62
+msgid "Embedded Thumbnails"
+msgstr "Embedded Thumbnails"
+
+#: ui/slint/src/settings/cache_props.slint:65
+msgid "WASM Compilation Cache"
+msgstr "ذاكرة التخزين المؤقت لتجميع WASM"
+
+#: ui/slint/src/settings/cache_props.slint:67
+msgid "Logs"
+msgstr "السجلات"
+
+#: ui/slint/src/settings/cache_props.slint:72
+msgid "Downloaded remote album, artist, and playlist cover art"
+msgstr "تحميل ألبوم وفنان وقائمة التشغيل عن بعد"
+
+#: ui/slint/src/settings/cache_props.slint:75
+msgid "Blurred background cover images generated for the queue view"
+msgstr "صور غلاف الخلفية غير واضحة تم إنشاؤها لعرض قائمة الانتظار"
+
+#: ui/slint/src/settings/cache_props.slint:78
+msgid "Extracted cover art thumbnails from local audio files"
+msgstr "استخراج صور مصغرة فنية من الملفات الصوتية المحلية"
+
+#: ui/slint/src/settings/cache_props.slint:81
+msgid "Compiled WebAssembly machine code cache for extensions"
+msgstr "ذاكرة التخزين المؤقت لرمز آلة جمعية الويب المجمعة للملحقات"
+
+#: ui/slint/src/settings/cache_props.slint:83
+msgid "Application and profiling log files"
+msgstr "ملفات سجل التطبيقات والمواصفات"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Untracked Cache Files"
+msgstr "ملفات ذاكرة التخزين المؤقت الغير متعقبة"
+
+#: ui/slint/src/settings/cache_props.slint:91
+msgid "Stale Cache DB Records"
+msgstr "سجلات ذاكرة التخزين المؤقت العادية"
+
+#: ui/slint/src/settings/cache_props.slint:94
+msgid "Uninstalled Extension Disk ({})"
+msgstr "إلغاء تثبيت قرص التمديد ({})"
+
+#: ui/slint/src/settings/cache_props.slint:97
+msgid "Uninstalled Extension DB ({})"
+msgstr "إلغاء تثبيت ملحق DB ({})"
+
+#: ui/slint/src/settings/cache_props.slint:100
+msgid "Expired Extension Cache Entries"
+msgstr "إدخالات ذاكرة التخزين المؤقت لملحق منتهية الصلاحية"
+
+#: ui/slint/src/settings/cache_props.slint:102
+msgid "Orphan Song Lyrics"
+msgstr "كلمات الأغنية اليتيمة"
+
+#: ui/slint/src/settings/cache_props.slint:107
+msgid "Files on disk in image_cache or thumbnails not recorded in the cache database"
+msgstr "الملفات الموجودة على القرص في صورة_ذاكرة التخزين المؤقت أو الصور المصغرة غير المسجلة في قاعدة بيانات ذاكرة التخزين المؤقت"
+
+#: ui/slint/src/settings/cache_props.slint:110
+msgid "Database entries referencing cache files that no longer exist on disk"
+msgstr "إدخالات قاعدة البيانات تشير إلى ملفات ذاكرة التخزين المؤقت التي لم تعد موجودة على القرص"
+
+#: ui/slint/src/settings/cache_props.slint:113
+msgid "Disk cache directory left behind by uninstalled extension {}"
+msgstr "مجلد ذاكرة التخزين المؤقت على القرص المتروك من خلال إضافة غير مثبتة {}"
+
+#: ui/slint/src/settings/cache_props.slint:116
+msgid "Database cache entries left behind by uninstalled extension {}"
+msgstr "إدخالات ذاكرة التخزين المؤقت لقاعدة البيانات المتروكة من خلال إضافة غير مثبتة {}"
+
+#: ui/slint/src/settings/cache_props.slint:119
+msgid "Extension database cache entries whose TTL has expired"
+msgstr "إضافات إدخالات ذاكرة التخزين المؤقت لقاعدة البيانات التي انتهت صلاحية TTL"
+
+#: ui/slint/src/settings/cache_props.slint:121
+msgid "Cached lyrics for songs no longer present in the library database"
+msgstr "كلمات الأغاني المخزنة مؤقتاً لم تعد موجودة في قاعدة بيانات المكتبة"
+
+#: ui/slint/src/settings/cache.slint:9
+msgid "Settings > Cache"
+msgstr "إعدادات > ذاكرة التخزين المؤقت"
+
+#: ui/slint/src/settings/logs.slint:6 ui/slint/src/settings/logs.slint:7
+msgid "Settings > Logs"
+msgstr "الإعدادات > سجلات"
+
+#: ui/slint/src/settings/settings_mobile.slint:177
+msgid "Paths Settings"
+msgstr "إعدادات المسارات"
+
+#: ui/slint/src/settings/settings_mobile.slint:187
+msgid "System Settings"
+msgstr "إعدادات النظام"
+
+#: ui/slint/src/settings/settings_mobile.slint:197
+msgid "Extensions Settings"
+msgstr "إعدادات الإضافات"
+
+#: ui/slint/src/settings/settings_mobile.slint:207
+msgid "Themes Settings"
+msgstr "إعدادات السمات"
+
+#: ui/slint/src/settings/settings_mobile.slint:217
+msgid "Cache Settings"
+msgstr "إعدادات التخزين المؤقت"
+
+#: ui/slint/src/settings/settings_mobile.slint:227
+msgid "Logs Settings"
+msgstr "إعدادات السجلات"
+
+#: ui/slint/src/settings/settings.slint:91
+msgid "Settings Cache"
+msgstr "التخزين المؤقت للإعدادات"
+
+#: ui/slint/src/settings/settings.slint:97
+msgid "Settings Logs"
+msgstr "سجلات الإعدادات"
+
+#: ui/slint/src/settings/single_file_input_mobile.slint:50
+msgid "No file selected"
+msgstr "لم يتم تحديد ملف"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:24
+msgid "Bottom Bar Songs"
+msgstr "أغاني الشريط السفلي"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:30
+msgid "Bottom Bar Playlists"
+msgstr "قوائم تشغيل الشريط السفلي"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:36
+msgid "Bottom Bar Artists"
+msgstr "فناني الشريط السفلي"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:42
+msgid "Bottom Bar Albums"
+msgstr "ألبومات الشريط السفلي"
+
+#: ui/slint/src/sidebar/sidebar_mobile.slint:48
+msgid "Bottom Bar Explore"
+msgstr "استكشاف الشريط السفلي"
+
+#: ui/slint/src/topbar/search_bar_mobile.slint:6
+msgid "Search songs, albums, artists..."
+msgstr "البحث عن الأغاني و الألبومات و الفنانين..."
+
+#: ui/slint/src/topbar/top_bar_context_menu_mobile.slint:125
+msgid "Sort"
+msgstr "فرز"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:42
+msgid "{} selected"
+msgstr "{} المحدد"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:58
+msgid "Select all"
+msgstr "حدد الكل"
+
+#: ui/slint/src/topbar/top_bar_mobile.slint:197
+msgid "Close Search"
+msgstr "إغلاق البحث"
+
+#: ui/slint/src/tray.slint:14
+msgid "Show Moosync"
+msgstr "إظهار موزينك"
+
+#: ui/slint/src/tray.slint:21
+msgid "Quit"
+msgstr "الخروج"
+
+#: ui/slint/src/types/context_menu.slint:142
+msgid "New Playlist…"
+msgstr "قائمة تشغيل جديدة…"
+
+#: ui/slint/src/common/accounts_popup_mobile.slint:46
+msgid "Account Extension Icon"
+msgstr "أيقونة امتداد الحساب"
+
+#: ui/slint/src/common/card_view_mobile.slint:38
+msgid "Playlist Extension Icon"
+msgstr "أيقونة ملحق قائمة التشغيل"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:182
+msgid "Color Saturation and Value"
+msgstr "تشبع اللون والقيمة"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:228
+msgid "Color Hue"
+msgstr "لوحة اللون"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:275
+msgid "Color Opacity"
+msgstr "شفافية الألوان"
+
+#: ui/slint/src/common/color_picker_modal_mobile.slint:333
+msgid "Close Color Picker"
+msgstr "إغلاق منتقي الألوان"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:35
+msgid "Analytics"
+msgstr "التحليلات"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:69
+msgid "Log out"
+msgstr "تسجيل الخروج"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {} ({})?"
+msgstr "هل أنت متأكد من أنك تريد تسجيل الخروج من {} ({})؟"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:98
+msgid "Are you sure you want to log out of {}?"
+msgstr "هل أنت متأكد من أنك تريد تسجيل الخروج من {}؟"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:113
+msgid "Cancel Logout"
+msgstr "إلغاء تسجيل الخروج"
+
+#: ui/slint/src/common/logout_confirm_modal_mobile.slint:122
+msgid "Confirm Logout"
+msgstr "تأكيد تسجيل الخروج"
+
+#: ui/slint/src/main_content/albums_mobile.slint:11
+msgid "No albums"
+msgstr "لا توجد ألبومات"
+
+#: ui/slint/src/main_content/artists_mobile.slint:11
+msgid "No artists"
+msgstr "لا يوجد فنانين"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Release to remove"
+msgstr "اترك للإزالة"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:69
+msgid "Remove"
+msgstr "إزالة"
+
+#: ui/slint/src/main_content/queue_page_mobile.slint:923
+msgid "Reorder queue"
+msgstr "إعادة ترتيب الطابور"
+
+#: ui/slint/src/settings/cache_props.slint:69
+msgid "Audio Stream Cache"
+msgstr "ذاكرة البث الصوتي"
+
+#: ui/slint/src/settings/cache_props.slint:88
+msgid "Cached remote song audio chunks for offline and seekable playback"
+msgstr "الأجزاء الصوتية للأغنية البعيدة المخزنة مؤقتاً لتشغيل غير متصل و غير قابل للبحث"
+
+#: ui/slint/src/settings/cache_props.slint:114
+msgid "Files on disk in the cache directory not recorded in the cache database"
+msgstr "الملفات الموجودة على القرص في دليل ذاكرة التخزين المؤقت غير مسجلة في قاعدة بيانات ذاكرة التخزين المؤقت"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:32
+msgid "Live Logs"
+msgstr "السجلات الحية"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:50
+msgid "Resume"
+msgstr "استئناف"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:106
+msgid "Filter text..."
+msgstr "تصفية النص..."
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:114
+msgid "Filter source / span / crate..."
+msgstr "تصفية المصدر / الفراغ / الفراغ..."
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:126
+msgid "From HH:MM:SS"
+msgstr "من HH:MM:SS"
+
+#: ui/slint/src/settings/log_viewer_mobile.slint:135
+msgid "To HH:MM:SS"
+msgstr "إلى HH:MM:SS"
+
+#: ui/slint/src/settings/log_viewer.slint:155
+msgid "Text"
+msgstr "نص"
+
+#: ui/slint/src/settings/log_viewer.slint:156
+msgid "Search message..."
+msgstr "البحث عن رسالة..."
+
+#: ui/slint/src/settings/log_viewer.slint:165
+msgid "Source"
+msgstr "المصدر"
+
+#: ui/slint/src/settings/log_viewer.slint:166
+msgid "Origin, target, file:line, span..."
+msgstr "الأصل، الهدف، الملف:line، امتداد ..."
+
+#: ui/slint/src/settings/log_viewer.slint:199
+msgid "Crate:"
+msgstr "الحدث:"
+
+#: ui/slint/src/settings/log_viewer.slint:265
+msgid "From"
+msgstr "من"
+
+#: ui/slint/src/settings/log_viewer.slint:275
+msgid "To"
+msgstr "إلى"
+
+#: ui/slint/src/settings/log_viewer.slint:294
+msgid "No log entries match the current filters."
+msgstr "لا توجد إدخالات سجل تطابق عوامل التصفية الحالية."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:270
+msgid "SECURITY WARNING: WEBVIEW SESSION CAPTURE"
+msgstr "تحذير الأمن: عرض الجلسة"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:278
+msgid "This extension may open a WebView login window and capture these exact browser keys. Research whether you trust this extension and understand what each key stands for."
+msgstr "هذا الملحق قد يفتح نافذة تسجيل الدخول على WebView والتقاط مفاتيح المتصفح هذه بالضبط. ابحث عما إذا كنت تثق بهذا التمديد وتفهم ما يمثله كل مفتاح."
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Local Storage"
+msgstr "التخزين المحلي"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "IndexedDB"
+msgstr "فهرس"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:288
+msgid "Cookie"
+msgstr "كوكي"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:296
+msgid "Origin: "
+msgstr "الأصل: "
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:88
+msgid "WebView Login Warning"
+msgstr "تحذير تسجيل دخول WebView"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:104
+msgid "Close WebView Login Warning"
+msgstr "إغلاق تحذير تسجيل الدخول لـ WebView"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:133
+msgid "Waiting for WebView login"
+msgstr "في انتظار تسجيل دخول WebView"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:139
+msgid "Complete sign-in in the WebView window. Only approved keys will be captured."
+msgstr "اكمل تسجيل الدخول في نافذة WebView . سيتم التقاط المفاتيح المعتمدة فقط."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:170
+msgid "READ CAREFULLY BEFORE CONTINUING"
+msgstr "ابحث عن كل ما في الامر"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:178
+msgid "Moosync will open an embedded WebView for {}. Only the exact keys listed below will be returned to this extension; all other session data is cleared on close."
+msgstr "سيقوم موزينك بفتح WebView مضمنة ل {}. فقط المفاتيح الدقيقة المدرجة أدناه سيتم إعادتها إلى هذا التمديد؛ يتم مسح جميع بيانات الجلسة الأخرى عن كثب."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:185
+msgid "Do your own research to verify whether you trust this extension and know what each key stands for."
+msgstr "قم ببحثك الخاص للتحقق مما إذا كنت تثق بهذا التمديد ومعرفة ما يمثله كل مفتاح."
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:198
+msgid "Login URL"
+msgstr "رابط تسجيل الدخول"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:216
+msgid "Keys Allowed to Be Captured"
+msgstr "المفاتيح المسموح لها بالتقاط"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:254
+msgid "I trust this extension and understand these keys"
+msgstr "أنا واثق من هذا التمديد وأفهم هذه المفاتيح"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:288
+msgid "I have done my own research, trust this extension, and understand what these keys stand for."
+msgstr "لقد قمت ببحثي الخاص واثق في هذا الامتداد وافهم ما تعنيه هذه المفاتيح"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:305
+msgid "Cancel Login"
+msgstr "إلغاء تسجيل الدخول"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:306
+msgid "Cancel WebView Login"
+msgstr "إلغاء تسجيل دخول WebView"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:314
+msgid "Open Login Window"
+msgstr "فتح نافذة تسجيل الدخول"
+
+#: ui/slint/src/common/webview_login_modal_mobile.slint:315
+msgid "Open WebView Login Window"
+msgstr "فتح نافذة تسجيل دخول WebView"
+
+#: ui/slint/src/common/webview_login_modal.slint:69
+msgid "WebView Login Security Warning"
+msgstr "تحذير أمان تسجيل الدخول لـ WebView"
+
+#: ui/slint/src/common/webview_login_modal.slint:110
+msgid "Complete sign-in in the opened WebView window. Only the approved keys will be captured."
+msgstr "اكمل تسجيل الدخول في نافذة WebView المفتوحة. سيتم التقاط المفاتيح المعتمدة فقط."
+
+#: ui/slint/src/common/webview_login_modal.slint:161
+msgid "Moosync is about to open an embedded WebView window for {} so you can sign in. Only the exact keys declared below will be returned to this extension — all other cookies and browser data are discarded when the window closes."
+msgstr "موزينك على وشك فتح نافذة WebView مدمجة لـ {} حتى يمكنك تسجيل الدخول. فقط المفاتيح الدقيقة المعلن عنها أدناه سيتم إعادتها إلى هذا الملحق - يتم تجاهل جميع ملفات تعريف الارتباط وبيانات المتصفح الأخرى عند إغلاق النافذة."
+
+#: ui/slint/src/common/webview_login_modal.slint:168
+msgid "Please do your own research on whether you trust this extension and whether you understand what each key below stands for. Captured session keys can grant full access to your account."
+msgstr "يرجى القيام ببحثك الخاص حول ما إذا كنت تثق بهذا التمديد وما إذا كنت تفهم ما يعنيه كل مفتاح أدناه. مفاتيح الجلسة المصطادة يمكن أن تمنح الوصول الكامل إلى حسابك."
+
+#: ui/slint/src/common/webview_login_modal.slint:200
+msgid "WebView Login URL"
+msgstr "رابط تسجيل دخول WebView"
+
+#: ui/slint/src/common/webview_login_modal.slint:221
+msgid "No storage keys will be captured — only the sign-in redirect URL will be returned."
+msgstr "لن يتم التقاط مفاتيح التخزين - سيتم إرجاع رابط إعادة توجيه تسجيل الدخول فقط."
+
+#: ui/slint/src/common/webview_login_modal.slint:322
+msgid "I have done my own research, trust this extension, and understand what the listed keys stand for."
+msgstr "لقد قمت ببحثي الخاص واثق في هذا الامتداد وافهم ما هي المفاتيح المدرجة"
+
+#: ui/slint/src/common/webview_permission_warning.slint:57
+msgid "This extension may open a WebView login window and capture the exact browser keys listed below. Session keys can grant access to your account. Do your own research to verify whether you trust this extension and understand what each key stands for."
+msgstr "هذا الملحق قد يفتح نافذة تسجيل الدخول على WebView والتقاط مفاتيح المتصفح المحددة أدناه. مفاتيح الجلسة يمكن أن تمنح الوصول إلى حسابك. قم ببحثك الخاص للتحقق مما إذا كنت تثق بهذا التمديد وفهم ما يمثله كل مفتاح."
+
+#: ui/slint/src/common/webview_permission_warning.slint:97
+msgid "WebView Key: "
+msgstr "مفتاح WebView : "
+
+#: ui/slint/src/common/webview_permission_warning.slint:116
+msgid "WebView Origin: "
+msgstr "منشأ WebView "
+
+#: ui/slint/src/common/webview_permission_warning.slint:125
+msgid "WebView Key Justification: "
+msgstr "مبررات مفتاح Webview: "
+
+#: ui/slint/src/topbar/title_bar.slint:90
+msgid "Moosync Logo"
+msgstr "شعار موسينك"
+
+#: ui/slint/src/topbar/title_bar.slint:106
+msgid "Minimize Window"
+msgstr "تصغير النافذة"
+
+#: ui/slint/src/topbar/title_bar.slint:114
+msgid "Restore Window"
+msgstr "استعادة النافذة"
+
+#: ui/slint/src/topbar/title_bar.slint:114
+msgid "Maximize Window"
+msgstr "مضاعفة النافذة"
+
+#: ui/slint/src/topbar/title_bar.slint:124
+msgid "Close Window"
+msgstr "إغلاق النافذة"
+
+#: ui/slint/src/common/update_modal_mobile.slint:58
+msgid "Update Available"
+msgstr "تحديث متوفر"
+
+#: ui/slint/src/common/update_modal_mobile.slint:74
+msgid "Pre-release"
+msgstr "الإصدار السابق"
+
+#: ui/slint/src/common/update_modal_mobile.slint:142
+msgid "Allow Moosync to install unknown apps to complete the update."
+msgstr "السماح لـ Moosync بتثبيت تطبيقات غير معروفة لإكمال التحديث."
+
+#: ui/slint/src/common/update_modal_mobile.slint:152
+msgid "Open Settings"
+msgstr "فتح الإعدادات"
+
+#: ui/slint/src/common/update_modal_mobile.slint:153
+msgid "Open Install Permission Settings"
+msgstr "فتح إعدادات أذونات التثبيت"
+
+#: ui/slint/src/common/update_modal_mobile.slint:187
+msgid "A new version of Moosync is ready to download and install."
+msgstr "نسخة جديدة من موسينك جاهزة للتنزيل والتثبيت."
+
+#: ui/slint/src/common/update_modal_mobile.slint:204
+msgid "Downloading update..."
+msgstr "جاري تحميل التحديث..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:205
+msgid "Verifying checksum..."
+msgstr "التحقق من المجموع التجريبي..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:206
+msgid "Installing update..."
+msgstr "تثبيت التحديث..."
+
+#: ui/slint/src/common/update_modal_mobile.slint:219
+msgid "Updating"
+msgstr "التحديث"
+
+#: ui/slint/src/common/update_modal_mobile.slint:248
+msgid "Skip Version"
+msgstr "تخطي الإصدار"
+
+#: ui/slint/src/common/update_modal_mobile.slint:259
+msgid "Cancel Update Download"
+msgstr "إلغاء التحديث"
+
+#: ui/slint/src/common/update_modal_mobile.slint:267
+msgid "Later"
+msgstr "لاحقاً"
+
+#: ui/slint/src/common/update_modal_mobile.slint:268
+msgid "Remind Later"
+msgstr "تذكير لاحقاً"
+
+#: ui/slint/src/common/update_modal_mobile.slint:276
+msgid "Retry"
+msgstr "إعادة المحاولة"
+
+#: ui/slint/src/common/update_modal_mobile.slint:276
+msgid "Download & Install"
+msgstr "تحميل وتثبيت"
+
+#: ui/slint/src/common/update_modal_mobile.slint:277
+msgid "Retry Update"
+msgstr "إعادة محاولة التحديث"
+
+#: ui/slint/src/common/update_modal.slint:239
+msgid "View on GitHub"
+msgstr "عرض على GitHub"
+
+#: ui/slint/src/settings/update_section_mobile.slint:24
+msgid "Updates"
+msgstr "التحديثات"
+
+#: ui/slint/src/settings/update_section_mobile.slint:41
+msgid "Update Management Status"
+msgstr "تحديث حالة الإدارة"
+
+#: ui/slint/src/settings/update_section_mobile.slint:43
+msgid "Updates are managed by {}"
+msgstr "تتم إدارة التحديثات بواسطة {}"
+
+#: ui/slint/src/settings/update_section_mobile.slint:44
+msgid "Automatic updates are unavailable for this build"
+msgstr "التحديثات التلقائية غير متوفرة لهذا البناء"
+
+#: ui/slint/src/settings/update_section_mobile.slint:51
+msgid "Checking for updates..."
+msgstr "البحث عن تحديثات..."
+
+#: ui/slint/src/settings/update_section_mobile.slint:52
+msgid "Moosync is up to date"
+msgstr "موزينك محدث"
+
+#: ui/slint/src/settings/update_section_mobile.slint:53
+msgid "Update available: v{}"
+msgstr "تحديث متوفر: v{}"
+
+#: ui/slint/src/settings/update_section_mobile.slint:57
+msgid "Permission required to install update"
+msgstr "الإذن مطلوب لتثبيت التحديث"
+
+#: ui/slint/src/settings/update_section_mobile.slint:59
+msgid "Check for new Moosync releases"
+msgstr "التحقق من إصدارات موزينك الجديدة"
+
+#: ui/slint/src/settings/update_section_mobile.slint:72
+msgid "Checking for updates"
+msgstr "التحقق من وجود تحديثات"
+
+#: ui/slint/src/settings/update_section_mobile.slint:77
+msgid "View Update"
+msgstr "عرض التحديث"
+
+#: ui/slint/src/settings/update_section_mobile.slint:85
+msgid "Check for Updates"
+msgstr "التحقق من وجود تحديثات"
+
+#: ui/slint/src/settings/update_section_mobile.slint:103
+msgid "Check for updates on startup"
+msgstr "التحقق من وجود تحديثات عند بدء التشغيل"
+
+#: ui/slint/src/settings/update_section_mobile.slint:104
+msgid "Automatically check for new Moosync releases when the app starts"
+msgstr "التحقق تلقائياً من إصدارات موسينك الجديدة عند بدء تشغيل التطبيق"
+
+#: ui/slint/src/settings/update_section_mobile.slint:112
+msgid "Include pre-releases"
+msgstr "تضمين الإصدارات المسبقة"
+
+#: ui/slint/src/settings/update_section_mobile.slint:113
+msgid "Opt in to beta and pre-release Moosync versions"
+msgstr "اختر في الإصدار التجريبي والإصدار المسبق لإصدارات موسينك"
+
+#: ui/slint/src/common/pill_button_mobile.slint:10
+msgid "Loading"
+msgstr "جاري التحميل"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:29
+msgid "Widevine CDM Required"
+msgstr "آلية التنمية النظيفة واسعة النطاق مطلوبة"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:47
+msgid "Playing DRM-protected tracks requires Google's official Widevine CDM library (~5–15 MB). Moosync will download and verify it from official distribution servers."
+msgstr "تشغيل المسارات المحمية DRM يتطلب المكتبة الرسمية لـ Google Widevine CDM (~5–15 MB). سوف تقوم Moosync بتنزيلها والتحقق منها من خوادم التوزيع الرسمية."
+
+#: ui/slint/src/common/widevine_consent_modal.slint:87
+msgid "Downloading Widevine CDM"
+msgstr "تنزيل Widevine CDM"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:92
+msgid "Downloading Widevine CDM..."
+msgstr "جاري تحميل CDM/ Widevine..."
+
+#: ui/slint/src/common/widevine_consent_modal.slint:105
+msgid "Cancel Widevine Download"
+msgstr "إلغاء التحميل على نطاق واسع"
+
+#: ui/slint/src/common/widevine_consent_modal.slint:114
+msgid "Download Widevine CDM"
+msgstr "تحميل Widevine CDM"
+
+#: ui/slint/src/settings/text_array_input_mobile.slint:58
+msgid "Refreshing extension registries"
+msgstr "تحديث سجلات الإضافات"
+
+#: ui/slint/src/settings/widevine_section.slint:32
+msgid "Widevine DRM"
+msgstr "وايفين DRM"
+
+#: ui/slint/src/settings/widevine_section.slint:49
+msgid "Widevine CDM Status"
+msgstr "حالة آلية التنمية النظيفة الواسعة"
+
+#: ui/slint/src/settings/widevine_section.slint:54
+msgid "{} — {}"
+msgstr "{} — {}"
+
+#: ui/slint/src/settings/widevine_section.slint:57
+msgid "Not installed. Download the official CDM or select a local library."
+msgstr "لم يتم تثبيته. قم بتنزيل آلية التنمية النظيفة الرسمية أو حدد مكتبة محلية."
+
+#: ui/slint/src/settings/widevine_section.slint:75
+msgid "Download CDM"
+msgstr "تنزيل آلية التنمية النظيفة"
+
+#: ui/slint/src/settings/widevine_section.slint:83
+msgid "Choose Library..."
+msgstr "اختر المكتبة..."
+
+#: ui/slint/src/settings/widevine_section.slint:84
+msgid "Choose Widevine Library"
+msgstr "اختر مكتبة وايفين"
+
+#: ui/slint/src/settings/widevine_section.slint:93
+msgid "Reset"
+msgstr "Reset"
+
+#: ui/slint/src/settings/widevine_section.slint:94
+msgid "Reset Widevine Library"
+msgstr "إعادة تعيين المكتبة العريضة"
+
+#: ui/slint/src/main_content/explore_mobile.slint:141
+msgid "Refreshing recommendations"
+msgstr "تحديث التوصيات"
+
+#: ui/slint/src/main_content/explore_mobile.slint:209
+msgid "No recommendations yet"
+msgstr "لا توجد توصيات بعد"
+
+#: ui/slint/src/main_content/explore_mobile.slint:217
+msgid "Listen to a few tracks or enable a music provider extension to get personalized picks."
+msgstr "الاستماع إلى بعض المسارات أو تمكين ملحق موفر الموسيقى للحصول على اختيارات شخصية."
+
+#: ui/slint/src/types/context_menu.slint:162
+msgid "Not interested"
+msgstr "غير مهتم"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:37
+msgid "Player Controls"
+msgstr "التحكم في اللاعب"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:38
+msgid "Library Controls"
+msgstr "ضوابط المكتبة"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:39
+msgid "Provider Access"
+msgstr "وصول المزود"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:40
+msgid "Account Management"
+msgstr "إدارة الحساب"
+
+#: ui/slint/src/common/extension_details_modal_mobile.slint:41
+msgid "Settings Controls"
+msgstr "إعدادات التحكم"
 

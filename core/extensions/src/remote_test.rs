@@ -622,6 +622,48 @@ fn test_select_compatible_build_specificity_and_fallback() {
 #[test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
+fn test_select_compatible_build_macos_rosetta_fallback() {
+    let intel_mac = ExtensionBuild {
+        os: Some("macos".to_string()),
+        arch: Some("x86_64".to_string()),
+        url: Some("macos-x86_64.msxt".to_string()),
+        ..Default::default()
+    };
+    let apple_mac = ExtensionBuild {
+        os: Some("macos".to_string()),
+        arch: Some("aarch64".to_string()),
+        url: Some("macos-aarch64.msxt".to_string()),
+        ..Default::default()
+    };
+    let universal = ExtensionBuild {
+        os: Some("universal".to_string()),
+        arch: Some("universal".to_string()),
+        url: Some("universal.msxt".to_string()),
+        ..Default::default()
+    };
+
+    let only_intel = [intel_mac.clone(), universal];
+    let matched_fallback = crate::platform::select_compatible_build(
+        &only_intel,
+        "macos",
+        "aarch64",
+        "app.test.spotify",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(matched_fallback.url.as_deref(), Some("macos-x86_64.msxt"));
+
+    let both = [intel_mac, apple_mac];
+    let matched_native =
+        crate::platform::select_compatible_build(&both, "macos", "aarch64", "app.test.spotify")
+            .unwrap()
+            .unwrap();
+    assert_eq!(matched_native.url.as_deref(), Some("macos-aarch64.msxt"));
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_select_compatible_build_rejects_aliases_and_invalid_values() {
     let alias_os = ExtensionBuild {
         os: Some("darwin".to_string()),

@@ -66,6 +66,11 @@ import { Settings } from "settings/settings.slint";
 import { SettingsState } from "settings/settings_props.slint";
 import { SavePlaylistModal } from "common/save_playlist_modal.slint";
 import { SavePlaylistState } from "common/save_playlist_modal_props.slint";
+import { SmartPlaylistModal } from "common/smart_playlist_modal.slint";
+import {
+    SmartPlaylistSeedItem,
+    SmartPlaylistState,
+} from "common/smart_playlist_modal_props.slint";
 import { SaveThemeModal } from "common/save_theme_modal.slint";
 import { SaveThemeState } from "common/save_theme_modal_props.slint";
 import { PageWrapper } from "common/page_wrapper.slint";
@@ -123,11 +128,23 @@ import {
 } from "common/extension_details_modal_props.slint";
 import { UpdateModal } from "common/update_modal.slint";
 import { UpdaterState, UpdaterUiStatus } from "common/updater_props.slint";
+import { ToastState } from "common/toast_props.slint";
+import {
+    LanSyncState,
+    LanSyncPeer,
+    LanSyncConflictItem,
+} from "settings/lan_sync_props.slint";
+import { LanSyncBlockingModal } from "common/lan_sync_blocking_modal.slint";
+import { LanSyncConflictModal } from "common/lan_sync_conflict_modal.slint";
+import { LanSyncDevicesModal } from "common/lan_sync_devices_modal.slint";
 import { PlayerProps } from "bottombar/playback_props.slint";
 import { AppProps } from "app_props.slint";
 import { QueuePageProps } from "main_content/queue_props.slint";
 
 export {
+    LanSyncState,
+    LanSyncPeer,
+    LanSyncConflictItem,
     PlayerProps,
     AppProps,
     TopBarProps,
@@ -151,6 +168,8 @@ export {
     WebviewLoginState,
     MarkdownPart,
     SavePlaylistState,
+    SmartPlaylistSeedItem,
+    SmartPlaylistState,
     SaveThemeState,
     ExtensionDetailsState,
     ExtensionPathPermission,
@@ -212,6 +231,7 @@ export {
     LogoutConfirmState,
     UpdaterState,
     UpdaterUiStatus,
+    ToastState,
 }
 export { AppTray } from "tray.slint";
 export component MainWindow inherits Window {
@@ -407,6 +427,13 @@ export component MainWindow inherits Window {
                 }
             }
 
+            if SmartPlaylistState.show_modal: SmartPlaylistModal {
+                close => {
+                    SmartPlaylistState.show_modal = false;
+                    SmartPlaylistState.error_message = "";
+                }
+            }
+
             if OAuthState.show_oauth_modal: OAuthModal {
                 oauth_url: OAuthState.oauth_url;
                 oauth_code <=> OAuthState.oauth_code;
@@ -434,6 +461,35 @@ export component MainWindow inherits Window {
             if UpdaterState.show_modal: UpdateModal {
                 close => {
                     UpdaterState.remind_later();
+                }
+            }
+
+            if LanSyncState.blocking: LanSyncBlockingModal { }
+
+            if LanSyncState.show_conflicts: LanSyncConflictModal { }
+
+            if LanSyncState.show_devices_modal: LanSyncDevicesModal { }
+
+            if ToastState.visible: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - Theme.bottombarHeight - self.height - Theme.spacingLg;
+                width: min(toast_text.preferred-width + Theme.paddingXl * 2, parent.width - Theme.paddingXl * 2);
+                height: toast_text.preferred-height + Theme.paddingMd * 2;
+                background: Theme.secondary;
+                border-radius: Theme.borderRadiusLg;
+                border-width: Theme.borderWidth;
+                border-color: Theme.accent;
+
+                toast_text := Text {
+                    x: Theme.paddingXl;
+                    y: Theme.paddingMd;
+                    width: parent.width - Theme.paddingXl * 2;
+                    text: ToastState.message;
+                    color: Theme.textPrimary;
+                    font-size: Theme.body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
         }

@@ -75,6 +75,17 @@ impl EntitySongProvider for PlaylistSongProvider {
         state_manager: &StateManager,
         playlist: Playlist,
     ) -> Result<Vec<Song>, UiError> {
+        if recommendations::is_taste_mix_playlist_id(playlist.playlist_id.as_deref()) {
+            let id = playlist.playlist_id.unwrap_or_default();
+            return Ok(state_manager
+                .get_recommendation_service()
+                .get_taste_mix_songs(
+                    &state_manager.get_database(),
+                    &state_manager.get_preference_config(),
+                    &id,
+                )
+                .await);
+        }
         let database = state_manager.get_database();
         let options = GetSongOptions {
             playlist: Some(playlist),

@@ -540,3 +540,117 @@ async fn test_handle_toggle_extension_context_action_toggles_active_page_provide
         Some(("app.moosync.ext_toggle".to_string(), true))
     );
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_populate_navigation_items_uses_name_fallback_without_ids(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let artist_one = ArtistModel {
+        title: "The Chainsmokers".into(),
+        ..Default::default()
+    };
+    let artist_two = ArtistModel {
+        title: "ROZES".into(),
+        ..Default::default()
+    };
+    let song = crate::SongModel {
+        id: "explore_1".into(),
+        title: "Roses".into(),
+        album_name: "Bouquet".into(),
+        artists: ModelRc::new(slint::VecModel::from(vec![artist_one, artist_two])),
+        ..Default::default()
+    };
+    let song_models = ModelRc::new(slint::VecModel::from(vec![song]));
+
+    let items = build_song_context_menu_items(&main_window, sm, &song_models);
+
+    let album_item = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id.starts_with(PREFIX_GOTO_ALBUM))
+        .unwrap();
+    let artist_menu = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id == super::ACTION_GOTO_ARTIST)
+        .unwrap();
+    assert_eq!(album_item.action_id.as_str(), "goto_album:name:Bouquet");
+    assert_eq!(artist_menu.sub_items.row_count(), 2);
+    assert_eq!(
+        artist_menu
+            .sub_items
+            .row_data(0)
+            .unwrap()
+            .action_id
+            .as_str(),
+        "goto_artist:name:The Chainsmokers"
+    );
+    assert_eq!(
+        artist_menu
+            .sub_items
+            .row_data(1)
+            .unwrap()
+            .action_id
+            .as_str(),
+        "goto_artist:name:ROZES"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_goto_album_and_artist_preserve_remote_metadata(
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let db = sm.get_database();
+    let remote_song = songs_proto::moosync::types::Song {
+        song: Some(songs_proto::moosync::types::InnerSong {
+            id: Some("taste_1".into()),
+            title: Some("Roses".into()),
+            extension: Some("app.moosync.taste_explorer".into()),
+            song_cover_path_high: Some("https://example.com/roses.jpg".into()),
+            ..Default::default()
+        }),
+        album: Some(songs_proto::moosync::types::Album {
+            album_name: Some("Bouquet".into()),
+            ..Default::default()
+        }),
+        artists: vec![songs_proto::moosync::types::Artist {
+            artist_name: Some("The Chainsmokers".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let resolved_album =
+        super::resolve_goto_album(&db, "name:Bouquet", std::slice::from_ref(&remote_song)).await;
+    let resolved_artist =
+        super::resolve_goto_artist(&db, "name:The Chainsmokers", &[remote_song]).await;
+
+    assert_eq!(resolved_album.album_name.as_deref(), Some("Bouquet"));
+    assert_eq!(
+        resolved_album.album_artist.as_deref(),
+        Some("The Chainsmokers")
+    );
+    assert_eq!(
+        resolved_album.album_coverpath_high.as_deref(),
+        Some("https://example.com/roses.jpg")
+    );
+    assert_eq!(
+        resolved_album.extension.as_deref(),
+        Some("app.moosync.taste_explorer")
+    );
+    assert_eq!(
+        resolved_artist.artist_name.as_deref(),
+        Some("The Chainsmokers")
+    );
+    assert_eq!(
+        resolved_artist.extension.as_deref(),
+        Some("app.moosync.taste_explorer")
+    );
+}

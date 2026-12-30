@@ -2015,6 +2015,17 @@ async fn test_analytics_v2_record_and_paged_queries() {
     db.record_playback_session(&remote_song_2, 3000, 60.0, true, false)
         .await
         .unwrap();
+    db.record_playback_session_with_meta(
+        &remote_song_2,
+        4000,
+        90.0,
+        true,
+        false,
+        true,
+        Some("search"),
+    )
+    .await
+    .unwrap();
 
     let page1 = db
         .get_song_analytics(songs_proto::moosync::types::AnalyticsQueryOptions {
@@ -2024,12 +2035,13 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(page1.total_count, 2);
-    assert_eq!(page1.total_listen_time, 190.0);
+    assert_eq!(page1.total_listen_time, 280.0);
     assert_eq!(page1.songs.len(), 1);
-    assert_eq!(page1.songs[0].song_id, "remote-1");
+    assert_eq!(page1.songs[0].song_id, "remote-2");
     assert_eq!(page1.songs[0].play_count, 2);
-    assert_eq!(page1.songs[0].skip_count, 1);
-    assert_eq!(page1.songs[0].complete_count, 1);
+    assert_eq!(page1.songs[0].skip_count, 0);
+    assert_eq!(page1.songs[0].complete_count, 2);
+    assert_eq!(page1.songs[0].replay_count, 1);
     assert_eq!(
         page1.songs[0]
             .song
@@ -2040,7 +2052,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
             .unwrap()
             .title
             .as_deref(),
-        Some("Remote Track 1")
+        Some("Remote Track 2")
     );
     assert_eq!(page1.next_page_token.as_deref(), Some("1"));
 
@@ -2053,7 +2065,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(page2.songs.len(), 1);
-    assert_eq!(page2.songs[0].song_id, "remote-2");
+    assert_eq!(page2.songs[0].song_id, "remote-1");
     assert!(page2.next_page_token.is_none());
 
     let windowed = db
@@ -2076,7 +2088,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(artists.total_count, 2);
-    assert_eq!(artists.artists[0].artist_name, "Artist One");
+    assert_eq!(artists.artists[0].artist_name, "Artist Two");
     assert_eq!(artists.next_page_token.as_deref(), Some("1"));
 
     let genres = db
@@ -2087,7 +2099,7 @@ async fn test_analytics_v2_record_and_paged_queries() {
         .await
         .unwrap();
     assert_eq!(genres.total_count, 2);
-    assert_eq!(genres.genres[0].genre_name, "Electronic");
+    assert_eq!(genres.genres[0].genre_name, "Ambient");
 
     let history = db
         .get_listening_history(songs_proto::moosync::types::AnalyticsQueryOptions {
@@ -2097,9 +2109,14 @@ async fn test_analytics_v2_record_and_paged_queries() {
         })
         .await
         .unwrap();
-    assert_eq!(history.total_count, 2);
+    assert_eq!(history.total_count, 3);
     assert_eq!(history.entries[0].song_id, "remote-2");
     assert!(history.entries[0].completed);
+    assert!(history.entries[0].replayed);
+    assert_eq!(
+        history.entries[0].playback_origin.as_deref(),
+        Some("search")
+    );
     assert!(history.entries[0].song.is_some());
     assert_eq!(history.next_page_token.as_deref(), Some("1"));
 }
@@ -2273,4 +2290,68 @@ async fn test_on_songs_removed_emitted_on_remove_songs_outside_directories() {
     let captured = events.lock().unwrap();
     assert_eq!(captured.len(), 1);
     assert_eq!(captured[0], vec![outside_id]);
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_create_playlist_with_remote_songs_populates_entities_idempotently() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let remote_song = Song {
+        song: Some(InnerSong {
+            id: Some("spotify_free:track:abc123".to_string()),
+            title: Some("Remote Track".to_string()),
+            r#type: SongType::Url as i32,
+            song_cover_path_high: Some("https://img.example/cover.jpg".to_string()),
+            song_cover_path_low: Some("https://img.example/cover.jpg".to_string()),
+            ..Default::default()
+        }),
+        album: Some(Album {
+            album_name: Some("Remote Album".to_string()),
+            album_coverpath_high: Some("https://img.example/cover.jpg".to_string()),
+            album_coverpath_low: Some("https://img.example/cover.jpg".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Remote Artist".to_string()),
+            artist_coverpath: Some("https://img.example/cover.jpg".to_string()),
+            ..Default::default()
+        }],
+        genre: vec![Genre {
+            genre_name: Some("Pop".to_string()),
+            ..Default::default()
+        }],
+    };
+    let playlist_one = Playlist {
+        playlist_name: "Saved One".to_string(),
+        ..Default::default()
+    };
+    let playlist_two = Playlist {
+        playlist_name: "Saved Two".to_string(),
+        ..Default::default()
+    };
+
+    assert_ok!(
+        db.create_playlist_with_songs(playlist_one, std::slice::from_ref(&remote_song))
+            .await
+    );
+    assert_ok!(
+        db.create_playlist_with_songs(playlist_two, std::slice::from_ref(&remote_song))
+            .await
+    );
+
+    let albums = db.get_albums(Album::default(), false).await.unwrap();
+    let artists = db.get_artists(Artist::default(), false).await.unwrap();
+    let genres = db.get_genres(Genre::default(), false).await.unwrap();
+    let songs = db
+        .get_songs_by_options(GetSongOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(songs.len(), 1);
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[0].album_name.as_deref(), Some("Remote Album"));
+    assert_eq!(artists.len(), 1);
+    assert_eq!(artists[0].artist_name.as_deref(), Some("Remote Artist"));
+    assert_eq!(genres.len(), 1);
+    assert_eq!(genres[0].genre_name.as_deref(), Some("Pop"));
 }

@@ -24,19 +24,43 @@ pub(crate) struct AnalyticsSession {
     pub accumulated_play_time: f64,
     pub last_resumed_at: Option<Instant>,
     pub ended: bool,
+    pub force_skipped: bool,
+    pub replayed: bool,
+    pub playback_origin: String,
 }
 
 impl AnalyticsSession {
+    #[cfg(test)]
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) fn new(song: Song, started_at: i64, is_playing: bool, now: Instant) -> Self {
+        Self::with_origin(song, started_at, is_playing, now, String::new())
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn with_origin(
+        song: Song,
+        started_at: i64,
+        is_playing: bool,
+        now: Instant,
+        playback_origin: String,
+    ) -> Self {
         Self {
             song,
             started_at,
             accumulated_play_time: 0.0,
             last_resumed_at: if is_playing { Some(now) } else { None },
             ended: false,
+            force_skipped: false,
+            replayed: false,
+            playback_origin,
         }
     }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn mark_skipped(&mut self) { self.force_skipped = true; }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn mark_replayed(&mut self) { self.replayed = true; }
 
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) fn resume(&mut self, now: Instant) {
@@ -56,6 +80,9 @@ impl AnalyticsSession {
     pub(crate) fn finalize(&mut self, now: Instant) -> (f64, bool, bool) {
         self.pause(now);
         let listened = self.accumulated_play_time;
+        if self.force_skipped {
+            return (listened, false, true);
+        }
         let duration = self
             .song
             .song
@@ -112,11 +139,13 @@ impl AnalyticsHook {
                     let mut guard = session_lock.lock().unwrap();
                     let prev = guard.take();
                     if let Some(song) = new_song {
-                        *guard = Some(AnalyticsSession::new(
+                        let origin = ph.player_data.get_playback_origin();
+                        *guard = Some(AnalyticsSession::with_origin(
                             song,
                             current_unix_timestamp(),
                             is_playing,
                             now,
+                            origin,
                         ));
                     }
                     prev
@@ -124,17 +153,25 @@ impl AnalyticsHook {
 
                 if let Some(mut prev_session) = previous {
                     let (listened, completed, skipped) = prev_session.finalize(now);
-                    if listened >= MIN_RECORD_SECONDS || prev_session.ended {
+                    if listened >= MIN_RECORD_SECONDS
+                        || prev_session.ended
+                        || prev_session.force_skipped
+                    {
                         let db = sm.get_database();
+                        let replayed = prev_session.replayed;
+                        let origin = (!prev_session.playback_origin.is_empty())
+                            .then_some(prev_session.playback_origin);
                         tokio::spawn(
                             async move {
                                 if let Err(err) = db
-                                    .record_playback_session(
+                                    .record_playback_session_with_meta(
                                         &prev_session.song,
                                         prev_session.started_at,
                                         listened,
                                         completed,
                                         skipped,
+                                        replayed,
+                                        origin.as_deref(),
                                     )
                                     .await
                                 {
@@ -146,6 +183,94 @@ impl AnalyticsHook {
                     }
                 }
             });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_song_replayed(
+        &self,
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+    ) {
+        let session_lock = Arc::clone(&self.session);
+        let sm = state_manager.clone();
+        let ph = Arc::clone(player_handler);
+        player_handler
+            .player_data
+            .on_song_replayed
+            .listen(move |replayed_song| {
+                let now = Instant::now();
+                let is_playing = ph.player_data.is_playing();
+                let replayed_id = replayed_song.song.as_ref().and_then(|s| s.id.as_deref());
+                let flushed = {
+                    let mut guard = session_lock.lock().unwrap();
+                    let Some(session) = guard.as_mut() else {
+                        return;
+                    };
+                    session.mark_replayed();
+                    let same_song = session
+                        .song
+                        .song
+                        .as_ref()
+                        .and_then(|s| s.id.as_deref())
+                        .is_some_and(|id| Some(id) == replayed_id);
+                    if same_song {
+                        let (listened, completed, skipped) = session.finalize(now);
+                        let should_flush = listened >= 5.0 || session.ended;
+                        let snapshot = should_flush.then(|| {
+                            (
+                                session.song.clone(),
+                                session.started_at,
+                                listened,
+                                completed,
+                                skipped,
+                                session.playback_origin.clone(),
+                            )
+                        });
+                        session.started_at = current_unix_timestamp();
+                        session.accumulated_play_time = 0.0;
+                        session.ended = false;
+                        session.force_skipped = false;
+                        session.last_resumed_at = is_playing.then_some(now);
+                        snapshot
+                    } else {
+                        None
+                    }
+                };
+                if let Some((song, started_at, listened, completed, skipped, origin_raw)) = flushed
+                {
+                    let db = sm.get_database();
+                    let origin = (!origin_raw.is_empty()).then_some(origin_raw);
+                    tokio::spawn(
+                        async move {
+                            if let Err(err) = db
+                                .record_playback_session_with_meta(
+                                    &song,
+                                    started_at,
+                                    listened,
+                                    completed,
+                                    skipped,
+                                    true,
+                                    origin.as_deref(),
+                                )
+                                .await
+                            {
+                                error!("Failed to record replayed playback session: {:?}", err);
+                            }
+                        }
+                        .in_current_span(),
+                    );
+                }
+            });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_song_skipped(&self, player_handler: &Arc<PlayerHandler>) {
+        let session_lock = Arc::clone(&self.session);
+        player_handler.player_data.on_song_skipped.listen(move |_| {
+            if let Some(session) = session_lock.lock().unwrap().as_mut() {
+                session.mark_skipped();
+            }
+        });
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -187,6 +312,8 @@ impl Hook for AnalyticsHook {
     ) -> Result<(), Box<dyn Error + Send + Sync>> {
         let player_handler = state_manager.plugins.get::<PlayerHandler>();
         self.bind_song_changes(state_manager, &player_handler);
+        self.bind_song_skipped(&player_handler);
+        self.bind_song_replayed(state_manager, &player_handler);
         self.bind_player_events(&player_handler);
         Ok(())
     }
@@ -202,13 +329,17 @@ impl Hook for AnalyticsHook {
             let (listened, completed, skipped) = prev_session.finalize(now);
             if listened >= MIN_RECORD_SECONDS || prev_session.ended {
                 let db = state_manager.get_database();
+                let origin = (!prev_session.playback_origin.is_empty())
+                    .then_some(prev_session.playback_origin.as_str());
                 if let Err(err) = db
-                    .record_playback_session(
+                    .record_playback_session_with_meta(
                         &prev_session.song,
                         prev_session.started_at,
                         listened,
                         completed,
                         skipped,
+                        prev_session.replayed,
+                        origin,
                     )
                     .await
                 {

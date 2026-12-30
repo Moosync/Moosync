@@ -1,0 +1,259 @@
+import { Theme } from "../constants_mobile.slint";
+import { SettingsPageLayoutMobile } from "settings_page_layout_mobile.slint";
+import { LanSyncState, LanSyncPeer } from "lan_sync_props.slint";
+import { PillButton } from "../common/pill_button_mobile.slint";
+import { ToggleGroupMobile } from "toggle_mobile.slint";
+import { TextInputGroupMobile } from "text_input_mobile.slint";
+
+component LanSyncSectionMobile inherits Rectangle {
+    in property <string> heading;
+    in property <string> description;
+
+    background: Theme.secondary;
+    border-radius: Theme.borderRadiusMd;
+
+    VerticalLayout {
+        padding: Theme.paddingMd;
+        spacing: Theme.spacingSm;
+
+        Text {
+            text: root.heading;
+            font-size: Theme.modelTitle;
+            font-weight: 600;
+            color: Theme.textPrimary;
+            wrap: word-wrap;
+        }
+
+        if root.description != "": Text {
+            text: root.description;
+            font-size: Theme.caption;
+            color: Theme.textSecondary;
+            wrap: word-wrap;
+        }
+
+        @children
+    }
+}
+
+component LanSyncPeerRowMobile inherits Rectangle {
+    in property <LanSyncPeer> peer;
+
+    background: Theme.primary;
+    border-radius: Theme.borderRadiusMd;
+
+    VerticalLayout {
+        padding: Theme.paddingMd;
+        spacing: Theme.spacingSm;
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+
+            VerticalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: root.peer.online ? Theme.accent : Theme.textSecondary;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacingXs;
+
+                Text {
+                    text: root.peer.name;
+                    font-size: Theme.body;
+                    font-weight: 600;
+                    color: Theme.textPrimary;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: (root.peer.online ? @tr("Online") : @tr("Offline")) + (root.peer.address != "" ? " · " + root.peer.address : "") + " · " + root.peer.last_sync_text + (root.peer.pending_changes > 0 ? " · " + @tr("{} changes waiting", root.peer.pending_changes) : "");
+                    font-size: Theme.caption;
+                    color: Theme.textSecondary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: Theme.spacingSm;
+
+            PillButton {
+                text: @tr("Sync now");
+                enabled: LanSyncState.running && (root.peer.online || root.peer.address != "");
+                clicked => {
+                    LanSyncState.sync_now(root.peer.peer_id);
+                }
+            }
+
+            PillButton {
+                text: @tr("Send now playing");
+                is_neutral: true;
+                enabled: LanSyncState.running && (root.peer.online || root.peer.address != "");
+                clicked => {
+                    LanSyncState.send_queue(root.peer.peer_id);
+                }
+            }
+
+            PillButton {
+                text: @tr("Forget");
+                filled: false;
+                is_destructive: true;
+                clicked => {
+                    LanSyncState.forget_peer(root.peer.peer_id);
+                }
+            }
+        }
+    }
+}
+
+export component LanSyncPageMobile inherits SettingsPageLayoutMobile {
+    title: @tr("LAN Sync");
+
+    LanSyncSectionMobile {
+        heading: @tr("LAN Sync");
+        description: @tr("Keep playlists, listening history, recommendations data and settings (including extension logins) in sync with your other devices on the same local network. Only changes made since the last sync are sent, and everything is encrypted.");
+
+        ToggleGroupMobile {
+            title: @tr("Enable LAN Sync");
+            subtitle: LanSyncState.running ? @tr("Running and visible to paired devices") : @tr("Off");
+            checked <=> LanSyncState.enabled;
+            toggled(value) => {
+                LanSyncState.set_enabled(value);
+            }
+        }
+
+        ToggleGroupMobile {
+            title: @tr("Sync automatically");
+            subtitle: @tr("Sync with paired devices whenever either side changes something. Now playing is never sent automatically.");
+            checked <=> LanSyncState.auto_sync;
+            toggled(value) => {
+                LanSyncState.set_auto_sync(value);
+            }
+        }
+
+        TextInputGroupMobile {
+            title: @tr("Device name");
+            subtitle: @tr("Shown on your other devices");
+            value: LanSyncState.device_name;
+            edited(text) => {
+                LanSyncState.set_device_name(text);
+            }
+        }
+
+        TextInputGroupMobile {
+            title: @tr("Conflict window (seconds)");
+            subtitle: @tr("If the same item changed on both devices within this many seconds of each other, you are asked which version to keep. Otherwise the newer one wins.");
+            validation: "^[0-9]+$";
+            value: LanSyncState.conflict_window_text;
+            edited(text) => {
+                LanSyncState.set_conflict_window(text);
+            }
+        }
+    }
+
+    LanSyncSectionMobile {
+        heading: @tr("Add a device");
+        description: @tr("Show the code on one device and scan it with the other device's camera (or paste the link below). The code works for 10 minutes and can pair several devices.");
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+            alignment: start;
+
+            PillButton {
+                text: LanSyncState.show_pairing ? @tr("Hide code") : @tr("Show pairing code");
+                enabled: LanSyncState.running;
+                clicked => {
+                    if (LanSyncState.show_pairing) {
+                        LanSyncState.hide_pairing_code();
+                    } else {
+                        LanSyncState.show_pairing_code();
+                    }
+                }
+            }
+        }
+
+        if LanSyncState.show_pairing: VerticalLayout {
+            spacing: Theme.spacingLg;
+            alignment: start;
+
+            Rectangle {
+                width: 232px;
+                height: 232px;
+                background: white;
+                border-radius: Theme.borderRadiusMd;
+
+                Image {
+                    width: 220px;
+                    height: 220px;
+                    source: LanSyncState.pairing_qr;
+                    image-rendering: pixelated;
+                    accessible-role: image;
+                    accessible-label: @tr("Pairing QR code");
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacingXs;
+                alignment: start;
+
+                Text {
+                    text: @tr("Pairing link");
+                    font-size: Theme.caption;
+                    color: Theme.textSecondary;
+                }
+
+                TextInput {
+                    text: LanSyncState.pairing_link;
+                    read-only: true;
+                    single-line: false;
+                    wrap: char-wrap;
+                    font-size: Theme.caption;
+                    color: Theme.textPrimary;
+                }
+            }
+        }
+
+        TextInputGroupMobile {
+            title: @tr("Pair with a code");
+            subtitle: @tr("Paste a moosync://lan-sync/... link shown on another device");
+            placeholder: "moosync://lan-sync/pair?...";
+            value <=> LanSyncState.link_input;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+            alignment: start;
+
+            PillButton {
+                text: LanSyncState.pairing_in_progress ? @tr("Pairing...") : @tr("Pair");
+                enabled: !LanSyncState.pairing_in_progress && LanSyncState.link_input != "";
+                clicked => {
+                    LanSyncState.pair_with_link(LanSyncState.link_input);
+                }
+            }
+        }
+
+        if LanSyncState.status_text != "": Text {
+            text: LanSyncState.status_text;
+            font-size: Theme.caption;
+            color: Theme.textSecondary;
+            wrap: word-wrap;
+        }
+    }
+
+    LanSyncSectionMobile {
+        heading: @tr("Paired devices");
+        description: LanSyncState.peers.length == 0 ? @tr("No devices paired yet.") : "";
+
+        for peer in LanSyncState.peers: LanSyncPeerRowMobile {
+            peer: peer;
+        }
+    }
+}

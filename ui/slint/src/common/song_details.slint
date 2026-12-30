@@ -13,12 +13,29 @@ export component SongDetails inherits HorizontalLayout {
         coverPathHigh: @image-url("../icons/song_default.svg"),
         coverPathLow: @image-url("../icons/song_default.svg"),
     };
+    in property <[SongModel]> sample_songs: [];
+    in property <bool> show_sample_collage: false;
+    in property <bool> allow_fallback_collage: false;
 
-    // High res cover image needs to be dynamically fetched with default fallback
+    property <bool> is_song_fallback_cover: root.sample_songs.length >= 2
+        && root.song.coverPathUrlHigh != ""
+        && (root.song.coverPathUrlHigh == root.sample_songs[0].coverPathUrlHigh
+        || root.song.coverPathUrlHigh == root.sample_songs[0].coverPathUrlLow
+        || root.song.coverPathUrlHigh == root.sample_songs[1].coverPathUrlHigh
+        || root.song.coverPathUrlHigh == root.sample_songs[1].coverPathUrlLow);
+    property <bool> use_collage: (root.show_sample_collage || (root.allow_fallback_collage && root.is_song_fallback_cover)) && root.sample_songs.length > 0;
+
+    // High res cover image needs to be dynamically fetched with low-res fallback while loading
+    property <image> fetched-high: (CoverHelper.cover_revision >= 0 && song.coverPathHigh.width == 0 && (song.coverPathUrlHigh != "" || song.coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(song) : song.coverPathHigh;
     property <image> cover-image: Utils.load_image_or_default(
-        song.coverPathHigh.width > 0 ? song.coverPathHigh : (song.id != "" ? CoverHelper.fetch_cover_high(song) : song.coverPathLow),
+        root.fetched-high.width > 0 ? root.fetched-high : song.coverPathLow,
         DefaultIconType.Song,
     );
+
+    property <image> tile0-high: (root.use_collage && CoverHelper.cover_revision >= 0 && root.sample_songs.length > 0 && root.sample_songs[0].coverPathHigh.width == 0 && (root.sample_songs[0].coverPathUrlHigh != "" || root.sample_songs[0].coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(root.sample_songs[0]) : (root.sample_songs.length > 0 ? root.sample_songs[0].coverPathHigh : @image-url("../icons/song_default.svg"));
+    property <image> tile1-high: (root.use_collage && CoverHelper.cover_revision >= 0 && root.sample_songs.length > 1 && root.sample_songs[1].coverPathHigh.width == 0 && (root.sample_songs[1].coverPathUrlHigh != "" || root.sample_songs[1].coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(root.sample_songs[1]) : (root.sample_songs.length > 1 ? root.sample_songs[1].coverPathHigh : @image-url("../icons/song_default.svg"));
+    property <image> tile2-high: (root.use_collage && CoverHelper.cover_revision >= 0 && root.sample_songs.length > 2 && root.sample_songs[2].coverPathHigh.width == 0 && (root.sample_songs[2].coverPathUrlHigh != "" || root.sample_songs[2].coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(root.sample_songs[2]) : (root.sample_songs.length > 2 ? root.sample_songs[2].coverPathHigh : @image-url("../icons/song_default.svg"));
+    property <image> tile3-high: (root.use_collage && CoverHelper.cover_revision >= 0 && root.sample_songs.length > 3 && root.sample_songs[3].coverPathHigh.width == 0 && (root.sample_songs[3].coverPathUrlHigh != "" || root.sample_songs[3].coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(root.sample_songs[3]) : (root.sample_songs.length > 3 ? root.sample_songs[3].coverPathHigh : @image-url("../icons/song_default.svg"));
 
     alignment: start;
     spacing: Theme.spacingMd;
@@ -33,14 +50,81 @@ export component SongDetails inherits HorizontalLayout {
             width: parent.visible-width;
             alignment: start;
 
-            Rectangle {
+            cover_box := Rectangle {
                 width: Theme.songDetailsThumbnailSize;
                 height: Theme.songDetailsThumbnailSize;
                 border-radius: Theme.borderRadiusLg;
                 background: Theme.secondary;
                 clip: true;
 
-                Image {
+                if (root.use_collage && root.sample_songs.length >= 4): GridLayout {
+                    width: 100%;
+                    height: 100%;
+
+                    Row {
+                        Image {
+                            width: cover_box.width / 2;
+                            height: cover_box.height / 2;
+                            source: Utils.load_image_or_default(root.tile0-high.width > 0 ? root.tile0-high : root.sample_songs[0].coverPathLow, DefaultIconType.Song);
+                            image-fit: cover;
+                        }
+
+                        Image {
+                            width: cover_box.width / 2;
+                            height: cover_box.height / 2;
+                            source: Utils.load_image_or_default(root.tile1-high.width > 0 ? root.tile1-high : root.sample_songs[1].coverPathLow, DefaultIconType.Song);
+                            image-fit: cover;
+                        }
+                    }
+
+                    Row {
+                        Image {
+                            width: cover_box.width / 2;
+                            height: cover_box.height / 2;
+                            source: Utils.load_image_or_default(root.tile2-high.width > 0 ? root.tile2-high : root.sample_songs[2].coverPathLow, DefaultIconType.Song);
+                            image-fit: cover;
+                        }
+
+                        Image {
+                            width: cover_box.width / 2;
+                            height: cover_box.height / 2;
+                            source: Utils.load_image_or_default(root.tile3-high.width > 0 ? root.tile3-high : root.sample_songs[3].coverPathLow, DefaultIconType.Song);
+                            image-fit: cover;
+                        }
+                    }
+                }
+
+                if (root.use_collage && root.sample_songs.length >= 2 && root.sample_songs.length < 4): HorizontalLayout {
+                    width: 100%;
+                    height: 100%;
+                    spacing: 0px;
+
+                    Image {
+                        width: cover_box.width / 2;
+                        height: cover_box.height;
+                        source: Utils.load_image_or_default(root.tile0-high.width > 0 ? root.tile0-high : root.sample_songs[0].coverPathLow, DefaultIconType.Song);
+                        image-fit: cover;
+                    }
+
+                    Image {
+                        width: cover_box.width / 2;
+                        height: cover_box.height;
+                        source: Utils.load_image_or_default(root.tile1-high.width > 0 ? root.tile1-high : root.sample_songs[1].coverPathLow, DefaultIconType.Song);
+                        image-fit: cover;
+                    }
+                }
+
+                if (root.use_collage && root.sample_songs.length == 1): Image {
+                    height: parent.height;
+                    width: parent.width;
+                    source: Utils.load_image_or_default(
+                        root.tile0-high.width > 0 ? root.tile0-high : root.sample_songs[0].coverPathLow,
+                        DefaultIconType.Song,
+                    );
+                    image-fit: cover;
+                }
+
+                if (!root.use_collage): Image {
                     height: parent.height;
                     width: parent.width;
                     source: cover-image;

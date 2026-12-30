@@ -13,7 +13,7 @@ use types::{prelude::ScopeListExt, subscription::SubscriberList};
 
 use crate::{
     MANIFEST_FILE, context::ReplyHandler, errors::ExtensionError, extension::Extension,
-    panic_payload_message,
+    panic_payload_message, signing::is_unsigned_extension_approved,
 };
 
 /// Unsigned extension awaiting user approval before being spawned.
@@ -211,7 +211,17 @@ impl ExtensionHandlerInner {
             return None;
         }
 
-        match self.spawn_single_extension(manifest_path, reply_handler.clone(), keys, false) {
+        let allow_unsigned = is_unsigned_extension_approved(
+            Path::new(&self.extensions_path),
+            &raw_manifest.package_name,
+            manifest_path,
+        );
+        match self.spawn_single_extension(
+            manifest_path,
+            reply_handler.clone(),
+            keys,
+            allow_unsigned,
+        ) {
             Ok(()) => None,
             Err(ExtensionError::UnsignedExtension {
                 manifest,

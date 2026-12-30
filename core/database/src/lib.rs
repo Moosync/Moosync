@@ -15,8 +15,14 @@ mod migrations_test;
 pub mod models;
 pub mod playlists;
 pub mod pool;
+pub mod relocate;
+#[cfg(test)]
+mod relocate_test;
 pub mod search;
 pub mod songs;
+pub mod sync;
+#[cfg(test)]
+mod sync_test;
 pub mod utils;
 #[cfg(test)]
 mod utils_test;

@@ -140,3 +140,28 @@ async fn test_artist_content_page_handler_on_hide(
         0
     );
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_pick_best_matching_artist_prefers_exact_case_insensitive_match() {
+    let candidates = vec![
+        Artist {
+            artist_id: Some("ar1".into()),
+            artist_name: Some("The Chainsmokers Tribute".into()),
+            ..Default::default()
+        },
+        Artist {
+            artist_id: Some("ar2".into()),
+            artist_name: Some("the chainsmokers".into()),
+            ..Default::default()
+        },
+    ];
+
+    let matched = super::artist_content::pick_best_matching_artist(&candidates, "The Chainsmokers");
+
+    assert_eq!(
+        matched.and_then(|artist| artist.artist_id).as_deref(),
+        Some("ar2")
+    );
+}

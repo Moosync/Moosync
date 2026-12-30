@@ -282,3 +282,43 @@ fn test_autoplay_peek_contains_and_take_by_id() {
     assert!(!handler.contains_id(&peeked_id));
     assert_eq!(handler.get_queue().len(), 1);
 }
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_handler_refresh_with_seeds_replaces_queue() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("old_1")]);
+    let calls = Arc::new(AtomicUsize::new(0));
+    handler.set_resolver(Arc::new(MockResolver {
+        songs: vec![make_song("new_1"), make_song("new_2")],
+        calls: Arc::clone(&calls),
+    }));
+
+    handler.refresh_with_seeds(
+        vec![make_song("seed_1")],
+        HashSet::from(["new_2".to_string()]),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let ids: Vec<String> = handler
+        .get_queue()
+        .into_iter()
+        .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+        .collect();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(ids, vec!["new_1"]);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_handler_remove_by_id() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("a1"), make_song("a2")]);
+
+    handler.remove_by_id("a1");
+
+    let ids: Vec<String> = handler
+        .get_queue()
+        .into_iter()
+        .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+        .collect();
+    assert_eq!(ids, vec!["a2"]);
+}

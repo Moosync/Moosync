@@ -329,7 +329,17 @@ impl OauthManager {
         })
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn execute_webview_login(
+        &self,
+        spec: &WebviewLoginSpec,
+        cancel_rx: oneshot::Receiver<()>,
+    ) -> Result<WebviewLoginResult, OauthError> {
+        webview::context::ios::run_webview_login(spec, cancel_rx).await
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[tracing::instrument(level = "debug", skip_all)]
     async fn execute_webview_login(
         &self,

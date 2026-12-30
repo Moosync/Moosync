@@ -22,6 +22,7 @@ build --@rules_rust//rust/settings:rustfmt.toml=//:rustfmt.toml
 
 
 coverage --experimental_fetch_all_coverage_outputs
+test --test_env=MOOSYNC_DISABLE_KEYRING=1
 build --@rules_rust//rust/settings:extra_rustc_flag=-Aunused_braces
 
 build:clippy --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect
@@ -69,6 +70,12 @@ build:android_x86_64 --platforms=//:android_x86_64
 build:android_x86_64 --@rules_rust//rust/settings:extra_rustc_flag=-Clink-arg=-Lexternal/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/21/lib/linux
 build:android_x86_64 --@rules_rust//rust/settings:extra_rustc_flag=-Clink-arg=-lclang_rt.builtins-x86_64-android
 build:android_arm64 --platforms=//:android_arm64
+build:ios_common --ios_minimum_os=17.0
+build:ios_common --experimental_platform_in_output_dir
+build:ios_arm64 --config=ios_common
+build:ios_arm64 --platforms=//:ios_arm64
+build:ios_sim_arm64 --config=ios_common
+build:ios_sim_arm64 --platforms=//:ios_sim_arm64
 build:linux_x86_64 --platforms=//:linux_x86_64
 build:linux --linkopt=-fuse-ld=lld
 build:windows_x86_64 --platforms=//:windows_x86_64_gnu

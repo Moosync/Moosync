@@ -146,6 +146,9 @@ impl PlaylistRepository {
                 continue;
             }
             let sid = s.get_id().unwrap_or_default();
+            if self.is_song_in_playlist(id, &sid).await.unwrap_or(false) {
+                continue;
+            }
             if let Err(e) = sqlx::query!(
                 "INSERT INTO playlist_bridge (playlist, song) VALUES (?1, ?2)",
                 id,

@@ -403,7 +403,9 @@ impl ReplyHandler for StateReplyHandler {
             .get_android_context()
             .open_url(&url)
             .is_ok();
-        #[cfg(not(target_os = "android"))]
+        #[cfg(target_os = "ios")]
+        let success = ios_bridge::open_url(&url);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let success = open::that_detached(&url).is_ok();
         Ok(success)
     }

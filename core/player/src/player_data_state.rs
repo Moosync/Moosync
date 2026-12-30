@@ -31,6 +31,12 @@ pub struct PlayerDataState {
     /// Fires when playback seeks to a new timestamp (e.g.,
     /// `Duration::from_secs(30)`).
     pub on_seeked: SubscriberList<Duration>,
+    /// Fires when the user explicitly clicks the Skip Song (dislike) button.
+    pub on_song_skipped: SubscriberList<Song>,
+    /// Fires when the user replays a track (Previous to restart/revisit or
+    /// repeat mode looping the active track).
+    pub on_song_replayed: SubscriberList<Song>,
+    playback_origin: Arc<RwLock<String>>,
 }
 
 impl PlayerDataState {
@@ -55,8 +61,19 @@ impl PlayerDataState {
             on_player_event: SubscriberList::new(),
             on_volume_changed: SubscriberList::new(),
             on_seeked: SubscriberList::new(),
+            on_song_skipped: SubscriberList::new(),
+            on_song_replayed: SubscriberList::new(),
+            playback_origin: Arc::new(RwLock::new(String::new())),
         }
     }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn set_playback_origin(&self, origin: &str) {
+        *self.playback_origin.write().unwrap() = origin.to_string();
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn get_playback_origin(&self) -> String { self.playback_origin.read().unwrap().clone() }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn persist(&self) {
@@ -203,6 +220,19 @@ impl PlayerDataState {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn clear_and_set(&self, songs: Vec<Song>) {
         self.data.write().unwrap().clear_and_set(songs);
+        self.emit_queue_updated();
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn clear_and_set_with_index(&self, songs: Vec<Song>, idx: usize) {
+        {
+            let mut data = self.data.write().unwrap();
+            let len = songs.len();
+            data.clear_and_set(songs);
+            if len > 0 {
+                data.set_index(idx.min(len - 1));
+            }
+        }
         self.emit_queue_updated();
     }
 

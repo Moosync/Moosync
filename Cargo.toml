@@ -59,6 +59,7 @@ prost-types = { version = "0.14.4", default-features = false }
 protobuf = { version = "3.7.2", default-features = false, features = ["bytes"] }
 protoc-gen-prost = "0.5.0"
 pulldown-cmark = { version = "0.13.5", default-features = false }
+qrcode = { version = "0.14.1", default-features = false }
 quote = "1.0.47"
 rand = "0.9.5"
 regex = "1.13.1"
@@ -80,7 +81,7 @@ syn = { version = "3.0.9", features = ["full"] }
 tempdir = "0.3.7"
 thiserror = "2.0.21"
 tikv-jemallocator = "0.7.0"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "rt", "macros", "sync", "signal", "process"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "rt", "macros", "sync", "signal", "process", "net", "time", "io-util"] }
 tokio-tungstenite = "0.29.0"
 tracing = { version = "0.1.44", default-features = false }
 tracing-appender = "0.2.5"
@@ -89,6 +90,7 @@ tracing-test = "0.2.6"
 url = "2.5.8"
 uuid = { version = "1.29.0", features = ["v4", "js"] }
 vergen = "10.0.3"
+wasmtime = { version = "49", default-features = false, features = ["pulley", "runtime", "std"] }
 whoami = { version = "2.1.3", default-features = false }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 wiremock = "0.6.5"
@@ -107,3 +109,7 @@ wry = "0.54"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+
+# Required by the crate on iOS. `keyring` only enables the macOS part.
+[target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1", default-features = false, features = ["protected"] }

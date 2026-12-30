@@ -9,6 +9,13 @@ cmake(
             "OGG_ROOT": "$$EXT_BUILD_DEPS$$",
             "CMAKE_SYSTEM_NAME": "Windows",
         },
+        "@platforms//os:ios": {
+            "CMAKE_INSTALL_LIBDIR": "lib",
+            "BUILD_SHARED_LIBS": "OFF",
+            "CMAKE_FIND_ROOT_PATH_MODE_INCLUDE": "BOTH",
+            "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY": "BOTH",
+            "OGG_ROOT": "$$EXT_BUILD_DEPS$$",
+        },
         "//conditions:default": {
             "CMAKE_INSTALL_LIBDIR": "lib",
             "BUILD_SHARED_LIBS": "OFF",

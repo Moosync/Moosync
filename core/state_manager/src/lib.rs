@@ -2,6 +2,9 @@ use std::sync::Arc;
 
 use database::Database;
 use file_scanner::ScannerHolder;
+use lan_sync::LanSyncService;
+use player::PlayerHandler;
+use preferences::preferences::PreferenceConfig;
 use tokio::runtime::Handle;
 #[cfg(target_os = "android")]
 use types::android::AndroidJNIContext;
@@ -49,12 +52,22 @@ pub struct StateManager {
     pub(crate) plugins: Arc<PluginRegistry>,
     pub interceptors: Arc<Interceptors>,
     pub context: PluginContext,
+    recommendations: Arc<recommendations::RecommendationService>,
+    lan_sync: Arc<LanSyncService>,
 
     runtime: Handle,
     pub hooks: Arc<tokio::sync::Mutex<Vec<Arc<dyn hooks::Hook>>>>,
 }
 
 impl StateManager {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_recommendation_service(&self) -> Arc<recommendations::RecommendationService> {
+        Arc::clone(&self.recommendations)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_lan_sync(&self) -> Arc<LanSyncService> { Arc::clone(&self.lan_sync) }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_cache_dir(&self) -> std::path::PathBuf { self.context.cache_dir.clone() }
 
@@ -136,6 +149,13 @@ impl StateManager {
 
         let interceptors = Interceptors::default();
         let runtime = Handle::current();
+        let lan_sync = LanSyncService::new(
+            plugins.get::<Database>(),
+            plugins.get::<PreferenceConfig>(),
+            plugins.get::<PlayerHandler>(),
+            &context.data_dir,
+        )
+        .map_err(|err| StateManagerError::General(format!("LAN sync: {err}")))?;
 
         let hooks_vec: Vec<Arc<dyn hooks::Hook>> = vec![
             Arc::new(hooks::registries::ExtensionRegistriesHook::new()),
@@ -149,6 +169,7 @@ impl StateManager {
             Arc::new(hooks::oauth::OauthHook::new()),
             Arc::new(hooks::extensions::ExtensionsHook::new()),
             Arc::new(hooks::updater::UpdaterHook::new()),
+            Arc::new(hooks::lan_sync::LanSyncHook::new()),
         ];
         let hooks = Arc::new(tokio::sync::Mutex::new(hooks_vec));
 
@@ -156,6 +177,8 @@ impl StateManager {
             plugins: Arc::new(plugins),
             interceptors: Arc::new(interceptors),
             context,
+            recommendations: Arc::new(recommendations::RecommendationService::new()),
+            lan_sync,
             runtime,
             hooks,
         })

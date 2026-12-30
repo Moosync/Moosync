@@ -20,8 +20,10 @@ export component AlbumContent inherits Rectangle {
         default-song: {
             id: "",
             title: AlbumsPageProps.selected-album.title,
+            artists_str: AlbumsPageProps.selected-album.artist,
             coverPathHigh: AlbumsPageProps.selected-album.coverPath,
             coverPathLow: AlbumsPageProps.selected-album.coverPath,
         };
+        default_has_cover: AlbumsPageProps.selected-album.coverPath.width > 0;
     }
 }

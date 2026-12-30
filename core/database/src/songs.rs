@@ -69,9 +69,12 @@ impl SongRepository {
             .map_err(DatabaseError::Transaction)?;
 
         let existing_song_ids = fetch_existing_song_ids(&mut tx, songs).await?;
-        let existing_ids: Vec<&String> = existing_song_ids.values().collect();
-        delete_existing_bridge_entries(&mut tx, "artist_bridge", &existing_ids).await?;
-        delete_existing_bridge_entries(&mut tx, "genre_bridge", &existing_ids).await?;
+        let existing_remote_ids = fetch_existing_remote_song_ids(&mut tx, songs).await?;
+        let mut existing_ids: Vec<String> = existing_song_ids.values().cloned().collect();
+        existing_ids.extend(existing_remote_ids);
+        let existing_id_refs: Vec<&String> = existing_ids.iter().collect();
+        delete_existing_bridge_entries(&mut tx, "artist_bridge", &existing_id_refs).await?;
+        delete_existing_bridge_entries(&mut tx, "genre_bridge", &existing_id_refs).await?;
 
         let album_names: Vec<String> = unique_albums.keys().cloned().collect();
         let mut album_ids =
@@ -555,6 +558,44 @@ async fn fetch_existing_song_ids(
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+async fn fetch_existing_remote_song_ids(
+    tx: &mut Transaction<'_, Sqlite>,
+    songs: &[Song],
+) -> Result<Vec<String>, DatabaseError> {
+    let remote_ids: Vec<String> = songs
+        .iter()
+        .filter_map(|s| {
+            let inner = s.song.as_ref()?;
+            let has_path = inner.path.as_deref().is_some_and(|p| !p.is_empty());
+            if has_path {
+                return None;
+            }
+            inner.id.clone().filter(|id| !id.is_empty())
+        })
+        .collect();
+    let mut existing = Vec::new();
+    for chunk in remote_ids.chunks(500) {
+        let mut qb: QueryBuilder<'_, Sqlite> =
+            QueryBuilder::new("SELECT _id FROM allsongs WHERE _id IN (");
+        let mut sep = qb.separated(", ");
+        for id in chunk {
+            sep.push_bind(id);
+        }
+        sep.push_unseparated(")");
+        let rows = qb
+            .build()
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(DatabaseError::Query)?;
+        for row in rows {
+            let id: String = row.try_get(0).map_err(DatabaseError::Query)?;
+            existing.push(id);
+        }
+    }
+    Ok(existing)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
 async fn delete_existing_bridge_entries(
     tx: &mut Transaction<'_, Sqlite>,
     table: &str,
@@ -823,6 +864,65 @@ async fn insert_bulk_db_song_rows(
     tx: &mut Transaction<'_, Sqlite>,
     rows: &[DbSongInsertRow],
 ) -> Result<(), DatabaseError> {
+    let (with_path, without_path): (Vec<&DbSongInsertRow>, Vec<&DbSongInsertRow>) = rows
+        .iter()
+        .partition(|r| r.path.as_deref().is_some_and(|p| !p.is_empty()));
+
+    insert_song_row_chunks(
+        tx,
+        &with_path,
+        " ON CONFLICT(path) DO UPDATE SET
+            album_id = excluded.album_id,
+            size = excluded.size,
+            title = excluded.title,
+            date = excluded.date,
+            year = excluded.year,
+            releasetype = excluded.releasetype,
+            bitrate = excluded.bitrate,
+            codec = excluded.codec,
+            container = excluded.container,
+            duration = excluded.duration,
+            samplerate = excluded.samplerate,
+            hash = excluded.hash,
+            type = excluded.type,
+            url = excluded.url,
+            song_coverpath_high = excluded.song_coverpath_high,
+            playbackurl = excluded.playbackurl,
+            song_coverpath_low = excluded.song_coverpath_low,
+            date_added = excluded.date_added,
+            track_no = excluded.track_no",
+    )
+    .await?;
+
+    insert_song_row_chunks(
+        tx,
+        &without_path,
+        " ON CONFLICT(_id) DO UPDATE SET
+            album_id = excluded.album_id,
+            title = excluded.title,
+            date = excluded.date,
+            year = excluded.year,
+            releasetype = excluded.releasetype,
+            duration = excluded.duration,
+            type = excluded.type,
+            url = excluded.url,
+            song_coverpath_high = excluded.song_coverpath_high,
+            playbackurl = excluded.playbackurl,
+            song_coverpath_low = excluded.song_coverpath_low,
+            date_added = excluded.date_added,
+            track_no = excluded.track_no",
+    )
+    .await?;
+
+    Ok(())
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn insert_song_row_chunks(
+    tx: &mut Transaction<'_, Sqlite>,
+    rows: &[&DbSongInsertRow],
+    conflict_clause: &str,
+) -> Result<(), DatabaseError> {
     for chunk in rows.chunks(30) {
         let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
             "INSERT INTO allsongs (
@@ -854,28 +954,7 @@ async fn insert_bulk_db_song_rows(
                 .push_bind(r.date_added)
                 .push_bind(r.track_no);
         });
-        qb.push(
-            " ON CONFLICT(path) DO UPDATE SET
-                album_id = excluded.album_id,
-                size = excluded.size,
-                title = excluded.title,
-                date = excluded.date,
-                year = excluded.year,
-                releasetype = excluded.releasetype,
-                bitrate = excluded.bitrate,
-                codec = excluded.codec,
-                container = excluded.container,
-                duration = excluded.duration,
-                samplerate = excluded.samplerate,
-                hash = excluded.hash,
-                type = excluded.type,
-                url = excluded.url,
-                song_coverpath_high = excluded.song_coverpath_high,
-                playbackurl = excluded.playbackurl,
-                song_coverpath_low = excluded.song_coverpath_low,
-                date_added = excluded.date_added,
-                track_no = excluded.track_no",
-        );
+        qb.push(conflict_clause);
         qb.build()
             .execute(&mut **tx)
             .await

@@ -1495,3 +1495,207 @@ async fn test_partially_cached_expired_url_falls_through_to_origin_player() {
     );
     assert!(rodio_player.last_src.lock().unwrap().is_none());
 }
+
+struct MockCachedStream(std::io::Cursor<Vec<u8>>);
+
+impl std::io::Read for MockCachedStream {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { self.0.read(buf) }
+}
+
+impl std::io::Seek for MockCachedStream {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> { self.0.seek(pos) }
+}
+
+impl types::player::CachedStream for MockCachedStream {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn total_size(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+}
+
+struct MockStreamAudioCache {
+    already_cached: bool,
+    open_calls: Arc<AtomicUsize>,
+    bytes_to_serve: Vec<u8>,
+}
+
+impl types::player::AudioCacheContext for MockStreamAudioCache {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn register_key(&self, _url: &str, _cache_key: &str) {}
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn open_stream(
+        &self,
+        _url: &str,
+        _decryption_key: Option<&str>,
+    ) -> std::io::Result<Box<dyn types::player::CachedStream>> {
+        self.open_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(MockCachedStream(std::io::Cursor::new(
+            self.bytes_to_serve.clone(),
+        ))))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_completely_cached(
+        &self,
+        _url: &str,
+        _cache_key: Option<&str>,
+        _decryption_key: Option<&str>,
+    ) -> bool {
+        self.already_cached
+    }
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_song_skips_local_file() {
+    let tmp = TempDir::new("mux_cache_local").unwrap();
+    let local_file = tmp.path().join("track.mp3");
+    std::fs::write(&local_file, b"audio").unwrap();
+    let player = Arc::new(TrackingPlayer::new("rodio", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player]);
+    let open_calls = Arc::new(AtomicUsize::new(0));
+    mux.set_audio_cache_context(Arc::new(MockStreamAudioCache {
+        already_cached: false,
+        open_calls: Arc::clone(&open_calls),
+        bytes_to_serve: vec![],
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("local-1".to_string()),
+            path: Some(local_file.to_string_lossy().to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let outcome = mux.cache_song(&song).await.unwrap();
+
+    assert_eq!(outcome, crate::mux_player::CacheSongOutcome::SkippedLocal);
+    assert_eq!(open_calls.load(Ordering::SeqCst), 0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_song_reports_already_cached() {
+    let player = Arc::new(TrackingPlayer::new("rodio", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player]);
+    let open_calls = Arc::new(AtomicUsize::new(0));
+    mux.set_audio_cache_context(Arc::new(MockStreamAudioCache {
+        already_cached: true,
+        open_calls: Arc::clone(&open_calls),
+        bytes_to_serve: b"bytes".to_vec(),
+    }));
+    let song = expired_song("https://example.com/cached.mp3", Some("cache-key-1"));
+
+    let outcome = mux.cache_song(&song).await.unwrap();
+
+    assert_eq!(outcome, crate::mux_player::CacheSongOutcome::AlreadyCached);
+    assert_eq!(open_calls.load(Ordering::SeqCst), 0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_song_drains_remote_stream_when_uncached() {
+    let player = Arc::new(TrackingPlayer::new("rodio", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player]);
+    let open_calls = Arc::new(AtomicUsize::new(0));
+    mux.set_audio_cache_context(Arc::new(MockStreamAudioCache {
+        already_cached: false,
+        open_calls: Arc::clone(&open_calls),
+        bytes_to_serve: b"remote-audio-payload".to_vec(),
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("remote-1".to_string()),
+            playback_url: Some(PlaybackUrl {
+                url: "https://example.com/song.mp3".to_string(),
+                expires_at: None,
+                decryption_key: None,
+                cache_key: Some("remote-key-1".to_string()),
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let outcome = mux.cache_song(&song).await.unwrap();
+
+    assert_eq!(outcome, crate::mux_player::CacheSongOutcome::Cached);
+    assert_eq!(open_calls.load(Ordering::SeqCst), 1);
+}
+
+struct PrimaryFailFallbackOkResolver {
+    fallback_url: String,
+    primary_calls: Arc<AtomicUsize>,
+    fallback_calls: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl SourceResolver for PrimaryFailFallbackOkResolver {
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve(
+        &self,
+        _song: &Song,
+        _is_prefetch: bool,
+    ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+        self.primary_calls.fetch_add(1, Ordering::SeqCst);
+        Err(Box::new(PlayerError::NoSrcFound(Box::default())))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve_fallback(
+        &self,
+        _song: &Song,
+        _is_prefetch: bool,
+    ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn Error + Send + Sync>> {
+        self.fallback_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(PlaybackDetailsRequestedResponse {
+            url: self.fallback_url.clone(),
+            ..Default::default()
+        })
+    }
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_song_uses_fallback_resolver_when_primary_fails() {
+    let player = Arc::new(TrackingPlayer::new("rodio", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player]);
+    let open_calls = Arc::new(AtomicUsize::new(0));
+    let primary_calls = Arc::new(AtomicUsize::new(0));
+    let fallback_calls = Arc::new(AtomicUsize::new(0));
+    mux.set_audio_cache_context(Arc::new(MockStreamAudioCache {
+        already_cached: false,
+        open_calls: Arc::clone(&open_calls),
+        bytes_to_serve: b"fallback-audio-payload".to_vec(),
+    }));
+    mux.set_resolver(Arc::new(PrimaryFailFallbackOkResolver {
+        fallback_url: "https://example.com/fallback.mp3".to_string(),
+        primary_calls: Arc::clone(&primary_calls),
+        fallback_calls: Arc::clone(&fallback_calls),
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("taste-remote-1".to_string()),
+            extension: Some("app.moosync.taste_explorer".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let outcome = mux.cache_song(&song).await.unwrap();
+
+    assert_eq!(outcome, crate::mux_player::CacheSongOutcome::Cached);
+    assert_eq!(primary_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(fallback_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(open_calls.load(Ordering::SeqCst), 1);
+}

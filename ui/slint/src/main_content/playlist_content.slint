@@ -22,6 +22,17 @@ export component PlaylistContent inherits Rectangle {
             title: PlaylistsPageProps.selected-playlist.title,
             coverPathHigh: PlaylistsPageProps.selected-playlist.coverPath,
             coverPathLow: PlaylistsPageProps.selected-playlist.coverPath,
+            coverPathUrlHigh: PlaylistsPageProps.selected-playlist.coverPathUrl,
         };
+        default_has_cover: PlaylistsPageProps.selected-playlist.coverPath.width > 0;
+        empty_text: @tr("No playable music tracks found in this playlist");
+        show_cache_button: true;
+        cache_songs(songs) => {
+            AppCallbacks.cache_playlist_songs(songs);
+        }
+        show_save_local_button: true;
+        save_locally(songs) => {
+            AppCallbacks.save_playlist_locally(PlaylistsPageProps.selected-playlist, songs);
+        }
     }
 }

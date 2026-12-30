@@ -530,6 +530,13 @@ impl PageLifecycleManager {
                 )),
             ),
             (
+                SettingsPages::LanSync,
+                Box::new(settings::lan_sync::LanSyncPageHandler::new(
+                    main_window,
+                    state_manager,
+                )),
+            ),
+            (
                 SettingsPages::Cache,
                 Box::new(settings::cache::CachePageHandler::new(
                     main_window,

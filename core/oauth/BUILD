@@ -19,6 +19,7 @@ rust_library(
             "src/webview/context/android.rs",
             "src/webview/context/android_test.rs",
         ],
+        "@platforms//os:ios": ["src/webview/context/ios.rs"],
         "//conditions:default": [
             "src/webview/context/desktop.rs",
             "src/webview/context/desktop_test.rs",
@@ -44,6 +45,7 @@ rust_library(
         "@platforms//os:android": [
             "@crates//:jni",
         ],
+        "@platforms//os:ios": ["//core/ios_bridge"],
         "//conditions:default": [
             "@crates//:libloading",
         ],
@@ -58,6 +60,7 @@ rust_shared_library(
     crate_root = "src/webview/desktop_runner.rs",
     target_compatible_with = select({
         "@platforms//os:android": ["@platforms//:incompatible"],
+        "@platforms//os:ios": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],

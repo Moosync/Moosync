@@ -1,16 +1,51 @@
 use extensions::Extension;
-use extensions_proto::moosync::types::{ExtensionProviderScope, RequestedArtistSongsRequest};
+use extensions_proto::moosync::types::{
+    ExtensionProviderScope, RequestedArtistSongsRequest, RequestedSearchResultRequest,
+};
 use slint::{ComponentHandle, ModelRc};
 use songs_proto::moosync::types::{Artist, GetSongOptions, Song};
 use state_manager::StateManager;
+use types::prelude::ScopeListExt;
 
 use crate::{
     AppCallbacks, ArtistContentPageProps, ArtistsPageProps, ExtensionProviderItem, MainWindow,
     SongDetailAction, SongModel,
     error::UiError,
     pages::PageHandler,
-    utils::{EntityContentCoordinator, EntitySongProvider, IntoVec},
+    utils::{EntityContentCoordinator, EntitySongProvider, IntoVec, load_or_fetch_image},
 };
+
+/// Picks the best matching remote artist for `target_name` by preferring exact
+/// case-insensitive matches over substring matches.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn pick_best_matching_artist(
+    candidates: &[Artist],
+    target_name: &str,
+) -> Option<Artist> {
+    let target_lower = target_name.trim().to_ascii_lowercase();
+    if target_lower.is_empty() {
+        return None;
+    }
+
+    candidates
+        .iter()
+        .filter_map(|artist| {
+            let name = artist.artist_name.as_deref()?.trim().to_ascii_lowercase();
+            let score = if name == target_lower {
+                100i32
+            } else if name.contains(&target_lower) || target_lower.contains(&name) {
+                50i32
+            } else {
+                0i32
+            };
+            if score == 0 {
+                return None;
+            }
+            Some((score, artist.clone()))
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, artist)| artist)
+}
 
 #[derive(Clone)]
 pub struct ArtistSongProvider;
@@ -23,6 +58,9 @@ impl EntitySongProvider for ArtistSongProvider {
     fn extension_scope() -> Option<ExtensionProviderScope> {
         Some(ExtensionProviderScope::ArtistSongs)
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn auto_enable_extensions_when_unmatched() -> bool { true }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_entity(main_window: &MainWindow) -> (Artist, String) {
@@ -71,10 +109,57 @@ impl EntitySongProvider for ArtistSongProvider {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn update_entity_cover_if_missing(
+        main_window: &MainWindow,
+        state_manager: &StateManager,
+        resolved: &Artist,
+    ) {
+        let props = main_window.global::<ArtistsPageProps>();
+        let mut selected = props.get_selected_artist();
+        if !selected.coverPathUrl.is_empty() {
+            return;
+        }
+        let Some(cover_url) = resolved
+            .artist_coverpath
+            .as_deref()
+            .filter(|path| !path.trim().is_empty())
+        else {
+            return;
+        };
+        selected.coverPathUrl = cover_url.into();
+        let expected_id = selected.id.clone();
+        let expected_title = selected.title.clone();
+        let weak = main_window.as_weak();
+        selected.coverPath =
+            load_or_fetch_image(cover_url, &state_manager.get_cache_dir(), move |img| {
+                if let Some(window) = weak.upgrade() {
+                    let props = window.global::<ArtistsPageProps>();
+                    let mut current = props.get_selected_artist();
+                    if current.id == expected_id && current.title == expected_title {
+                        current.coverPath = img;
+                        props.set_selected_artist(current);
+                    }
+                }
+            });
+        props.set_selected_artist(selected);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_local_songs(
         state_manager: &StateManager,
         artist: Artist,
     ) -> Result<Vec<Song>, UiError> {
+        let has_id = artist
+            .artist_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty());
+        let has_name = artist
+            .artist_name
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty());
+        if !has_id && !has_name {
+            return Ok(Vec::new());
+        }
         let database = state_manager.get_database();
         let options = GetSongOptions {
             artist: Some(artist),
@@ -84,6 +169,48 @@ impl EntitySongProvider for ArtistSongProvider {
             .get_songs_by_options(options)
             .await
             .map_err(|e| e.into())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve_entity_for_extension(
+        ext: &Extension,
+        artist: Artist,
+    ) -> Result<Option<Artist>, UiError> {
+        let pkg = ext.get_package_name();
+        let has_native_id = artist.extension.as_deref() == Some(pkg)
+            && artist
+                .artist_id
+                .as_deref()
+                .is_some_and(|id| !id.trim().is_empty());
+        if has_native_id {
+            return Ok(Some(artist));
+        }
+        let artist_name = artist.artist_name.as_deref().unwrap_or_default().trim();
+        if artist_name.is_empty() {
+            return Ok(None);
+        }
+
+        if ext
+            .get_extension_detail()
+            .contains_scope(ExtensionProviderScope::Search)
+        {
+            let resp = ext
+                .get_search_result(RequestedSearchResultRequest {
+                    query: artist_name.to_string(),
+                })
+                .await?;
+            if let Some(matched) = pick_best_matching_artist(&resp.artists, artist_name) {
+                return Ok(Some(matched));
+            }
+        }
+
+        Ok(Some(Artist {
+            artist_id: None,
+            artist_name: artist.artist_name,
+            artist_mbid: artist.artist_mbid,
+            extension: Some(pkg.to_string()),
+            ..Default::default()
+        }))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

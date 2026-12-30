@@ -5,7 +5,12 @@ import {
     CoverHelper,
 } from "../types/song_view.slint";
 import { Theme, Constants, QueuePages } from "../constants_mobile.slint";
-import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
+import {
+    AppCallbacks,
+    BottomBarCallbacks,
+    ContextMenuCallbacks,
+} from "../callbacks.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
 import { Button } from "../common/button_mobile.slint";
 import { SongDetailsMobile } from "../common/song_details_mobile.slint";
@@ -677,6 +682,45 @@ export component QueuePageMobile inherits Rectangle {
                     }
 
                     PlaybackControlsMobile { }
+
+                    HorizontalLayout {
+                        alignment: space-around;
+
+                        IconButton {
+                            accessible-label: @tr("Favorite");
+                            icon_source: PlayerProps.is_favorite ? @image-url("../icons/heart_filled.svg") : @image-url("../icons/heart.svg");
+                            icon_size: Theme.mobilePlayPauseIconSize;
+                            width: Theme.mobileButtonSizeLg;
+                            height: Theme.mobileButtonSizeLg;
+                            active: PlayerProps.is_favorite;
+                            clicked => {
+                                BottomBarCallbacks.toggle_favorite();
+                            }
+                        }
+
+                        IconButton {
+                            accessible-label: @tr("Devices");
+                            icon_source: @image-url("../icons/lan_sync.svg");
+                            icon_size: Theme.mobilePlayPauseIconSize;
+                            width: Theme.mobileButtonSizeLg;
+                            height: Theme.mobileButtonSizeLg;
+                            active: LanSyncState.has_online_peers;
+                            clicked => {
+                                LanSyncState.show_devices_modal = true;
+                            }
+                        }
+
+                        IconButton {
+                            accessible-label: @tr("Skip Song");
+                            icon_source: @image-url("../icons/cross.svg");
+                            icon_size: Theme.mobilePlayPauseIconSize;
+                            width: Theme.mobileButtonSizeLg;
+                            height: Theme.mobileButtonSizeLg;
+                            clicked => {
+                                BottomBarCallbacks.skip_song();
+                            }
+                        }
+                    }
                 }
             }
 
@@ -714,6 +758,20 @@ export component QueuePageMobile inherits Rectangle {
 
                         HorizontalLayout {
                             spacing: Theme.spacingSm;
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                IconButton {
+                                    accessible-label: @tr("Devices");
+                                    icon_source: @image-url("../icons/lan_sync.svg");
+                                    icon_size: Theme.iconSizeLg;
+                                    active: LanSyncState.has_online_peers;
+                                    clicked => {
+                                        LanSyncState.show_devices_modal = true;
+                                    }
+                                }
+                            }
 
                             Button {
                                 text: @tr("Save");

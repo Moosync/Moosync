@@ -140,3 +140,40 @@ async fn test_album_content_page_handler_on_hide(
         0
     );
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_pick_best_matching_album_prefers_exact_and_artist_match() {
+    let candidates = vec![
+        Album {
+            album_id: Some("a1".into()),
+            album_name: Some("Bouquet (Deluxe)".into()),
+            album_artist: Some("Other".into()),
+            ..Default::default()
+        },
+        Album {
+            album_id: Some("a2".into()),
+            album_name: Some("Bouquet".into()),
+            album_artist: Some("Someone Else".into()),
+            ..Default::default()
+        },
+        Album {
+            album_id: Some("a3".into()),
+            album_name: Some("bouquet".into()),
+            album_artist: Some("The Chainsmokers".into()),
+            ..Default::default()
+        },
+    ];
+
+    let matched = super::album_content::pick_best_matching_album(
+        &candidates,
+        "Bouquet",
+        Some("The Chainsmokers"),
+    );
+
+    assert_eq!(
+        matched.and_then(|album| album.album_id).as_deref(),
+        Some("a3")
+    );
+}

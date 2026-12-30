@@ -136,6 +136,18 @@ export component PlaybackControls inherits VerticalLayout {
             accessible-label: @tr("Favorite");
             icon_source: @image-url("../icons/heart.svg");
             active_icon_source: @image-url("../icons/heart_filled.svg");
+            active: PlayerProps.is_favorite;
+            clicked => {
+                BottomBarCallbacks.toggle_favorite();
+            }
+        }
+
+        PlaybackButton {
+            accessible-label: @tr("Skip Song");
+            icon_source: @image-url("../icons/cross.svg");
+            clicked => {
+                BottomBarCallbacks.skip_song();
+            }
         }
     }
 }

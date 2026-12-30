@@ -10,6 +10,7 @@ import { SystemPage } from "system.slint";
 import { ExtensionsPage } from "extensions.slint";
 import { ThemesPage } from "themes.slint";
 import { CachePage } from "cache.slint";
+import { LanSyncPage } from "lan_sync.slint";
 import { LogsPage } from "logs.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { SaveThemeModal } from "../common/save_theme_modal.slint";
@@ -85,6 +86,12 @@ export component Settings inherits Modal {
             accessible_label: @tr("Settings Themes")
         },
         {
+            text: @tr("LAN Sync"),
+            icon: @image-url("../icons/lan_sync.svg"),
+            page: SettingsPages.LanSync,
+            accessible_label: @tr("Settings LAN Sync")
+        },
+        {
             text: @tr("Cache"),
             icon: @image-url("../icons/cache.svg"),
             page: SettingsPages.Cache,
@@ -146,6 +153,13 @@ export component Settings inherits Modal {
                 page-type: SettingsPages.Themes;
 
                 ThemesPage { }
+            }
+
+            SettingsPageWrapper {
+                active-page <=> root.active_page;
+                page-type: SettingsPages.LanSync;
+
+                LanSyncPage { }
             }
 
             SettingsPageWrapper {

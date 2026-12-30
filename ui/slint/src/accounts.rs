@@ -20,7 +20,9 @@ use crate::utils::android::get_android_context;
 use crate::{
     AccountItem, AccountsProps, AppCallbacks, ExtensionWebviewKeyPermission, MainWindow,
     MarkdownPart, OAuthState, Theme, WebviewLoginState,
-    WebviewStorageType as SlintWebviewStorageType, utils::image::download_image_as_pixel_buffer,
+    WebviewStorageType as SlintWebviewStorageType,
+    settings::lan_sync::{is_lan_sync_link, start_pairing},
+    utils::image::download_image_as_pixel_buffer,
 };
 
 #[derive(Debug, Clone)]
@@ -46,7 +48,11 @@ impl AccountsHandler {
         if let Err(e) = get_android_context().open_url(url) {
             tracing::error!("Failed to open browser URL '{}' on Android: {:?}", url, e);
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(target_os = "ios")]
+        if !ios_bridge::open_url(url) {
+            tracing::error!("Failed to open browser URL '{}' on iOS", url);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Err(e) = open::that_detached(url) {
             tracing::error!("Failed to open browser URL '{}': {:?}", url, e);
         }
@@ -694,7 +700,7 @@ impl AccountsHandler {
         Self::setup_deep_link(main_window, state_manager);
     }
 
-    #[cfg(all(not(target_os = "android"), not(test)))]
+    #[cfg(all(not(any(target_os = "android", target_os = "ios")), not(test)))]
     #[tracing::instrument(level = "debug", skip_all)]
     fn setup_deep_link(main_window: &MainWindow, state_manager: &StateManager) {
         let mw_weak = main_window.as_weak();
@@ -724,7 +730,7 @@ impl AccountsHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn setup_deep_link(_main_window: &MainWindow, _state_manager: &StateManager) {}
 
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     #[tracing::instrument(level = "debug", skip_all)]
     fn setup_deep_link(main_window: &MainWindow, state_manager: &StateManager) {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -747,8 +753,10 @@ impl AccountsHandler {
             .in_current_span(),
         );
 
-        let context = get_android_context();
-        if let Err(err) = context.call_activity::<_, ()>("processPendingDeepLink", ()) {
+        #[cfg(target_os = "android")]
+        if let Err(err) =
+            get_android_context().call_activity::<_, ()>("processPendingDeepLink", ())
+        {
             tracing::error!("Failed to process pending deep link via JNI: {:?}", err);
         }
     }
@@ -764,6 +772,14 @@ impl AccountsHandler {
         state_manager: StateManager,
         main_window_weak: slint::Weak<MainWindow>,
     ) {
+        if is_lan_sync_link(url) {
+            start_pairing(
+                main_window_weak,
+                state_manager.get_lan_sync(),
+                url.trim().to_string(),
+            );
+            return;
+        }
         let url_str = url.to_string();
         tokio::spawn(
             async move {
@@ -779,24 +795,30 @@ impl AccountsHandler {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 static DEEP_LINK_TX: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>> =
     std::sync::Mutex::new(None);
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn on_deep_link(url: String) {
-    tracing::info!("on_deep_link received: {}", url);
+    // Pairing links carry a secret, so only their kind is logged.
+    let loggable = if is_lan_sync_link(&url) {
+        "moosync://lan-sync/<redacted>".to_string()
+    } else {
+        url.clone()
+    };
+    tracing::info!("on_deep_link received: {}", loggable);
     match DEEP_LINK_TX.lock() {
         Ok(guard) => {
             if let Some(tx) = guard.as_ref() {
-                if let Err(err) = tx.send(url.clone()) {
-                    tracing::error!("Failed to forward deep link {}: {:?}", url, err);
+                if let Err(err) = tx.send(url) {
+                    tracing::error!("Failed to forward deep link {}: {:?}", loggable, err);
                 }
             } else {
                 tracing::warn!(
                     "DEEP_LINK_TX not yet initialized when receiving deep link: {}",
-                    url
+                    loggable
                 );
             }
         }

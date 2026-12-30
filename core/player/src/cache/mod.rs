@@ -222,4 +222,31 @@ impl AudioCacheContext for DiskAudioCacheContext {
     fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
         Some(&self.on_status_changed)
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invalidate_key(&self, cache_key: &str) {
+        if cache_key.is_empty() {
+            return;
+        }
+        {
+            let mut sessions = self.active_sessions.lock().unwrap();
+            sessions.remove(cache_key);
+        }
+        {
+            let mut url_keys = self.url_keys.write().unwrap();
+            url_keys.retain(|url, key| key != cache_key && url != cache_key);
+        }
+        let audio_dir = self.cache_manager.audio_cache_dir();
+        let safe_name = hash_key(cache_key);
+        for ext in ["part", "meta"] {
+            let path = audio_dir.join(format!("{safe_name}.{ext}"));
+            if let Err(err) = std::fs::remove_file(&path)
+                && err.kind() != ErrorKind::NotFound
+            {
+                tracing::warn!("Failed to remove stale cache file {:?}: {:?}", path, err);
+            }
+        }
+        self.on_status_changed
+            .emit((cache_key.to_string(), AudioCacheStatus::None));
+    }
 }

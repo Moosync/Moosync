@@ -1,0 +1,67 @@
+export struct LanSyncPeer {
+    peer_id: string,
+    name: string,
+    online: bool,
+    address: string,
+    last_sync_text: string,
+    pending_changes: int,
+}
+
+export struct LanSyncConflictItem {
+    label: string,
+    local_text: string,
+    remote_text: string,
+    keep_remote: bool,
+}
+
+export global LanSyncState {
+    in-out property <bool> enabled: false;
+    in-out property <bool> running: false;
+    in-out property <bool> auto_sync: true;
+    in-out property <string> device_name: "";
+    in-out property <string> conflict_window_text: "120";
+    in-out property <[LanSyncPeer]> peers: [];
+    in-out property <bool> has_online_peers: false;
+    in-out property <bool> show_devices_modal: false;
+
+    // Pairing code shown on this device
+    in-out property <bool> show_pairing: false;
+    in-out property <image> pairing_qr;
+    in-out property <string> pairing_link: "";
+    in-out property <string> link_input: "";
+    in-out property <bool> pairing_in_progress: false;
+    in-out property <string> status_text: "";
+
+    // Blocking popup for large syncs
+    in-out property <bool> blocking: false;
+    in-out property <string> blocking_peer: "";
+    in-out property <int> progress_done: 0;
+    in-out property <int> progress_total: 0;
+
+    // Conflict prompt
+    in-out property <bool> show_conflicts: false;
+    in-out property <string> conflict_peer: "";
+    in-out property <[LanSyncConflictItem]> conflicts: [];
+
+    callback set_enabled(bool);
+    callback set_auto_sync(bool);
+    callback set_device_name(string);
+    callback set_conflict_window(string);
+    callback show_pairing_code();
+    callback hide_pairing_code();
+    callback pair_with_link(string);
+    callback sync_now(string);
+    callback send_queue(string);
+    callback forget_peer(string);
+    callback set_conflict_choice(int, bool);
+    callback keep_all(bool);
+    callback resolve_conflicts();
+    callback cancel_conflicts();
+
+    public pure function progress_fraction() -> float {
+        if (root.progress_total <= 0) {
+            return -1.0;
+        }
+        return Math.min(1.0, root.progress_done / root.progress_total);
+    }
+}

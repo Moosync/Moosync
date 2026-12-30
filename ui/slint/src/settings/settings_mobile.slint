@@ -12,6 +12,7 @@ import {
     ColorPickerModalMobile,
 } from "../common/color_picker_modal_mobile.slint";
 import { CachePageMobile } from "cache_mobile.slint";
+import { LanSyncPageMobile } from "lan_sync_mobile.slint";
 import { LogsPageMobile } from "logs_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { SaveThemeModalMobile } from "../common/save_theme_modal_mobile.slint";
@@ -105,6 +106,7 @@ export component SettingsMobile inherits Rectangle {
                         root.active_page == SettingsPages.System ? @tr("System") :
                         root.active_page == SettingsPages.Extensions ? @tr("Extensions") :
                         root.active_page == SettingsPages.Themes ? @tr("Themes") :
+                        root.active_page == SettingsPages.LanSync ? @tr("LAN Sync") :
                         root.active_page == SettingsPages.Cache ? @tr("Cache") :
                         @tr("Logs");
                     font-size: Theme.modelTitle;
@@ -147,6 +149,13 @@ export component SettingsMobile inherits Rectangle {
                 page-type: SettingsPages.Themes;
 
                 ThemesPageMobile { }
+            }
+
+            SettingsPageWrapperMobile {
+                active-page <=> root.active_page;
+                page-type: SettingsPages.LanSync;
+
+                LanSyncPageMobile { }
             }
 
             SettingsPageWrapperMobile {
@@ -219,6 +228,16 @@ export component SettingsMobile inherits Rectangle {
                     active: root.active_page == SettingsPages.Themes;
                     clicked => {
                         root.active_page = SettingsPages.Themes;
+                    }
+                }
+
+                SidebarButtonMobile {
+                    text: @tr("Sync");
+                    icon: @image-url("../icons/lan_sync.svg");
+                    accessible-label: @tr("LAN Sync Settings");
+                    active: root.active_page == SettingsPages.LanSync;
+                    clicked => {
+                        root.active_page = SettingsPages.LanSync;
                     }
                 }
 

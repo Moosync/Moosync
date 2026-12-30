@@ -69,6 +69,12 @@ export global AppCallbacks {
     callback move-queue-item(string, int);
     callback move-autoplay-item(string, int);
     callback save_queue_as_playlist(string, string, string, [SongModel]);
+    callback open_smart_playlist_modal();
+    callback filter_smart_playlist_songs(string);
+    callback toggle_smart_playlist_seed_song(string);
+    callback create_smart_playlist(string, string, string, string, string);
+    callback cache_playlist_songs([SongModel]);
+    callback save_playlist_locally(PlaylistModel, [SongModel]);
     pure callback string-to-transfer(string) -> data-transfer;
     pure callback transfer-to-string(data-transfer) -> string;
     pure callback is-autoplay-transfer(string) -> bool;
@@ -160,6 +166,8 @@ export global BottomBarCallbacks {
     callback next-song();
     callback prev-song();
     callback shuffle();
+    callback toggle_favorite();
+    callback skip_song();
     callback set-volume(int);
     callback seek(int);
 }

@@ -15,15 +15,16 @@ use tracing::Instrument;
 use types::prelude::SongsExt;
 
 use super::{
+    image::load_or_fetch_image,
     lazy_model::make_lazy_song_model,
     models::IntoVec,
     navigation::{goto_album, goto_artist},
 };
 use crate::{
-    AlbumContentPageProps, AlbumModel, AppCallbacks, AppProps, ArtistContentPageProps, ArtistModel,
-    ContextMenuItem, ContextMenuItems, ContextSubMenuItem, ExtensionProviderItem, GenreModel,
-    MainWindow, Pages, PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps,
-    SavePlaylistState, SongModel,
+    AlbumContentPageProps, AlbumModel, AlbumsPageProps, AppCallbacks, AppProps,
+    ArtistContentPageProps, ArtistModel, ArtistsPageProps, ContextMenuItem, ContextMenuItems,
+    ContextSubMenuItem, ExtensionProviderItem, GenreModel, MainWindow, Pages,
+    PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, SavePlaylistState, SongModel,
 };
 
 pub const ACTION_ADD_TO_PLAYLIST_NEW: &str = "add_to_playlist:__new__";
@@ -32,6 +33,7 @@ pub const ACTION_ADD_TO_PLAYLIST: &str = "add_to_playlist";
 pub const ACTION_REMOVE_FROM_PLAYLIST: &str = "remove_from_playlist";
 pub const PREFIX_GOTO_ALBUM: &str = "goto_album:";
 pub const PREFIX_GOTO_ARTIST: &str = "goto_artist:";
+pub const PREFIX_GOTO_NAME: &str = "name:";
 pub const ACTION_GOTO_ARTIST: &str = "goto_artist";
 pub const PREFIX_GOTO: &str = "goto_";
 pub const PREFIX_EXTENSION: &str = "extension:";
@@ -41,6 +43,7 @@ pub const ACTION_PLAY_NOW: &str = "play_now";
 pub const ACTION_PLAY_NEXT: &str = "play_next";
 pub const ACTION_CLEAR_QUEUE_AND_PLAY: &str = "clear_queue_and_play";
 pub const ACTION_ADD_TO_QUEUE: &str = "add_to_queue";
+pub const ACTION_START_SONG_RADIO: &str = "start_song_radio";
 
 #[derive(Clone)]
 enum ExtensionMenuRequest {
@@ -230,22 +233,28 @@ fn populate_navigation_items(
     if !first_song.album_name.is_empty() {
         let title = menu_items.invoke_get_goto_album_title(first_song.album_name.clone());
         let icon = menu_items.invoke_get_album_icon();
-        items.push(make_context_menu_item(
-            format!("{PREFIX_GOTO_ALBUM}{}", first_song.album_id),
-            title,
-            icon,
-        ));
+        let target = if !first_song.album_id.is_empty() {
+            format!("{PREFIX_GOTO_ALBUM}{}", first_song.album_id)
+        } else {
+            format!(
+                "{PREFIX_GOTO_ALBUM}{PREFIX_GOTO_NAME}{}",
+                first_song.album_name
+            )
+        };
+        items.push(make_context_menu_item(target, title, icon));
     }
 
     let artist_icon = menu_items.invoke_get_artist_icon();
     let artist_sub_items: Vec<ContextSubMenuItem> = (0..first_song.artists.row_count())
         .filter_map(|i| first_song.artists.row_data(i))
+        .filter(|a| !a.id.is_empty() || !a.title.is_empty())
         .map(|a| {
-            make_context_sub_item(
-                format!("{PREFIX_GOTO_ARTIST}{}", a.id),
-                a.title,
-                artist_icon.clone(),
-            )
+            let target = if !a.id.is_empty() {
+                format!("{PREFIX_GOTO_ARTIST}{}", a.id)
+            } else {
+                format!("{PREFIX_GOTO_ARTIST}{PREFIX_GOTO_NAME}{}", a.title)
+            };
+            make_context_sub_item(target, a.title, artist_icon.clone())
         })
         .collect();
 
@@ -507,13 +516,56 @@ pub fn build_queue_context_menu_items(
 
 /// Executes a player queue action on the selected songs.
 #[tracing::instrument(level = "debug", skip_all)]
-async fn handle_playback_action(state_manager: &StateManager, songs: Vec<Song>, action: &str) {
+async fn handle_playback_action(
+    weak: &Weak<MainWindow>,
+    state_manager: &StateManager,
+    songs: Vec<Song>,
+    action: &str,
+) {
     let player = state_manager.get_player_handler();
+    let count = songs.len();
+    let first_title = songs
+        .first()
+        .and_then(|song| song.get_title())
+        .map(|title| title.into_owned())
+        .unwrap_or_default();
+    let origin = weak
+        .upgrade()
+        .map(|window| {
+            crate::playback_origin_for_page(window.global::<AppProps>().get_active_page())
+        })
+        .unwrap_or("all_songs");
     match action {
-        ACTION_PLAY_NOW => player.play_now(songs).await,
-        ACTION_PLAY_NEXT => player.play_next(songs).await,
-        ACTION_CLEAR_QUEUE_AND_PLAY => player.clear_and_play(songs).await,
-        ACTION_ADD_TO_QUEUE => player.add_to_queue(songs).await,
+        ACTION_PLAY_NOW => {
+            player.player_data.set_playback_origin(origin);
+            player.play_now(songs).await;
+        }
+        ACTION_PLAY_NEXT => {
+            player.play_next(songs).await;
+            if count > 0 {
+                let msg = if count == 1 && !first_title.is_empty() {
+                    format!("Playing \"{first_title}\" next")
+                } else {
+                    format!("Queued {count} song(s) to play next")
+                };
+                crate::show_toast(weak, msg);
+            }
+        }
+        ACTION_CLEAR_QUEUE_AND_PLAY => {
+            player.player_data.set_playback_origin(origin);
+            player.clear_and_play(songs).await;
+        }
+        ACTION_ADD_TO_QUEUE => {
+            player.add_to_queue(songs).await;
+            if count > 0 {
+                let msg = if count == 1 && !first_title.is_empty() {
+                    format!("Added \"{first_title}\" to queue")
+                } else {
+                    format!("Added {count} songs to queue")
+                };
+                crate::show_toast(weak, msg);
+            }
+        }
         _ => {}
     }
 }
@@ -589,58 +641,238 @@ async fn handle_add_to_playlist(state_manager: &StateManager, songs: &[Song], pl
     }
 }
 
-/// Looks up an album by ID from the database, falling back to an ID-only stub.
-#[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_album_by_id(db: &Database, id: &str) -> Album {
-    let fallback = || Album {
-        album_id: Some(id.to_string()),
-        ..Default::default()
-    };
-    match db.get_albums(fallback(), false).await {
-        Ok(albums) => albums.into_iter().next().unwrap_or_else(fallback),
-        Err(e) => {
-            tracing::error!("Failed to fetch album by ID '{}': {:?}", id, e);
-            fallback()
-        }
-    }
+/// Returns `Some(s)` if `s` is non-empty after trimming.
+#[tracing::instrument(level = "trace", skip_all)]
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|text| !text.trim().is_empty())
 }
 
-/// Looks up an artist by ID from the database, falling back to an ID-only stub.
+/// Resolves an album for "Go to album" by merging local DB metadata with the
+/// selected song's album/artist/cover/extension metadata so remote or
+/// Taste Explorer albums open cleanly even when not stored locally.
 #[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_artist_by_id(db: &Database, id: &str) -> Artist {
-    let fallback = || Artist {
-        artist_id: Some(id.to_string()),
-        ..Default::default()
-    };
-    match db.get_artists(fallback(), false).await {
-        Ok(artists) => artists.into_iter().next().unwrap_or_else(fallback),
-        Err(e) => {
-            tracing::error!("Failed to fetch artist by ID '{}': {:?}", id, e);
-            fallback()
+pub(crate) async fn resolve_goto_album(db: &Database, target: &str, songs: &[Song]) -> Album {
+    let mut from_song = songs
+        .first()
+        .and_then(|song| song.album.clone())
+        .unwrap_or_default();
+    if let Some(song) = songs.first() {
+        if non_empty(from_song.album_artist.clone()).is_none() {
+            from_song.album_artist = song
+                .artists
+                .iter()
+                .find_map(|artist| non_empty(artist.artist_name.clone()));
+        }
+        if let Some(inner) = song.song.as_ref() {
+            if non_empty(from_song.album_coverpath_high.clone()).is_none() {
+                from_song.album_coverpath_high = non_empty(inner.song_cover_path_high.clone());
+            }
+            if non_empty(from_song.album_coverpath_low.clone()).is_none() {
+                from_song.album_coverpath_low = non_empty(inner.song_cover_path_low.clone());
+            }
+            if non_empty(from_song.extension.clone()).is_none() {
+                from_song.extension = non_empty(inner.extension.clone());
+            }
         }
     }
+
+    let query = if let Some(name) = target.strip_prefix(PREFIX_GOTO_NAME) {
+        let trimmed = name.trim();
+        if non_empty(from_song.album_name.clone()).is_none() && !trimmed.is_empty() {
+            from_song.album_name = Some(trimmed.to_string());
+        }
+        (!trimmed.is_empty()).then(|| Album {
+            album_name: Some(trimmed.to_string()),
+            ..Default::default()
+        })
+    } else if !target.trim().is_empty() {
+        if non_empty(from_song.album_id.clone()).is_none() {
+            from_song.album_id = Some(target.to_string());
+        }
+        Some(Album {
+            album_id: Some(target.to_string()),
+            ..Default::default()
+        })
+    } else {
+        None
+    };
+
+    let db_album = match query {
+        Some(filter) => match db.get_albums(filter, false).await {
+            Ok(albums) => albums.into_iter().next(),
+            Err(e) => {
+                tracing::error!("Failed to fetch album for target '{}': {:?}", target, e);
+                None
+            }
+        },
+        None => None,
+    };
+
+    let Some(mut merged) = db_album else {
+        return from_song;
+    };
+    if non_empty(merged.album_id.clone()).is_none() {
+        merged.album_id = from_song.album_id;
+    }
+    if non_empty(merged.album_name.clone()).is_none() {
+        merged.album_name = from_song.album_name;
+    }
+    if non_empty(merged.album_artist.clone()).is_none() {
+        merged.album_artist = from_song.album_artist;
+    }
+    if non_empty(merged.album_coverpath_high.clone()).is_none() {
+        merged.album_coverpath_high = from_song.album_coverpath_high;
+    }
+    if non_empty(merged.album_coverpath_low.clone()).is_none() {
+        merged.album_coverpath_low = from_song.album_coverpath_low;
+    }
+    if non_empty(merged.extension.clone()).is_none() {
+        merged.extension = from_song.extension;
+    }
+    merged
 }
 
-/// Navigates to the album or artist content page for the given entity ID.
+/// Resolves an artist for "Go to artist" by merging local DB metadata with the
+/// matching artist entry on the selected song so remote or Taste Explorer
+/// artists open cleanly even when not stored locally.
 #[tracing::instrument(level = "debug", skip_all)]
-async fn handle_goto_entity_by_id(
+pub(crate) async fn resolve_goto_artist(db: &Database, target: &str, songs: &[Song]) -> Artist {
+    let song_ext = songs
+        .first()
+        .and_then(|song| song.song.as_ref())
+        .and_then(|inner| non_empty(inner.extension.clone()));
+
+    let name_target = target.strip_prefix(PREFIX_GOTO_NAME).map(str::trim);
+    let mut from_song = songs
+        .first()
+        .and_then(|song| {
+            song.artists.iter().find(|artist| {
+                if let Some(name) = name_target {
+                    artist
+                        .artist_name
+                        .as_deref()
+                        .is_some_and(|a| a.eq_ignore_ascii_case(name))
+                } else {
+                    !target.is_empty() && artist.artist_id.as_deref() == Some(target)
+                }
+            })
+        })
+        .cloned()
+        .unwrap_or_default();
+
+    if non_empty(from_song.extension.clone()).is_none() {
+        from_song.extension = song_ext;
+    }
+
+    let query = if let Some(name) = name_target {
+        if non_empty(from_song.artist_name.clone()).is_none() && !name.is_empty() {
+            from_song.artist_name = Some(name.to_string());
+        }
+        (!name.is_empty()).then(|| Artist {
+            artist_name: Some(name.to_string()),
+            ..Default::default()
+        })
+    } else if !target.trim().is_empty() {
+        if non_empty(from_song.artist_id.clone()).is_none() {
+            from_song.artist_id = Some(target.to_string());
+        }
+        Some(Artist {
+            artist_id: Some(target.to_string()),
+            ..Default::default()
+        })
+    } else {
+        None
+    };
+
+    let db_artist = match query {
+        Some(filter) => match db.get_artists(filter, false).await {
+            Ok(artists) => artists.into_iter().next(),
+            Err(e) => {
+                tracing::error!("Failed to fetch artist for target '{}': {:?}", target, e);
+                None
+            }
+        },
+        None => None,
+    };
+
+    let Some(mut merged) = db_artist else {
+        return from_song;
+    };
+    if non_empty(merged.artist_id.clone()).is_none() {
+        merged.artist_id = from_song.artist_id;
+    }
+    if non_empty(merged.artist_name.clone()).is_none() {
+        merged.artist_name = from_song.artist_name;
+    }
+    if non_empty(merged.artist_mbid.clone()).is_none() {
+        merged.artist_mbid = from_song.artist_mbid;
+    }
+    if non_empty(merged.artist_coverpath.clone()).is_none() {
+        merged.artist_coverpath = from_song.artist_coverpath;
+    }
+    if non_empty(merged.extension.clone()).is_none() {
+        merged.extension = from_song.extension;
+    }
+    merged
+}
+
+/// Navigates to the album or artist content page for the given target and
+/// selected songs, preserving remote metadata and loading cover art if present.
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_goto_entity(
     weak: Weak<MainWindow>,
     state_manager: &StateManager,
     target_page: Pages,
-    id: &str,
+    target: &str,
+    songs: &[Song],
 ) {
     let db = state_manager.get_database();
+    let cache_dir = state_manager.get_cache_dir();
     match target_page {
         Pages::AlbumContent => {
-            let album = fetch_album_by_id(&db, id).await;
+            let album = resolve_goto_album(&db, target, songs).await;
+            let weak_img = weak.clone();
             let _ = weak.upgrade_in_event_loop(move |window| {
-                goto_album(&window, AlbumModel::from(album));
+                let mut model = AlbumModel::from(album);
+                if !model.coverPathUrl.is_empty() {
+                    let cover_url = model.coverPathUrl.to_string();
+                    let expected_id = model.id.clone();
+                    let expected_title = model.title.clone();
+                    model.coverPath = load_or_fetch_image(&cover_url, &cache_dir, move |img| {
+                        if let Some(window) = weak_img.upgrade() {
+                            let props = window.global::<AlbumsPageProps>();
+                            let mut selected = props.get_selected_album();
+                            if selected.id == expected_id && selected.title == expected_title {
+                                selected.coverPath = img;
+                                props.set_selected_album(selected);
+                            }
+                        }
+                    });
+                }
+                goto_album(&window, model);
             });
         }
         Pages::ArtistContent => {
-            let artist = fetch_artist_by_id(&db, id).await;
+            let artist = resolve_goto_artist(&db, target, songs).await;
+            let weak_img = weak.clone();
             let _ = weak.upgrade_in_event_loop(move |window| {
-                goto_artist(&window, ArtistModel::from(artist));
+                let mut model = ArtistModel::from(artist);
+                if !model.coverPathUrl.is_empty() {
+                    let cover_url = model.coverPathUrl.to_string();
+                    let expected_id = model.id.clone();
+                    let expected_title = model.title.clone();
+                    model.coverPath = load_or_fetch_image(&cover_url, &cache_dir, move |img| {
+                        if let Some(window) = weak_img.upgrade() {
+                            let props = window.global::<ArtistsPageProps>();
+                            let mut selected = props.get_selected_artist();
+                            if selected.id == expected_id && selected.title == expected_title {
+                                selected.coverPath = img;
+                                props.set_selected_artist(selected);
+                            }
+                        }
+                    });
+                }
+                goto_artist(&window, model);
             });
         }
         other => {
@@ -713,18 +945,44 @@ pub async fn execute_song_context_action(
         handle_add_to_playlist(&state_manager, &songs, playlist_id).await;
         return;
     }
-    if let Some(album_id) = action.strip_prefix(PREFIX_GOTO_ALBUM) {
-        handle_goto_entity_by_id(weak, &state_manager, Pages::AlbumContent, album_id).await;
+    if let Some(album_target) = action.strip_prefix(PREFIX_GOTO_ALBUM) {
+        handle_goto_entity(
+            weak,
+            &state_manager,
+            Pages::AlbumContent,
+            album_target,
+            &songs,
+        )
+        .await;
         return;
     }
-    if let Some(artist_id) = action.strip_prefix(PREFIX_GOTO_ARTIST) {
-        handle_goto_entity_by_id(weak, &state_manager, Pages::ArtistContent, artist_id).await;
+    if let Some(artist_target) = action.strip_prefix(PREFIX_GOTO_ARTIST) {
+        handle_goto_entity(
+            weak,
+            &state_manager,
+            Pages::ArtistContent,
+            artist_target,
+            &songs,
+        )
+        .await;
         return;
     }
 
     match action {
         ACTION_PLAY_NOW | ACTION_PLAY_NEXT | ACTION_CLEAR_QUEUE_AND_PLAY | ACTION_ADD_TO_QUEUE => {
-            handle_playback_action(&state_manager, songs, action).await;
+            handle_playback_action(&weak, &state_manager, songs, action).await;
+        }
+        ACTION_START_SONG_RADIO => {
+            if let Some(seed_song) = songs.into_iter().next() {
+                let title = seed_song
+                    .get_title()
+                    .map(|value| value.into_owned())
+                    .unwrap_or_else(|| "track".to_string());
+                crate::show_toast(&weak, format!("Starting Song Radio for \"{title}\"..."));
+                let player = state_manager.get_player_handler();
+                player.player_data.set_playback_origin("song_radio");
+                player.clear_and_play(vec![seed_song]).await;
+            }
         }
         ACTION_REMOVE_FROM_PLAYLIST => {
             handle_remove_from_playlist(weak, state_manager, &songs).await;

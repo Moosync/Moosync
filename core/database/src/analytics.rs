@@ -193,6 +193,30 @@ impl AnalyticsRepository {
         completed: bool,
         skipped: bool,
     ) -> Result<(), DatabaseError> {
+        self.record_playback_session_with_meta(
+            song,
+            started_at,
+            listened_seconds,
+            completed,
+            skipped,
+            false,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn record_playback_session_with_meta(
+        &self,
+        song: &Song,
+        started_at: i64,
+        listened_seconds: f64,
+        completed: bool,
+        skipped: bool,
+        replayed: bool,
+        playback_origin: Option<&str>,
+    ) -> Result<(), DatabaseError> {
         let Some(song_id) = song
             .song
             .as_ref()
@@ -213,6 +237,8 @@ impl AnalyticsRepository {
         let play_increment = i64::from(listened_seconds >= 5.0);
         let complete_increment = i64::from(completed);
         let skip_increment = i64::from(skipped);
+        let replay_increment = i64::from(replayed);
+        let origin_value = playback_origin.filter(|origin| !origin.trim().is_empty());
         let last_played_at = (listened_seconds >= 5.0 || completed).then_some(started_at);
         let last_skipped_at = skipped.then_some(started_at);
 
@@ -238,13 +264,14 @@ impl AnalyticsRepository {
         .map_err(DatabaseError::Query)?;
 
         sqlx::query(
-            "INSERT INTO analytics (song_id, play_count, play_time, skip_count, complete_count, last_played_at, last_skipped_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO analytics (song_id, play_count, play_time, skip_count, complete_count, replay_count, last_played_at, last_skipped_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(song_id) DO UPDATE SET
                  play_count = play_count + excluded.play_count,
                  play_time = play_time + excluded.play_time,
                  skip_count = skip_count + excluded.skip_count,
                  complete_count = complete_count + excluded.complete_count,
+                 replay_count = replay_count + excluded.replay_count,
                  last_played_at = COALESCE(MAX(last_played_at, excluded.last_played_at), last_played_at, excluded.last_played_at),
                  last_skipped_at = COALESCE(MAX(last_skipped_at, excluded.last_skipped_at), last_skipped_at, excluded.last_skipped_at)",
         )
@@ -253,6 +280,7 @@ impl AnalyticsRepository {
         .bind(listened_seconds)
         .bind(skip_increment)
         .bind(complete_increment)
+        .bind(replay_increment)
         .bind(last_played_at)
         .bind(last_skipped_at)
         .execute(&mut *tx)
@@ -260,8 +288,8 @@ impl AnalyticsRepository {
         .map_err(DatabaseError::Query)?;
 
         sqlx::query(
-            "INSERT INTO listening_history (song_id, started_at, listened_seconds, song_duration, completed, skipped)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO listening_history (song_id, started_at, listened_seconds, song_duration, completed, skipped, replayed, playback_origin)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )
         .bind(song_id)
         .bind(started_at)
@@ -269,6 +297,8 @@ impl AnalyticsRepository {
         .bind(song_duration)
         .bind(complete_increment)
         .bind(skip_increment)
+        .bind(replay_increment)
+        .bind(origin_value)
         .execute(&mut *tx)
         .await
         .map_err(DatabaseError::Query)?;
@@ -288,13 +318,14 @@ impl AnalyticsRepository {
             let until = options.until_timestamp.unwrap_or(i64::MAX);
             sqlx::query(
                 "SELECT agg.song_id, agg.play_count, agg.play_time, agg.skip_count, agg.complete_count,
-                        agg.last_played_at, agg.last_skipped_at, s.song_data
+                        agg.replay_count, agg.last_played_at, agg.last_skipped_at, s.song_data
                  FROM (
                      SELECT song_id,
                             SUM(CASE WHEN listened_seconds >= 5.0 THEN 1 ELSE 0 END) AS play_count,
                             SUM(listened_seconds) AS play_time,
                             SUM(skipped) AS skip_count,
                             SUM(completed) AS complete_count,
+                            SUM(replayed) AS replay_count,
                             MAX(CASE WHEN listened_seconds >= 5.0 OR completed = 1 THEN started_at ELSE NULL END) AS last_played_at,
                             MAX(CASE WHEN skipped = 1 THEN started_at ELSE NULL END) AS last_skipped_at
                      FROM listening_history
@@ -311,7 +342,7 @@ impl AnalyticsRepository {
         } else {
             sqlx::query(
                 "SELECT a.song_id, a.play_count, a.play_time, a.skip_count, a.complete_count,
-                        a.last_played_at, a.last_skipped_at, s.song_data
+                        a.replay_count, a.last_played_at, a.last_skipped_at, s.song_data
                  FROM analytics a
                  LEFT JOIN analytics_songs s ON s.song_id = a.song_id",
             )
@@ -333,6 +364,7 @@ impl AnalyticsRepository {
                     last_played_at: row.get("last_played_at"),
                     last_skipped_at: row.get("last_skipped_at"),
                     song: decode_song(song_data.as_deref()),
+                    replay_count: row.get("replay_count"),
                 }
             })
             .collect();
@@ -483,7 +515,7 @@ impl AnalyticsRepository {
 
         let rows = sqlx::query(
             "SELECT h.id, h.song_id, h.started_at, h.listened_seconds, h.song_duration,
-                    h.completed, h.skipped, s.song_data
+                    h.completed, h.skipped, h.replayed, h.playback_origin, s.song_data
              FROM listening_history h
              LEFT JOIN analytics_songs s ON s.song_id = h.song_id
              WHERE h.started_at >= ?1 AND h.started_at <= ?2
@@ -501,6 +533,7 @@ impl AnalyticsRepository {
                 let song_data: Option<Vec<u8>> = row.get("song_data");
                 let completed: i64 = row.get("completed");
                 let skipped: i64 = row.get("skipped");
+                let replayed: i64 = row.get("replayed");
                 ListeningHistoryEntry {
                     id: row.get("id"),
                     song_id: row.get("song_id"),
@@ -510,6 +543,8 @@ impl AnalyticsRepository {
                     completed: completed != 0,
                     skipped: skipped != 0,
                     song: decode_song(song_data.as_deref()),
+                    replayed: replayed != 0,
+                    playback_origin: row.get("playback_origin"),
                 }
             })
             .collect();

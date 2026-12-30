@@ -5,26 +5,65 @@ import { SongListView } from "song_list_view.slint";
 import { SongDetails } from "song_details.slint";
 import { Constants, Theme } from "../constants.slint";
 import { AppCallbacks } from "../callbacks.slint";
-import { IconButton } from "icon_button.slint";
+import { Button } from "button.slint";
 
-export component SongActionButton inherits IconButton {
-    width: Theme.sizeXxl;
-    height: Theme.sizeXxl;
-    icon_size: Theme.iconSizeLg;
+export component SongActionButton inherits Button {
+    in property <string> label: "";
+    in property <length> icon_size: Theme.iconSizeLg;
+    in property <color> icon_color: root.has_hover ? Theme.accent.brighter(0.2) : Theme.accent;
+
+    has_custom_layout: true;
+    min-width: 54px;
+    height: 52px;
+    border-radius: Theme.borderRadiusMd;
     background: root.has_hover ? Theme.secondary : transparent;
-    icon_color: root.has_hover ? Theme.accent.brighter(0.2) : Theme.accent;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.spacingXxs;
+        padding-left: Theme.paddingXs;
+        padding-right: Theme.paddingXs;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Image {
+                width: root.icon_size;
+                height: root.icon_size;
+                image-fit: contain;
+                source: root.icon;
+                colorize: root.icon_color;
+            }
+        }
+
+        if root.label != "": Text {
+            text: root.label;
+            font-size: Theme.caption;
+            color: root.has_hover ? Theme.textPrimary : Theme.textSecondary;
+            horizontal-alignment: center;
+        }
+    }
 }
 
 export component SongsPageLayout inherits Rectangle {
     in-out property <int> active-idx: -1;
-    property <SongModel> active: root.active-idx >= 0 && root.active-idx < song-list.display-songs.length ? song-list.display-songs[root.active-idx] : root.default-song;
+    in-out property <int> hovered-idx: -1;
+    property <int> preview-idx: root.active-idx >= 0 ? root.active-idx : root.hovered-idx;
+    property <SongModel> active: root.preview-idx >= 0 && root.preview-idx < song-list.display-songs.length ? song-list.display-songs[root.preview-idx] : root.default-song;
 
     in property <[SongModel]> songs: Constants.testSongs;
     in property <SongModel> default-song: Constants.defaultSong;
+    in property <bool> default_has_cover: false;
+    in property <bool> prefer_multi_collage: false;
+    in property <bool> show_cache_button: false;
+    in property <bool> show_save_local_button: false;
+    in property <string> empty_text: "";
     in-out property <[ExtensionProviderItem]> extension_providers: [];
     in property <bool> is_loading: false;
     callback provider_toggled(string, bool);
     callback load_more();
+    callback cache_songs([SongModel]);
+    callback save_locally([SongModel]);
 
     TouchArea {
         clicked => {
@@ -41,6 +80,9 @@ export component SongsPageLayout inherits Rectangle {
 
             SongDetails {
                 song: active;
+                sample_songs: song-list.display-songs;
+                show_sample_collage: root.preview-idx < 0 && song-list.display-songs.length > 0 && (!root.default_has_cover || (root.prefer_multi_collage && song-list.display-songs.length >= 2));
+                allow_fallback_collage: root.preview-idx < 0;
 
                 HorizontalLayout {
                     spacing: Theme.spacingMd;
@@ -48,6 +90,7 @@ export component SongsPageLayout inherits Rectangle {
                     padding-top: Theme.spacingSm;
 
                     SongActionButton {
+                        label: @tr("Play");
                         icon: @image-url("../icons/plain_play.svg");
                         clicked => {
                             AppCallbacks.song_detail_action(
@@ -57,11 +100,30 @@ export component SongsPageLayout inherits Rectangle {
                     }
 
                     SongActionButton {
+                        label: @tr("Queue");
                         icon: @image-url("../icons/add_to_queue.svg");
                         clicked => {
                             AppCallbacks.song_detail_action(
                                 SongDetailAction.AddToQueue,
                                 song-list.selected-songs.length > 0 ? song-list.selected-songs : (root.active-idx >= 0 ? [root.active] : song-list.display-songs));
+                        }
+                    }
+
+                    if root.show_cache_button: SongActionButton {
+                        label: @tr("Cache");
+                        accessible-label: @tr("Cache Playlist");
+                        icon: @image-url("../icons/cache.svg");
+                        clicked => {
+                            root.cache_songs(song-list.display-songs);
+                        }
+                    }
+
+                    if root.show_save_local_button: SongActionButton {
+                        label: @tr("Save");
+                        accessible-label: @tr("Save Playlist to Local Library");
+                        icon: @image-url("../icons/playlists.svg");
+                        clicked => {
+                            root.save_locally(song-list.display-songs);
                         }
                     }
                 }
@@ -75,12 +137,25 @@ export component SongsPageLayout inherits Rectangle {
                 songs: root.songs;
                 is_loading: root.is_loading;
                 active-idx <=> root.active-idx;
+                hovered-idx <=> root.hovered-idx;
                 extension_providers <=> root.extension_providers;
                 provider_toggled(id, enabled) => {
                     root.provider_toggled(id, enabled);
                 }
                 load_more => {
                     root.load_more();
+                }
+            }
+
+            if (!root.is_loading && root.songs.length == 0 && root.empty_text != ""): Rectangle {
+                height: 120px;
+
+                Text {
+                    text: root.empty_text;
+                    color: Theme.textSecondary;
+                    font-size: Theme.body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
         }

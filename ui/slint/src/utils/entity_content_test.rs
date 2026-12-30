@@ -468,3 +468,41 @@ async fn test_entity_content_coordinator_play_or_queue_all(
         2
     );
 }
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_append_deduplicated_songs_skips_matching_id_and_title_artist() {
+    let mut existing = vec![SongModel {
+        id: "id_1".into(),
+        title: "Roses".into(),
+        artists_str: "The Chainsmokers, ROZES".into(),
+        ..Default::default()
+    }];
+    let incoming = vec![
+        SongModel {
+            id: "id_1".into(),
+            title: "Roses Alt".into(),
+            artists_str: "Someone".into(),
+            ..Default::default()
+        },
+        SongModel {
+            id: "id_2".into(),
+            title: "roses".into(),
+            artists_str: "the chainsmokers".into(),
+            ..Default::default()
+        },
+        SongModel {
+            id: "id_3".into(),
+            title: "Closer".into(),
+            artists_str: "The Chainsmokers".into(),
+            ..Default::default()
+        },
+    ];
+
+    super::entity_content::append_deduplicated_songs(&mut existing, incoming);
+
+    assert_eq!(existing.len(), 2);
+    assert_eq!(existing[0].id.as_str(), "id_1");
+    assert_eq!(existing[1].id.as_str(), "id_3");
+}

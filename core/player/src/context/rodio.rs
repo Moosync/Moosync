@@ -607,6 +607,12 @@ impl AudioPlayerContext for RodioPlayerContext {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn get_player_state(&self) -> Result<PlayerState, PlayerError> {
         let deck = self.deck.read().await;
+        #[cfg(target_os = "ios")]
+        if ios_bridge::audio::take_output_stalled()
+            && let Some(health) = deck.sink_health()
+        {
+            health.mark_invalidated();
+        }
         if deck.is_sink_invalidated() {
             return Ok(PlayerState::Stopped);
         }

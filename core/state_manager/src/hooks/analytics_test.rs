@@ -61,3 +61,35 @@ fn test_analytics_session_neither_skipped_nor_completed_between_15s_and_60_perce
     assert!(!completed);
     assert!(!skipped);
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_analytics_session_force_skipped_overrides_play_time() {
+    let start = Instant::now();
+    let mut session = AnalyticsSession::new(make_song("s4", 100), 1000, true, start);
+    session.mark_skipped();
+    let end = start + Duration::from_secs(80);
+
+    let (listened, completed, skipped) = session.finalize(end);
+
+    assert!((listened - 80.0).abs() < 0.01);
+    assert!(!completed);
+    assert!(skipped);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_analytics_session_tracks_replay_and_origin() {
+    let start = Instant::now();
+    let mut session = AnalyticsSession::with_origin(
+        make_song("s5", 100),
+        1000,
+        true,
+        start,
+        "search".to_string(),
+    );
+    session.mark_replayed();
+
+    assert!(session.replayed);
+    assert_eq!(session.playback_origin, "search");
+}

@@ -99,6 +99,21 @@ import {
 } from "common/extension_details_modal_props.slint";
 import { UpdateModalMobile } from "common/update_modal_mobile.slint";
 import { UpdaterState, UpdaterUiStatus } from "common/updater_props.slint";
+import { ToastState } from "common/toast_props.slint";
+import {
+    LanSyncState,
+    LanSyncPeer,
+    LanSyncConflictItem,
+} from "settings/lan_sync_props.slint";
+import {
+    LanSyncBlockingModalMobile,
+} from "common/lan_sync_blocking_modal_mobile.slint";
+import {
+    LanSyncConflictModalMobile,
+} from "common/lan_sync_conflict_modal_mobile.slint";
+import {
+    LanSyncDevicesModalMobile,
+} from "common/lan_sync_devices_modal_mobile.slint";
 import {
     SongSelectionState,
     SongSortState,
@@ -123,6 +138,10 @@ import {
     LogViewerState,
 } from "settings/log_viewer_props.slint";
 import { SavePlaylistState } from "common/save_playlist_modal_props.slint";
+import {
+    SmartPlaylistSeedItem,
+    SmartPlaylistState,
+} from "common/smart_playlist_modal_props.slint";
 import { SaveThemeState } from "common/save_theme_modal_props.slint";
 import { OAuthState, MarkdownPart } from "common/oauth_modal_props.slint";
 import { AllSongsPageProps } from "main_content/all_songs_props.slint";
@@ -142,6 +161,9 @@ import { SearchPageProps } from "main_content/search_props.slint";
 import { ExplorePageProps } from "main_content/explore_props.slint";
 
 export {
+    LanSyncState,
+    LanSyncPeer,
+    LanSyncConflictItem,
     PlayerProps,
     AppProps,
     TopBarProps,
@@ -165,6 +187,8 @@ export {
     WebviewLoginState,
     MarkdownPart,
     SavePlaylistState,
+    SmartPlaylistSeedItem,
+    SmartPlaylistState,
     SaveThemeState,
     ExtensionDetailsState,
     ExtensionPathPermission,
@@ -228,6 +252,7 @@ export {
     LogoutConfirmState,
     UpdaterState,
     UpdaterUiStatus,
+    ToastState,
 }
 export { AppTray } from "tray.slint";
 
@@ -255,7 +280,7 @@ export component MainWindow inherits Window {
     }
 
     public function close_all_modals() -> bool {
-        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal || UpdaterState.show_modal;
+        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal || UpdaterState.show_modal || LanSyncState.show_devices_modal;
         if (AccountsProps.show_accounts) {
             root.accounts_closing = true;
             accounts_close_timer.running = true;
@@ -274,6 +299,7 @@ export component MainWindow inherits Window {
         TopBarProps.is_search_open = false;
         LogoutConfirmState.show_modal = false;
         ColorPickerModalState.show_modal = false;
+        LanSyncState.show_devices_modal = false;
         if (UpdaterState.show_modal) {
             UpdaterState.remind_later();
         }
@@ -450,11 +476,11 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Fixed touch area for mini-player drag up (excludes right play button)
+    // Fixed touch area for mini-player drag up (excludes right devices & play buttons)
     if !QueuePageProps.show_queue: TouchArea {
         x: 0px;
         y: player_sheet.collapsed_y;
-        width: parent.width - Theme.mobileQueueListItemHeight;
+        width: parent.width - Theme.mobileQueueListItemHeight - Theme.mobilePlayPauseButtonSize;
         height: Theme.mobileMiniPlayerHeight;
 
         pointer-event(event) => {
@@ -568,6 +594,35 @@ export component MainWindow inherits Window {
     if UpdaterState.show_modal: UpdateModalMobile {
         close => {
             UpdaterState.remind_later();
+        }
+    }
+
+    if LanSyncState.blocking: LanSyncBlockingModalMobile { }
+
+    if LanSyncState.show_conflicts: LanSyncConflictModalMobile { }
+
+    if LanSyncState.show_devices_modal: LanSyncDevicesModalMobile { }
+
+    if ToastState.visible: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - Theme.mobileBottomNavHeight - self.height - Theme.spacingLg;
+        width: min(toast_text.preferred-width + Theme.paddingXl * 2, parent.width - Theme.paddingXl * 2);
+        height: toast_text.preferred-height + Theme.paddingMd * 2;
+        background: Theme.secondary;
+        border-radius: Theme.borderRadiusLg;
+        border-width: Theme.borderWidth;
+        border-color: Theme.accent;
+
+        toast_text := Text {
+            x: Theme.paddingXl;
+            y: Theme.paddingMd;
+            width: parent.width - Theme.paddingXl * 2;
+            text: ToastState.message;
+            color: Theme.textPrimary;
+            font-size: Theme.body;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
 }

@@ -1,10 +1,11 @@
 use slint::{ComponentHandle, ModelRc};
-use songs_proto::moosync::types::Album;
+use songs_proto::moosync::types::{Album, GetSongOptions};
 use state_manager::StateManager;
 
 use crate::{
     AlbumModel, AlbumsPageProps, ContextMenuCallbacks, MainWindow,
     error::UiError,
+    main_content::playlists::extract_first_song_cover,
     pages::PageHandler,
     utils::{
         EntityListCoordinator, EntityListProvider, build_album_context_menu_items,
@@ -31,7 +32,39 @@ impl EntityListProvider for AlbumListProvider {
     async fn fetch_entities(state_manager: &StateManager) -> Result<Vec<Album>, UiError> {
         tracing::debug!("Fetching albums from database");
         let database = state_manager.get_database();
-        Ok(database.get_albums(Album::default(), false).await?)
+        let mut albums = database.get_albums(Album::default(), false).await?;
+        for album in &mut albums {
+            let has_high = album
+                .album_coverpath_high
+                .as_deref()
+                .is_some_and(|path| !path.trim().is_empty());
+            let has_low = album
+                .album_coverpath_low
+                .as_deref()
+                .is_some_and(|path| !path.trim().is_empty());
+            if !has_high && !has_low {
+                let options = GetSongOptions {
+                    album: Some(album.clone()),
+                    ..Default::default()
+                };
+                match database.get_songs_by_options(options).await {
+                    Ok(songs) => {
+                        if let Some(cover) = extract_first_song_cover(&songs) {
+                            album.album_coverpath_high = Some(cover.clone());
+                            album.album_coverpath_low = Some(cover);
+                        }
+                    }
+                    Err(error) => {
+                        tracing::debug!(
+                            "Failed to load songs for album cover fallback '{:?}': {:?}",
+                            album.album_name,
+                            error
+                        );
+                    }
+                }
+            }
+        }
+        Ok(albums)
     }
 }
 

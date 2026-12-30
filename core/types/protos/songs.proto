@@ -157,6 +157,7 @@ message SongAnalytics {
   optional int64 last_played_at = 6;
   optional int64 last_skipped_at = 7;
   optional Song song = 8;
+  int64 replay_count = 9;
 }
 
 message ArtistAnalytics {
@@ -188,6 +189,8 @@ message ListeningHistoryEntry {
   bool completed = 6;
   bool skipped = 7;
   optional Song song = 8;
+  bool replayed = 9;
+  optional string playback_origin = 10;
 }
 
 message SearchResult {

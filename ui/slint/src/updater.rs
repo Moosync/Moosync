@@ -173,7 +173,11 @@ fn open_external_url(url: &str) {
         tracing::warn!("Refused to open non-HTTPS release URL: {url}");
         return;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    if !ios_bridge::open_url(url) {
+        tracing::error!("Failed opening release URL on iOS '{}'", url);
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if let Err(err) = open::that_detached(url) {
             tracing::error!("Failed opening release URL '{}': {:?}", url, err);

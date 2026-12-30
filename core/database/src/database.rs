@@ -24,6 +24,7 @@ use crate::{
     pool::create_pools,
     search::SearchRepository,
     songs::SongRepository,
+    sync::SyncRepository,
 };
 
 #[derive(Clone)]
@@ -34,6 +35,7 @@ pub struct Database {
     search: SearchRepository,
     analytics: AnalyticsRepository,
     cache: CacheRepository,
+    pub sync: SyncRepository,
     pub on_songs_added: SubscriberList<Vec<Song>>,
     pub on_songs_removed: SubscriberList<Vec<String>>,
     pub on_song_updated: SubscriberList<Song>,
@@ -63,6 +65,7 @@ impl Database {
             playlists: PlaylistRepository::new(pools.clone()),
             search: SearchRepository::new(pools.clone()),
             analytics: AnalyticsRepository::new(pools.clone()),
+            sync: SyncRepository::new(pools.clone()),
             cache: CacheRepository::new(pools),
             on_songs_added: SubscriberList::new(),
             on_songs_removed: SubscriberList::new(),
@@ -84,8 +87,12 @@ impl Database {
         playlist: Playlist,
         songs: &[Song],
     ) -> Result<(), DatabaseError> {
+        let mut inserted = songs.to_vec();
+        if !inserted.is_empty() {
+            self.insert_songs_by_ref(&mut inserted).await?;
+        }
         self.playlists
-            .create_playlist_with_songs(playlist, songs)
+            .create_playlist_with_songs(playlist, &inserted)
             .await
     }
 
@@ -285,7 +292,11 @@ impl Database {
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn add_to_playlist(&self, id: &str, songs: &[Song]) -> Result<(), DatabaseError> {
-        self.playlists.add_to_playlist(id, songs).await
+        let mut inserted = songs.to_vec();
+        if !inserted.is_empty() {
+            self.insert_songs_by_ref(&mut inserted).await?;
+        }
+        self.playlists.add_to_playlist(id, &inserted).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -393,6 +404,31 @@ impl Database {
     ) -> Result<(), DatabaseError> {
         self.analytics
             .record_playback_session(song, started_at, listened_seconds, completed, skipped)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn record_playback_session_with_meta(
+        &self,
+        song: &Song,
+        started_at: i64,
+        listened_seconds: f64,
+        completed: bool,
+        skipped: bool,
+        replayed: bool,
+        playback_origin: Option<&str>,
+    ) -> Result<(), DatabaseError> {
+        self.analytics
+            .record_playback_session_with_meta(
+                song,
+                started_at,
+                listened_seconds,
+                completed,
+                skipped,
+                replayed,
+                playback_origin,
+            )
             .await
     }
 

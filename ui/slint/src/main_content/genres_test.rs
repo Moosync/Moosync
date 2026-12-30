@@ -6,7 +6,7 @@ use tracing_test::traced_test;
 
 use crate::{
     GenreModel, GenresPageProps, MainWindow,
-    main_content::genres::{GenreListProvider, GenresPageHandler},
+    main_content::genres::{GenreListProvider, GenreWithCover, GenresPageHandler},
     pages::PageHandler,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
     utils::EntityListProvider,
@@ -30,9 +30,13 @@ fn test_genre_list_provider_to_model() {
         ..Default::default()
     };
 
-    let model = GenreListProvider::to_model(genre);
+    let model = GenreListProvider::to_model(GenreWithCover {
+        genre,
+        cover_path: Some("https://img.example/genre.jpg".into()),
+    });
 
     assert_eq!(model.title.as_str(), "Rock");
+    assert_eq!(model.coverPathUrl.as_str(), "https://img.example/genre.jpg");
 }
 
 #[rstest]
@@ -101,7 +105,7 @@ async fn test_genre_list_provider_fetch_entities_success(
     assert_ok!(&entities_res);
     let entities = entities_res.unwrap();
     assert_eq!(entities.len(), 1);
-    assert_eq!(entities[0].genre_name.as_deref(), Some("Rock"));
+    assert_eq!(entities[0].genre.genre_name.as_deref(), Some("Rock"));
 }
 
 #[rstest]

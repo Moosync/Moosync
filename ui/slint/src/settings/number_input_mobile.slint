@@ -68,24 +68,26 @@ export component NumberInputGroupMobile inherits HorizontalLayout {
                     accessible-role: none;
                     horizontal-stretch: 1;
                     text: root.value;
-                    input-type: number;
+                    input-type: text;
                     vertical-alignment: center;
                     color: Theme.textPrimary;
                     font-size: Theme.body;
 
                     edited => {
-                        let num = self.text.to-float();
-                        root.value = num;
-                        if (root.is_valid && root.preference.id != "") {
-                            AppCallbacks.preference_changed({
-                                id: root.preference.id,
-                                value_string: "",
-                                value_bool: false,
-                                value_number: root.value,
-                                value_list: []
-                            });
+                        if (self.text.is-float()) {
+                            let num = self.text.to-float();
+                            root.value = num;
+                            if (root.is_valid && root.preference.id != "") {
+                                AppCallbacks.preference_changed({
+                                    id: root.preference.id,
+                                    value_string: "",
+                                    value_bool: false,
+                                    value_number: root.value,
+                                    value_list: []
+                                });
+                            }
+                            root.edited(root.value);
                         }
-                        root.edited(root.value);
                     }
                 }
 

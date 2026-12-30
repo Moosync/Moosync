@@ -228,6 +228,8 @@ pub trait AudioCacheContext: Send + Sync {
     fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
         None
     }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invalidate_key(&self, _cache_key: &str) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

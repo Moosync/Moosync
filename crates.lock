@@ -2,12 +2,17 @@
   "binary_crates": [
     "protoc-gen-prost 0.5.0"
   ],
-  "checksum": "43b9d692c9fea859a610662ce7368acbcc5840668ba5e1e9f5b17f4c702c5f2e",
+  "checksum": "52d61e832719ebad24bc109de1ef4827e502a133904c51eaa5adadbaae0ec3b1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
     ],
-    "aarch64-apple-ios-sim": [],
+    "aarch64-apple-ios": [
+      "aarch64-apple-ios"
+    ],
+    "aarch64-apple-ios-sim": [
+      "aarch64-apple-ios-sim"
+    ],
     "aarch64-linux-android": [
       "aarch64-linux-android"
     ],
@@ -19,7 +24,9 @@
     "aarch64-uwp-windows-msvc": [],
     "cfg(all(all(target_arch = \"aarch64\", target_endian = \"little\"), target_os = \"windows\"))": [],
     "cfg(all(all(target_arch = \"aarch64\", target_endian = \"little\"), target_vendor = \"apple\", any(target_os = \"ios\", target_os = \"macos\", target_os = \"tvos\", target_os = \"visionos\", target_os = \"watchos\")))": [
-      "aarch64-apple-darwin"
+      "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
     ],
     "cfg(all(any(all(target_arch = \"aarch64\", target_endian = \"little\"), all(target_arch = \"arm\", target_endian = \"little\")), any(target_os = \"android\", target_os = \"linux\")))": [
       "aarch64-linux-android",
@@ -59,12 +66,16 @@
     ],
     "cfg(all(not(windows), any(rustix_use_libc, miri, not(all(target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\")))))))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "x86_64-apple-darwin",
       "x86_64-linux-android"
     ],
     "cfg(all(not(windows), any(rustix_use_libc, miri, not(all(target_os = \"linux\", any(target_endian = \"little\", target_arch = \"s390x\"), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\")))))))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "x86_64-apple-darwin",
       "x86_64-linux-android"
@@ -77,7 +88,9 @@
       "aarch64-unknown-linux-gnu"
     ],
     "cfg(all(target_arch = \"aarch64\", target_vendor = \"apple\"))": [
-      "aarch64-apple-darwin"
+      "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
     ],
     "cfg(all(target_arch = \"loongarch64\", target_os = \"linux\"))": [],
     "cfg(all(target_arch = \"wasm32\", not(target_os = \"emscripten\")))": [],
@@ -102,8 +115,13 @@
     "cfg(all(target_os = \"emscripten\", wasm_bindgen_unstable_tokio))": [],
     "cfg(all(target_os = \"redox\", not(target_arch = \"wasm32\")))": [],
     "cfg(all(target_os = \"uefi\", getrandom_backend = \"efi_rng\"))": [],
-    "cfg(all(target_vendor = \"apple\", not(target_os = \"macos\")))": [],
+    "cfg(all(target_vendor = \"apple\", not(target_os = \"macos\")))": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
+    ],
     "cfg(all(unix, not(any(target_os = \"macos\", target_os = \"android\", target_os = \"emscripten\"))))": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-unknown-linux-gnu",
       "x86_64-unknown-linux-gnu"
     ],
@@ -116,6 +134,8 @@
       "x86_64-unknown-linux-gnu"
     ],
     "cfg(all(unix, not(target_os = \"macos\")))": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-linux-android",
@@ -134,6 +154,8 @@
     ],
     "cfg(any(target_arch = \"aarch64\", target_arch = \"x86\", target_arch = \"x86_64\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -144,6 +166,8 @@
     ],
     "cfg(any(target_arch = \"aarch64\", target_arch = \"x86_64\", target_arch = \"x86\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -168,6 +192,8 @@
     ],
     "cfg(any(target_arch = \"x86_64\", target_arch = \"x86\", target_arch = \"aarch64\", all(target_arch = \"wasm32\", target_feature = \"simd128\")))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -198,14 +224,25 @@
     ],
     "cfg(any(target_os = \"dragonfly\", target_os = \"freebsd\", target_os = \"hurd\", target_os = \"illumos\", target_os = \"cygwin\", all(target_os = \"horizon\", target_arch = \"arm\")))": [],
     "cfg(any(target_os = \"freebsd\", target_os = \"netbsd\"))": [],
-    "cfg(any(target_os = \"freebsd\", target_os = \"openbsd\", target_os = \"netbsd\", target_os = \"dragonflybsd\", target_os = \"ios\"))": [],
+    "cfg(any(target_os = \"freebsd\", target_os = \"openbsd\", target_os = \"netbsd\", target_os = \"dragonflybsd\", target_os = \"ios\"))": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
+    ],
     "cfg(any(target_os = \"haiku\", target_os = \"redox\", target_os = \"nto\", target_os = \"aix\"))": [],
     "cfg(any(target_os = \"ios\", target_os = \"macos\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "x86_64-apple-darwin"
     ],
-    "cfg(any(target_os = \"ios\", target_os = \"tvos\", target_os = \"visionos\"))": [],
-    "cfg(any(target_os = \"ios\", target_os = \"visionos\", target_os = \"watchos\", target_os = \"tvos\"))": [],
+    "cfg(any(target_os = \"ios\", target_os = \"tvos\", target_os = \"visionos\"))": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
+    ],
+    "cfg(any(target_os = \"ios\", target_os = \"visionos\", target_os = \"watchos\", target_os = \"tvos\"))": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
+    ],
     "cfg(any(target_os = \"linux\", target_os = \"android\"))": [
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
@@ -236,6 +273,8 @@
     ],
     "cfg(any(target_os = \"linux\", target_vendor = \"apple\", target_os = \"freebsd\", target_os = \"android\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -254,6 +293,8 @@
     ],
     "cfg(any(target_os = \"macos\", target_os = \"ios\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "x86_64-apple-darwin"
     ],
     "cfg(any(target_os = \"macos\", target_os = \"openbsd\", target_os = \"vita\", target_os = \"emscripten\"))": [
@@ -262,6 +303,8 @@
     ],
     "cfg(any(unix, target_os = \"fuchsia\", target_os = \"vxworks\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -270,6 +313,8 @@
     ],
     "cfg(any(unix, target_os = \"hermit\", target_os = \"wasi\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -278,6 +323,8 @@
     ],
     "cfg(any(unix, target_os = \"wasi\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -303,6 +350,8 @@
     "cfg(loom)": [],
     "cfg(not(all(target_arch = \"arm\", target_os = \"none\")))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -313,6 +362,8 @@
     ],
     "cfg(not(all(target_family = \"wasm\", target_os = \"unknown\")))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -327,12 +378,16 @@
     ],
     "cfg(not(any(target_os = \"android\", target_os = \"linux\")))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "x86_64-apple-darwin",
       "x86_64-pc-windows-gnu",
       "x86_64-pc-windows-msvc"
     ],
     "cfg(not(target_arch = \"wasm32\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -345,6 +400,8 @@
     "cfg(not(target_has_atomic = \"ptr\"))": [],
     "cfg(not(target_os = \"android\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
       "x86_64-pc-windows-gnu",
@@ -353,6 +410,8 @@
     ],
     "cfg(not(target_os = \"windows\"))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -361,6 +420,8 @@
     ],
     "cfg(not(windows))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -369,6 +430,8 @@
     ],
     "cfg(not(windows_raw_dylib))": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -379,6 +442,8 @@
     ],
     "cfg(target_arch = \"aarch64\")": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu"
     ],
@@ -407,7 +472,10 @@
     "cfg(target_os = \"fuchsia\")": [],
     "cfg(target_os = \"haiku\")": [],
     "cfg(target_os = \"hermit\")": [],
-    "cfg(target_os = \"ios\")": [],
+    "cfg(target_os = \"ios\")": [
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim"
+    ],
     "cfg(target_os = \"linux\")": [
       "aarch64-unknown-linux-gnu",
       "x86_64-unknown-linux-gnu"
@@ -427,10 +495,14 @@
     ],
     "cfg(target_vendor = \"apple\")": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "x86_64-apple-darwin"
     ],
     "cfg(unix)": [
       "aarch64-apple-darwin",
+      "aarch64-apple-ios",
+      "aarch64-apple-ios-sim",
       "aarch64-linux-android",
       "aarch64-unknown-linux-gnu",
       "x86_64-apple-darwin",
@@ -2345,10 +2417,20 @@
     },
     "apple-native-keyring-store 1.0.2": {
       "common_attrs": {
-        "crate_features": [
-          "keychain",
-          "security-framework"
-        ],
+        "crate_features": {
+          "common": [
+            "keychain",
+            "security-framework"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "protected"
+            ],
+            "aarch64-apple-ios-sim": [
+              "protected"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "keyring-core 1.0.1",
@@ -7020,6 +7102,18 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "iana-time-zone 0.1.65",
+                "target": "iana_time_zone"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "iana-time-zone 0.1.65",
+                "target": "iana_time_zone"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "iana-time-zone 0.1.65",
                 "target": "iana_time_zone"
@@ -12518,32 +12612,60 @@
     },
     "dispatch2 0.3.1": {
       "common_attrs": {
-        "crate_features": [
-          "alloc",
-          "block2",
-          "default",
-          "libc",
-          "objc2",
-          "std"
-        ],
-        "deps": [
-          {
-            "id": "bitflags 2.13.2",
-            "target": "bitflags"
-          },
-          {
-            "id": "block2 0.6.2",
-            "target": "block2"
-          },
-          {
-            "id": "libc 0.2.191",
-            "target": "libc"
-          },
-          {
-            "id": "objc2 0.6.5",
-            "target": "objc2"
+        "crate_features": {
+          "common": [
+            "alloc",
+            "objc2"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "block2",
+              "default",
+              "libc",
+              "std"
+            ],
+            "x86_64-apple-darwin": [
+              "block2",
+              "default",
+              "libc",
+              "std"
+            ]
           }
-        ],
+        },
+        "deps": {
+          "common": [
+            {
+              "id": "bitflags 2.13.2",
+              "target": "bitflags"
+            },
+            {
+              "id": "objc2 0.6.5",
+              "target": "objc2"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "block2 0.6.2",
+                "target": "block2"
+              },
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "x86_64-apple-darwin": [
+              {
+                "id": "block2 0.6.2",
+                "target": "block2"
+              },
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ]
+          }
+        },
         "edition": "2021"
       },
       "library_target_name": "dispatch2",
@@ -14297,6 +14419,12 @@
             "aarch64-apple-darwin": [
               "default"
             ],
+            "aarch64-apple-ios": [
+              "default"
+            ],
+            "aarch64-apple-ios-sim": [
+              "default"
+            ],
             "aarch64-linux-android": [
               "default"
             ],
@@ -15841,6 +15969,42 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "objc2 0.6.5",
+                "target": "objc2"
+              },
+              {
+                "id": "objc2-core-foundation 0.3.2",
+                "target": "objc2_core_foundation"
+              },
+              {
+                "id": "objc2-core-text 0.3.2",
+                "target": "objc2_core_text"
+              },
+              {
+                "id": "objc2-foundation 0.3.2",
+                "target": "objc2_foundation"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "objc2 0.6.5",
+                "target": "objc2"
+              },
+              {
+                "id": "objc2-core-foundation 0.3.2",
+                "target": "objc2_core_foundation"
+              },
+              {
+                "id": "objc2-core-text 0.3.2",
+                "target": "objc2_core_text"
+              },
+              {
+                "id": "objc2-foundation 0.3.2",
+                "target": "objc2_foundation"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "objc2 0.6.5",
                 "target": "objc2"
@@ -19561,11 +19725,21 @@
     },
     "half 2.7.1": {
       "common_attrs": {
-        "crate_features": [
-          "alloc",
-          "default",
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "alloc",
+            "default",
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "num-traits"
+            ],
+            "aarch64-apple-ios-sim": [
+              "num-traits"
+            ]
+          }
+        },
         "deps": {
           "common": [
             {
@@ -19578,6 +19752,18 @@
             }
           ],
           "selects": {
+            "aarch64-apple-ios": [
+              {
+                "id": "num-traits 0.2.19",
+                "target": "num_traits"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "num-traits 0.2.19",
+                "target": "num_traits"
+              }
+            ],
             "cfg(target_arch = \"spirv\")": [
               {
                 "id": "crunchy 0.2.4",
@@ -21091,6 +21277,12 @@
             "aarch64-apple-darwin": [
               "i-slint-backend-winit"
             ],
+            "aarch64-apple-ios": [
+              "i-slint-backend-winit"
+            ],
+            "aarch64-apple-ios-sim": [
+              "i-slint-backend-winit"
+            ],
             "aarch64-unknown-linux-gnu": [
               "i-slint-backend-winit"
             ],
@@ -21121,6 +21313,26 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "i-slint-backend-winit 1.19.0",
+                "target": "i_slint_backend_winit"
+              },
+              {
+                "id": "i-slint-renderer-femtovg 1.19.0",
+                "target": "i_slint_renderer_femtovg"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "i-slint-backend-winit 1.19.0",
+                "target": "i_slint_backend_winit"
+              },
+              {
+                "id": "i-slint-renderer-femtovg 1.19.0",
+                "target": "i_slint_renderer_femtovg"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "i-slint-backend-winit 1.19.0",
                 "target": "i_slint_backend_winit"
@@ -21406,20 +21618,8 @@
               "target": "accesskit_winit"
             },
             {
-              "id": "arboard 3.7.0",
-              "target": "arboard"
-            },
-            {
               "id": "bytemuck 1.25.2",
               "target": "bytemuck"
-            },
-            {
-              "id": "glutin 0.32.3",
-              "target": "glutin"
-            },
-            {
-              "id": "glutin-winit 0.5.0",
-              "target": "glutin_winit"
             },
             {
               "id": "i-slint-common 1.19.0",
@@ -21489,11 +21689,47 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
+                "id": "glutin 0.32.3",
+                "target": "glutin"
+              },
+              {
+                "id": "glutin-winit 0.5.0",
+                "target": "glutin_winit"
+              },
+              {
                 "id": "muda 0.21.2",
                 "target": "muda"
               }
             ],
+            "aarch64-apple-ios": [
+              {
+                "id": "i-slint-renderer-skia 1.19.0",
+                "target": "i_slint_renderer_skia"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "i-slint-renderer-skia 1.19.0",
+                "target": "i_slint_renderer_skia"
+              }
+            ],
             "aarch64-unknown-linux-gnu": [
+              {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
+                "id": "glutin 0.32.3",
+                "target": "glutin"
+              },
+              {
+                "id": "glutin-winit 0.5.0",
+                "target": "glutin_winit"
+              },
               {
                 "id": "smithay-clipboard 0.7.3",
                 "target": "smithay_clipboard"
@@ -21555,6 +21791,10 @@
             ],
             "cfg(target_os = \"macos\")": [
               {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
                 "id": "block2 0.6.2",
                 "target": "block2"
               },
@@ -21577,11 +21817,27 @@
             ],
             "cfg(target_os = \"windows\")": [
               {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
                 "id": "windows 0.62.2",
                 "target": "windows"
               }
             ],
             "x86_64-apple-darwin": [
+              {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
+                "id": "glutin 0.32.3",
+                "target": "glutin"
+              },
+              {
+                "id": "glutin-winit 0.5.0",
+                "target": "glutin_winit"
+              },
               {
                 "id": "muda 0.21.2",
                 "target": "muda"
@@ -21589,17 +21845,53 @@
             ],
             "x86_64-pc-windows-gnu": [
               {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
+                "id": "glutin 0.32.3",
+                "target": "glutin"
+              },
+              {
+                "id": "glutin-winit 0.5.0",
+                "target": "glutin_winit"
+              },
+              {
                 "id": "muda 0.21.2",
                 "target": "muda"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
+                "id": "glutin 0.32.3",
+                "target": "glutin"
+              },
+              {
+                "id": "glutin-winit 0.5.0",
+                "target": "glutin_winit"
+              },
+              {
                 "id": "muda 0.21.2",
                 "target": "muda"
               }
             ],
             "x86_64-unknown-linux-gnu": [
+              {
+                "id": "arboard 3.7.0",
+                "target": "arboard"
+              },
+              {
+                "id": "glutin 0.32.3",
+                "target": "glutin"
+              },
+              {
+                "id": "glutin-winit 0.5.0",
+                "target": "glutin_winit"
+              },
               {
                 "id": "smithay-clipboard 0.7.3",
                 "target": "smithay_clipboard"
@@ -21703,6 +21995,18 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "objc2 0.6.5",
+                "target": "objc2"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "objc2 0.6.5",
+                "target": "objc2"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "objc2 0.6.5",
                 "target": "objc2"
@@ -21961,6 +22265,14 @@
             "aarch64-apple-darwin": [
               "accessibility-text"
             ],
+            "aarch64-apple-ios": [
+              "accessibility-text",
+              "wgpu-30"
+            ],
+            "aarch64-apple-ios-sim": [
+              "accessibility-text",
+              "wgpu-30"
+            ],
             "aarch64-unknown-linux-gnu": [
               "accessibility-text"
             ],
@@ -22118,6 +22430,28 @@
               {
                 "id": "accesskit 0.25.2",
                 "target": "accesskit"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "accesskit 0.25.2",
+                "target": "accesskit"
+              },
+              {
+                "alias": "wgpu_30",
+                "id": "wgpu 30.0.1",
+                "target": "wgpu"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "accesskit 0.25.2",
+                "target": "accesskit"
+              },
+              {
+                "alias": "wgpu_30",
+                "id": "wgpu 30.0.1",
+                "target": "wgpu"
               }
             ],
             "aarch64-unknown-linux-gnu": [
@@ -22385,6 +22719,25 @@
         ]
       },
       "common_attrs": {
+        "crate_features": {
+          "common": [],
+          "selects": {
+            "aarch64-apple-ios": [
+              "default",
+              "softbuffer",
+              "wayland",
+              "wgpu-30",
+              "x11"
+            ],
+            "aarch64-apple-ios-sim": [
+              "default",
+              "softbuffer",
+              "wayland",
+              "wgpu-30",
+              "x11"
+            ]
+          }
+        },
         "deps": {
           "common": [
             {
@@ -22441,10 +22794,48 @@
             }
           ],
           "selects": {
+            "aarch64-apple-ios": [
+              {
+                "id": "softbuffer 0.4.8",
+                "target": "softbuffer"
+              },
+              {
+                "id": "spin_on 0.1.1",
+                "target": "spin_on"
+              },
+              {
+                "alias": "wgpu_30",
+                "id": "wgpu 30.0.1",
+                "target": "wgpu"
+              },
+              {
+                "alias": "wgpu_hal_30",
+                "id": "wgpu-hal 30.0.1",
+                "target": "wgpu_hal"
+              }
+            ],
             "aarch64-apple-ios-sim": [
               {
                 "id": "objc2 0.6.5",
                 "target": "objc2"
+              },
+              {
+                "id": "softbuffer 0.4.8",
+                "target": "softbuffer"
+              },
+              {
+                "id": "spin_on 0.1.1",
+                "target": "spin_on"
+              },
+              {
+                "alias": "wgpu_30",
+                "id": "wgpu 30.0.1",
+                "target": "wgpu"
+              },
+              {
+                "alias": "wgpu_hal_30",
+                "id": "wgpu-hal 30.0.1",
+                "target": "wgpu_hal"
               }
             ],
             "cfg(any(not(target_vendor = \"apple\"), target_os = \"macos\"))": [
@@ -25933,6 +26324,26 @@
                 "target": "libloading"
               }
             ],
+            "aarch64-apple-ios": [
+              {
+                "id": "java-locator 0.1.9",
+                "target": "java_locator"
+              },
+              {
+                "id": "libloading 0.8.9",
+                "target": "libloading"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "java-locator 0.1.9",
+                "target": "java_locator"
+              },
+              {
+                "id": "libloading 0.8.9",
+                "target": "libloading"
+              }
+            ],
             "aarch64-unknown-linux-gnu": [
               {
                 "id": "java-locator 0.1.9",
@@ -26470,6 +26881,18 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "apple-native-keyring-store 1.0.2",
+                "target": "apple_native_keyring_store"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "apple-native-keyring-store 1.0.2",
+                "target": "apple_native_keyring_store"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "apple-native-keyring-store 1.0.2",
                 "target": "apple_native_keyring_store"
@@ -29252,6 +29675,14 @@
             "os-poll"
           ],
           "selects": {
+            "aarch64-apple-ios": [
+              "default",
+              "log"
+            ],
+            "aarch64-apple-ios-sim": [
+              "default",
+              "log"
+            ],
             "aarch64-linux-android": [
               "default",
               "log"
@@ -29273,6 +29704,18 @@
         "deps": {
           "common": [],
           "selects": {
+            "aarch64-apple-ios": [
+              {
+                "id": "log 0.4.34",
+                "target": "log"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "log 0.4.34",
+                "target": "log"
+              }
+            ],
             "aarch64-linux-android": [
               {
                 "id": "log 0.4.34",
@@ -29664,6 +30107,10 @@
               "target": "pulldown_cmark"
             },
             {
+              "id": "qrcode 0.14.1",
+              "target": "qrcode"
+            },
+            {
               "id": "quote 1.0.47",
               "target": "quote"
             },
@@ -29800,6 +30247,10 @@
               "target": "vergen"
             },
             {
+              "id": "wasmtime 49.0.4",
+              "target": "wasmtime"
+            },
+            {
               "id": "whoami 2.1.3",
               "target": "whoami"
             },
@@ -29825,6 +30276,12 @@
               {
                 "id": "wry 0.54.4",
                 "target": "wry"
+              }
+            ],
+            "cfg(target_os = \"ios\")": [
+              {
+                "id": "apple-native-keyring-store 1.0.2",
+                "target": "apple_native_keyring_store"
               }
             ],
             "cfg(target_os = \"linux\")": [
@@ -30068,6 +30525,11 @@
         ]
       },
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "msl-out",
+          "wgsl-in"
+        ],
         "deps": [
           {
             "id": "arrayvec 0.7.8",
@@ -30128,6 +30590,10 @@
           {
             "id": "thiserror 2.0.21",
             "target": "thiserror"
+          },
+          {
+            "id": "unicode-ident 1.0.27",
+            "target": "unicode_ident"
           }
         ],
         "edition": "2021",
@@ -31824,85 +32290,159 @@
     },
     "objc2-app-kit 0.3.2": {
       "common_attrs": {
-        "crate_features": [
-          "NSAccessibilityProtocols",
-          "NSAlert",
-          "NSAnimation",
-          "NSAppearance",
-          "NSApplication",
-          "NSAttributedString",
-          "NSButton",
-          "NSCell",
-          "NSColor",
-          "NSControl",
-          "NSDragging",
-          "NSEvent",
-          "NSGraphics",
-          "NSImage",
-          "NSMenu",
-          "NSMenuItem",
-          "NSOpenGL",
-          "NSOpenGLView",
-          "NSOpenPanel",
-          "NSPanel",
-          "NSPasteboard",
-          "NSPasteboardItem",
-          "NSPopover",
-          "NSPrintInfo",
-          "NSPrintOperation",
-          "NSResponder",
-          "NSRunningApplication",
-          "NSSavePanel",
-          "NSScreen",
-          "NSStatusBar",
-          "NSStatusBarButton",
-          "NSStatusItem",
-          "NSTextFinder",
-          "NSTextView",
-          "NSUserActivity",
-          "NSUserInterfaceItemIdentification",
-          "NSUserInterfaceValidation",
-          "NSView",
-          "NSWindow",
-          "NSWorkspace",
-          "alloc",
-          "bitflags",
-          "block2",
-          "objc2-core-foundation",
-          "objc2-core-graphics",
-          "objc2-quartz-core",
-          "std"
-        ],
-        "deps": [
-          {
-            "id": "bitflags 2.13.2",
-            "target": "bitflags"
-          },
-          {
-            "id": "block2 0.6.2",
-            "target": "block2"
-          },
-          {
-            "id": "objc2 0.6.5",
-            "target": "objc2"
-          },
-          {
-            "id": "objc2-core-foundation 0.3.2",
-            "target": "objc2_core_foundation"
-          },
-          {
-            "id": "objc2-core-graphics 0.3.2",
-            "target": "objc2_core_graphics"
-          },
-          {
-            "id": "objc2-foundation 0.3.2",
-            "target": "objc2_foundation"
-          },
-          {
-            "id": "objc2-quartz-core 0.3.2",
-            "target": "objc2_quartz_core"
+        "crate_features": {
+          "common": [
+            "NSResponder",
+            "NSView",
+            "alloc",
+            "bitflags",
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "NSAccessibilityProtocols",
+              "NSAlert",
+              "NSAnimation",
+              "NSAppearance",
+              "NSApplication",
+              "NSAttributedString",
+              "NSButton",
+              "NSCell",
+              "NSColor",
+              "NSControl",
+              "NSDragging",
+              "NSEvent",
+              "NSGraphics",
+              "NSImage",
+              "NSMenu",
+              "NSMenuItem",
+              "NSOpenGL",
+              "NSOpenGLView",
+              "NSOpenPanel",
+              "NSPanel",
+              "NSPasteboard",
+              "NSPasteboardItem",
+              "NSPopover",
+              "NSPrintInfo",
+              "NSPrintOperation",
+              "NSRunningApplication",
+              "NSSavePanel",
+              "NSScreen",
+              "NSStatusBar",
+              "NSStatusBarButton",
+              "NSStatusItem",
+              "NSTextFinder",
+              "NSTextView",
+              "NSUserActivity",
+              "NSUserInterfaceItemIdentification",
+              "NSUserInterfaceValidation",
+              "NSWindow",
+              "NSWorkspace",
+              "block2",
+              "objc2-core-foundation",
+              "objc2-core-graphics",
+              "objc2-quartz-core"
+            ],
+            "x86_64-apple-darwin": [
+              "NSAccessibilityProtocols",
+              "NSAlert",
+              "NSAnimation",
+              "NSAppearance",
+              "NSApplication",
+              "NSAttributedString",
+              "NSButton",
+              "NSCell",
+              "NSColor",
+              "NSControl",
+              "NSDragging",
+              "NSEvent",
+              "NSGraphics",
+              "NSImage",
+              "NSMenu",
+              "NSMenuItem",
+              "NSOpenGL",
+              "NSOpenGLView",
+              "NSOpenPanel",
+              "NSPanel",
+              "NSPasteboard",
+              "NSPasteboardItem",
+              "NSPopover",
+              "NSPrintInfo",
+              "NSPrintOperation",
+              "NSRunningApplication",
+              "NSSavePanel",
+              "NSScreen",
+              "NSStatusBar",
+              "NSStatusBarButton",
+              "NSStatusItem",
+              "NSTextFinder",
+              "NSTextView",
+              "NSUserActivity",
+              "NSUserInterfaceItemIdentification",
+              "NSUserInterfaceValidation",
+              "NSWindow",
+              "NSWorkspace",
+              "block2",
+              "objc2-core-foundation",
+              "objc2-core-graphics",
+              "objc2-quartz-core"
+            ]
           }
-        ],
+        },
+        "deps": {
+          "common": [
+            {
+              "id": "bitflags 2.13.2",
+              "target": "bitflags"
+            },
+            {
+              "id": "objc2 0.6.5",
+              "target": "objc2"
+            },
+            {
+              "id": "objc2-foundation 0.3.2",
+              "target": "objc2_foundation"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "block2 0.6.2",
+                "target": "block2"
+              },
+              {
+                "id": "objc2-core-foundation 0.3.2",
+                "target": "objc2_core_foundation"
+              },
+              {
+                "id": "objc2-core-graphics 0.3.2",
+                "target": "objc2_core_graphics"
+              },
+              {
+                "id": "objc2-quartz-core 0.3.2",
+                "target": "objc2_quartz_core"
+              }
+            ],
+            "x86_64-apple-darwin": [
+              {
+                "id": "block2 0.6.2",
+                "target": "block2"
+              },
+              {
+                "id": "objc2-core-foundation 0.3.2",
+                "target": "objc2_core_foundation"
+              },
+              {
+                "id": "objc2-core-graphics 0.3.2",
+                "target": "objc2_core_graphics"
+              },
+              {
+                "id": "objc2-quartz-core 0.3.2",
+                "target": "objc2_quartz_core"
+              }
+            ]
+          }
+        },
         "edition": "2021"
       },
       "library_target_name": "objc2_app_kit",
@@ -32008,7 +32548,18 @@
     },
     "objc2-avf-audio 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "AVAudioSession",
+          "AVAudioSessionTypes",
+          "alloc",
+          "bitflags",
+          "std"
+        ],
         "deps": [
+          {
+            "id": "bitflags 2.13.2",
+            "target": "bitflags"
+          },
           {
             "id": "objc2 0.6.5",
             "target": "objc2"
@@ -32084,7 +32635,18 @@
     },
     "objc2-cloud-kit 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "CKContainer",
+          "CKRecord",
+          "CKShare",
+          "CKShareMetadata",
+          "bitflags"
+        ],
         "deps": [
+          {
+            "id": "bitflags 2.13.2",
+            "target": "bitflags"
+          },
           {
             "id": "objc2 0.6.5",
             "target": "objc2"
@@ -32299,6 +32861,10 @@
     },
     "objc2-core-data 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "NSManagedObjectContext",
+          "NSManagedObjectModel"
+        ],
         "deps": [
           {
             "id": "objc2 0.6.5",
@@ -32445,21 +33011,31 @@
     },
     "objc2-core-graphics 0.3.2": {
       "common_attrs": {
-        "crate_features": [
-          "CGColor",
-          "CGColorSpace",
-          "CGContext",
-          "CGDataProvider",
-          "CGDirectDisplay",
-          "CGEventTypes",
-          "CGFont",
-          "CGImage",
-          "CGPath",
-          "alloc",
-          "bitflags",
-          "objc2",
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "CGColor",
+            "CGColorSpace",
+            "CGContext",
+            "CGDataProvider",
+            "CGFont",
+            "CGImage",
+            "CGPath",
+            "alloc",
+            "bitflags",
+            "objc2",
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "CGDirectDisplay",
+              "CGEventTypes"
+            ],
+            "x86_64-apple-darwin": [
+              "CGDirectDisplay",
+              "CGEventTypes"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "bitflags 2.13.2",
@@ -32540,6 +33116,10 @@
     },
     "objc2-core-image 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "CIColor",
+          "CIImage"
+        ],
         "deps": [
           {
             "id": "objc2 0.6.5",
@@ -32616,6 +33196,9 @@
     },
     "objc2-core-location 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "CLRegion"
+        ],
         "deps": [
           {
             "id": "objc2 0.6.5",
@@ -32700,22 +33283,48 @@
     },
     "objc2-core-text 0.3.2": {
       "common_attrs": {
-        "crate_features": [
-          "CTFont",
-          "CTFontCollection",
-          "CTFontDescriptor",
-          "bitflags"
-        ],
-        "deps": [
-          {
-            "id": "bitflags 2.13.2",
-            "target": "bitflags"
-          },
-          {
-            "id": "objc2-core-foundation 0.3.2",
-            "target": "objc2_core_foundation"
+        "crate_features": {
+          "common": [
+            "CTFont",
+            "CTFontCollection",
+            "CTFontDescriptor",
+            "bitflags"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "objc2"
+            ],
+            "aarch64-apple-ios-sim": [
+              "objc2"
+            ]
           }
-        ],
+        },
+        "deps": {
+          "common": [
+            {
+              "id": "bitflags 2.13.2",
+              "target": "bitflags"
+            },
+            {
+              "id": "objc2-core-foundation 0.3.2",
+              "target": "objc2_core_foundation"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              {
+                "id": "objc2 0.6.5",
+                "target": "objc2"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "objc2 0.6.5",
+                "target": "objc2"
+              }
+            ]
+          }
+        },
         "edition": "2021"
       },
       "library_target_name": "objc2_core_text",
@@ -32823,48 +33432,80 @@
     },
     "objc2-foundation 0.2.2": {
       "common_attrs": {
-        "crate_features": [
-          "NSArray",
-          "NSAttributedString",
-          "NSBundle",
-          "NSCoder",
-          "NSData",
-          "NSDate",
-          "NSDictionary",
-          "NSDistributedNotificationCenter",
-          "NSEnumerator",
-          "NSError",
-          "NSException",
-          "NSFileWrapper",
-          "NSFormatter",
-          "NSGeometry",
-          "NSItemProvider",
-          "NSKeyValueObserving",
-          "NSLocale",
-          "NSNotification",
-          "NSObjCRuntime",
-          "NSObject",
-          "NSPathUtilities",
-          "NSProcessInfo",
-          "NSRange",
-          "NSRunLoop",
-          "NSScriptCommand",
-          "NSScriptStandardSuiteCommands",
-          "NSSet",
-          "NSString",
-          "NSThread",
-          "NSURL",
-          "NSUndoManager",
-          "NSUserActivity",
-          "NSValue",
-          "NSZone",
-          "alloc",
-          "bitflags",
-          "block2",
-          "default",
-          "dispatch",
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "NSArray",
+            "NSAttributedString",
+            "NSBundle",
+            "NSCoder",
+            "NSData",
+            "NSDate",
+            "NSDictionary",
+            "NSEnumerator",
+            "NSError",
+            "NSGeometry",
+            "NSNotification",
+            "NSObjCRuntime",
+            "NSObject",
+            "NSProcessInfo",
+            "NSRange",
+            "NSSet",
+            "NSString",
+            "NSThread",
+            "NSURL",
+            "NSUndoManager",
+            "NSUserActivity",
+            "NSValue",
+            "alloc",
+            "bitflags",
+            "block2",
+            "default",
+            "dispatch",
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "NSDistributedNotificationCenter",
+              "NSException",
+              "NSFileWrapper",
+              "NSFormatter",
+              "NSItemProvider",
+              "NSKeyValueObserving",
+              "NSLocale",
+              "NSPathUtilities",
+              "NSRunLoop",
+              "NSScriptCommand",
+              "NSScriptStandardSuiteCommands",
+              "NSZone"
+            ],
+            "aarch64-apple-ios": [
+              "NSExtensionContext",
+              "NSExtensionRequestHandling",
+              "NSOperation",
+              "NSUUID"
+            ],
+            "aarch64-apple-ios-sim": [
+              "NSExtensionContext",
+              "NSExtensionRequestHandling",
+              "NSOperation",
+              "NSUUID"
+            ],
+            "x86_64-apple-darwin": [
+              "NSDistributedNotificationCenter",
+              "NSException",
+              "NSFileWrapper",
+              "NSFormatter",
+              "NSItemProvider",
+              "NSKeyValueObserving",
+              "NSLocale",
+              "NSPathUtilities",
+              "NSRunLoop",
+              "NSScriptCommand",
+              "NSScriptStandardSuiteCommands",
+              "NSZone"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "bitflags 2.13.2",
@@ -33241,7 +33882,57 @@
     },
     "objc2-metal 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "MTLAccelerationStructure",
+          "MTLAccelerationStructureCommandEncoder",
+          "MTLAccelerationStructureTypes",
+          "MTLAllocation",
+          "MTLArgument",
+          "MTLBlitCommandEncoder",
+          "MTLBlitPass",
+          "MTLBuffer",
+          "MTLCaptureManager",
+          "MTLCaptureScope",
+          "MTLCommandBuffer",
+          "MTLCommandEncoder",
+          "MTLCommandQueue",
+          "MTLComputeCommandEncoder",
+          "MTLComputePass",
+          "MTLComputePipeline",
+          "MTLCounters",
+          "MTLDataType",
+          "MTLDepthStencil",
+          "MTLDevice",
+          "MTLDrawable",
+          "MTLEvent",
+          "MTLGPUAddress",
+          "MTLLibrary",
+          "MTLPipeline",
+          "MTLPixelFormat",
+          "MTLRenderCommandEncoder",
+          "MTLRenderPass",
+          "MTLRenderPipeline",
+          "MTLResidencySet",
+          "MTLResource",
+          "MTLSampler",
+          "MTLStageInputOutputDescriptor",
+          "MTLTexture",
+          "MTLTypes",
+          "MTLVertexDescriptor",
+          "alloc",
+          "bitflags",
+          "block2",
+          "std"
+        ],
         "deps": [
+          {
+            "id": "bitflags 2.13.2",
+            "target": "bitflags"
+          },
+          {
+            "id": "block2 0.6.2",
+            "target": "block2"
+          },
           {
             "id": "objc2 0.6.5",
             "target": "objc2"
@@ -33317,36 +34008,84 @@
     },
     "objc2-quartz-core 0.3.2": {
       "common_attrs": {
-        "crate_features": [
-          "CADisplayLink",
-          "CALayer",
-          "CAMediaTiming",
-          "CAMediaTimingFunction",
-          "CAOpenGLLayer",
-          "CATransaction",
-          "alloc",
-          "bitflags",
-          "objc2-core-foundation",
-          "std"
-        ],
-        "deps": [
-          {
-            "id": "bitflags 2.13.2",
-            "target": "bitflags"
-          },
-          {
-            "id": "objc2 0.6.5",
-            "target": "objc2"
-          },
-          {
-            "id": "objc2-core-foundation 0.3.2",
-            "target": "objc2_core_foundation"
-          },
-          {
-            "id": "objc2-foundation 0.3.2",
-            "target": "objc2_foundation"
+        "crate_features": {
+          "common": [
+            "CADisplayLink",
+            "CALayer",
+            "CAMediaTiming",
+            "CATransaction",
+            "alloc",
+            "bitflags",
+            "objc2-core-foundation",
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "CAMediaTimingFunction",
+              "CAOpenGLLayer"
+            ],
+            "aarch64-apple-ios": [
+              "CAFrameRateRange",
+              "CAMetalLayer",
+              "CATransform3D",
+              "objc2-core-graphics",
+              "objc2-metal"
+            ],
+            "aarch64-apple-ios-sim": [
+              "CAFrameRateRange",
+              "CAMetalLayer",
+              "CATransform3D",
+              "objc2-core-graphics",
+              "objc2-metal"
+            ],
+            "x86_64-apple-darwin": [
+              "CAMediaTimingFunction",
+              "CAOpenGLLayer"
+            ]
           }
-        ],
+        },
+        "deps": {
+          "common": [
+            {
+              "id": "bitflags 2.13.2",
+              "target": "bitflags"
+            },
+            {
+              "id": "objc2 0.6.5",
+              "target": "objc2"
+            },
+            {
+              "id": "objc2-core-foundation 0.3.2",
+              "target": "objc2_core_foundation"
+            },
+            {
+              "id": "objc2-foundation 0.3.2",
+              "target": "objc2_foundation"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              {
+                "id": "objc2-core-graphics 0.3.2",
+                "target": "objc2_core_graphics"
+              },
+              {
+                "id": "objc2-metal 0.3.2",
+                "target": "objc2_metal"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "objc2-core-graphics 0.3.2",
+                "target": "objc2_core_graphics"
+              },
+              {
+                "id": "objc2-metal 0.3.2",
+                "target": "objc2_metal"
+              }
+            ]
+          }
+        },
         "edition": "2021"
       },
       "library_target_name": "objc2_quartz_core",
@@ -33525,7 +34264,42 @@
     },
     "objc2-ui-kit 0.2.2": {
       "common_attrs": {
+        "crate_features": [
+          "UIAccessibility",
+          "UIAccessibilityConstants",
+          "UIAccessibilityContainer",
+          "UIAccessibilityElement",
+          "UIAccessibilityIdentification",
+          "UIApplication",
+          "UIDevice",
+          "UIEvent",
+          "UIGeometry",
+          "UIGestureRecognizer",
+          "UIOrientation",
+          "UIPanGestureRecognizer",
+          "UIPinchGestureRecognizer",
+          "UIResponder",
+          "UIRotationGestureRecognizer",
+          "UIScreen",
+          "UIScreenMode",
+          "UITapGestureRecognizer",
+          "UITextInput",
+          "UITextInputTraits",
+          "UITouch",
+          "UITraitCollection",
+          "UIView",
+          "UIViewController",
+          "UIWindow",
+          "alloc",
+          "bitflags",
+          "default",
+          "std"
+        ],
         "deps": [
+          {
+            "id": "bitflags 2.13.2",
+            "target": "bitflags"
+          },
           {
             "id": "objc2 0.5.3",
             "target": "objc2"
@@ -33562,14 +34336,514 @@
     },
     "objc2-ui-kit 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "DocumentManager",
+          "NSAdaptiveImageGlyph",
+          "NSAttributedString",
+          "NSDataAsset",
+          "NSDiffableDataSourceSectionSnapshot",
+          "NSFileProviderExtension",
+          "NSIndexPath_UIKitAdditions",
+          "NSItemProvider_UIKitAdditions",
+          "NSLayoutAnchor",
+          "NSLayoutConstraint",
+          "NSLayoutManager",
+          "NSParagraphStyle",
+          "NSShadow",
+          "NSStringDrawing",
+          "NSText",
+          "NSTextAttachment",
+          "NSTextContainer",
+          "NSTextContentManager",
+          "NSTextElement",
+          "NSTextLayoutFragment",
+          "NSTextLayoutManager",
+          "NSTextLineFragment",
+          "NSTextList",
+          "NSTextListElement",
+          "NSTextRange",
+          "NSTextSelection",
+          "NSTextSelectionNavigation",
+          "NSTextStorage",
+          "NSTextViewportLayoutController",
+          "NSToolbar_UIKitAdditions",
+          "NSTouchBar_UIKitAdditions",
+          "NSUserActivity_NSItemProvider",
+          "PrintKitUI",
+          "ShareSheet",
+          "UIAccelerometer",
+          "UIAccessibility",
+          "UIAccessibilityAdditions",
+          "UIAccessibilityConstants",
+          "UIAccessibilityContainer",
+          "UIAccessibilityContentSizeCategoryImageAdjusting",
+          "UIAccessibilityCustomAction",
+          "UIAccessibilityCustomRotor",
+          "UIAccessibilityElement",
+          "UIAccessibilityIdentification",
+          "UIAccessibilityLocationDescriptor",
+          "UIAccessibilityZoom",
+          "UIAction",
+          "UIActionSheet",
+          "UIActivity",
+          "UIActivityCollaborationModeRestriction",
+          "UIActivityIndicatorView",
+          "UIActivityItemProvider",
+          "UIActivityItemsConfiguration",
+          "UIActivityItemsConfigurationReading",
+          "UIActivityItemsConfigurationReading_ShareSheet",
+          "UIActivityViewController",
+          "UIAlert",
+          "UIAlertController",
+          "UIAlertView",
+          "UIAppearance",
+          "UIApplication",
+          "UIApplicationShortcutItem",
+          "UIAttachmentBehavior",
+          "UIBackgroundConfiguration",
+          "UIBackgroundExtensionView",
+          "UIBandSelectionInteraction",
+          "UIBarAppearance",
+          "UIBarButtonItem",
+          "UIBarButtonItemAppearance",
+          "UIBarButtonItemBadge",
+          "UIBarButtonItemGroup",
+          "UIBarCommon",
+          "UIBarItem",
+          "UIBehavioralStyle",
+          "UIBezierPath",
+          "UIBlurEffect",
+          "UIButton",
+          "UIButtonConfiguration",
+          "UICalendarSelection",
+          "UICalendarSelectionMultiDate",
+          "UICalendarSelectionSingleDate",
+          "UICalendarSelectionWeekOfYear",
+          "UICalendarView",
+          "UICalendarViewDecoration",
+          "UICanvasFeedbackGenerator",
+          "UICellAccessory",
+          "UICellConfigurationState",
+          "UICloudSharingController",
+          "UICollectionLayoutList",
+          "UICollectionView",
+          "UICollectionViewCell",
+          "UICollectionViewCompositionalLayout",
+          "UICollectionViewController",
+          "UICollectionViewFlowLayout",
+          "UICollectionViewItemRegistration",
+          "UICollectionViewLayout",
+          "UICollectionViewListCell",
+          "UICollectionViewTransitionLayout",
+          "UICollectionViewUpdateItem",
+          "UICollisionBehavior",
+          "UIColor",
+          "UIColorPickerViewController",
+          "UIColorWell",
+          "UICommand",
+          "UIConfigurationColorTransformer",
+          "UIConfigurationState",
+          "UIContentConfiguration",
+          "UIContentSizeCategory",
+          "UIContentSizeCategoryAdjusting",
+          "UIContentUnavailableButtonProperties",
+          "UIContentUnavailableConfiguration",
+          "UIContentUnavailableConfigurationState",
+          "UIContentUnavailableImageProperties",
+          "UIContentUnavailableTextProperties",
+          "UIContentUnavailableView",
+          "UIContextMenuConfiguration",
+          "UIContextMenuInteraction",
+          "UIContextMenuSystem",
+          "UIContextualAction",
+          "UIControl",
+          "UIConversationContext",
+          "UIConversationEntry",
+          "UICornerConfiguration",
+          "UICornerRadius",
+          "UIDataDetectors",
+          "UIDataSourceTranslating",
+          "UIDatePicker",
+          "UIDeferredMenuElement",
+          "UIDevice",
+          "UIDiffableDataSource",
+          "UIDocument",
+          "UIDocumentBrowserAction",
+          "UIDocumentBrowserViewController",
+          "UIDocumentInteractionController",
+          "UIDocumentMenuViewController",
+          "UIDocumentPickerExtensionViewController",
+          "UIDocumentPickerViewController",
+          "UIDocumentProperties",
+          "UIDocumentViewController",
+          "UIDocumentViewControllerLaunchOptions",
+          "UIDragInteraction",
+          "UIDragItem",
+          "UIDragPreview",
+          "UIDragPreviewParameters",
+          "UIDragSession",
+          "UIDropInteraction",
+          "UIDynamicAnimator",
+          "UIDynamicBehavior",
+          "UIDynamicItemBehavior",
+          "UIEditMenuInteraction",
+          "UIEvent",
+          "UIEventAttribution",
+          "UIEventAttributionView",
+          "UIFeedbackGenerator",
+          "UIFieldBehavior",
+          "UIFindInteraction",
+          "UIFindSession",
+          "UIFocus",
+          "UIFocusAnimationCoordinator",
+          "UIFocusDebugger",
+          "UIFocusDefines",
+          "UIFocusEffect",
+          "UIFocusGuide",
+          "UIFocusMovementHint",
+          "UIFocusSystem",
+          "UIFocusSystem_UIKitAdditions",
+          "UIFocusUpdateContext_UIKitAdditions",
+          "UIFont",
+          "UIFontDescriptor",
+          "UIFontMetrics",
+          "UIFontPickerViewController",
+          "UIFontPickerViewControllerConfiguration",
+          "UIFoundation",
+          "UIGeometry",
+          "UIGestureRecognizer",
+          "UIGestureRecognizerSubclass",
+          "UIGlassEffect",
+          "UIGraphics",
+          "UIGraphicsImageRenderer",
+          "UIGraphicsPDFRenderer",
+          "UIGraphicsRenderer",
+          "UIGraphicsRendererSubclass",
+          "UIGravityBehavior",
+          "UIGuidedAccess",
+          "UIGuidedAccessRestrictions",
+          "UIHoverEffect",
+          "UIHoverEffectLayer",
+          "UIHoverGestureRecognizer",
+          "UIHoverStyle",
+          "UIImage",
+          "UIImageAsset",
+          "UIImageConfiguration",
+          "UIImagePickerController",
+          "UIImageReader",
+          "UIImageSymbolConfiguration",
+          "UIImageView",
+          "UIImpactFeedbackGenerator",
+          "UIIndirectScribbleInteraction",
+          "UIInputSuggestion",
+          "UIInputView",
+          "UIInputViewController",
+          "UIInteraction",
+          "UIInterface",
+          "UIKey",
+          "UIKeyCommand",
+          "UIKeyConstants",
+          "UIKeyboardLayoutGuide",
+          "UIKitCore",
+          "UIKitDefines",
+          "UILabel",
+          "UILargeContentViewer",
+          "UILayoutGuide",
+          "UILetterformAwareAdjusting",
+          "UILexicon",
+          "UIListContentConfiguration",
+          "UIListContentImageProperties",
+          "UIListContentTextProperties",
+          "UIListSeparatorConfiguration",
+          "UILocalNotification",
+          "UILocalizedIndexedCollation",
+          "UILongPressGestureRecognizer",
+          "UIMailConversationContext",
+          "UIMailConversationEntry",
+          "UIMainMenuSystem",
+          "UIManagedDocument",
+          "UIMenu",
+          "UIMenuBuilder",
+          "UIMenuController",
+          "UIMenuDisplayPreferences",
+          "UIMenuElement",
+          "UIMenuLeaf",
+          "UIMenuSystem",
+          "UIMessageConversationContext",
+          "UIMessageConversationEntry",
+          "UIMotionEffect",
+          "UINavigationBar",
+          "UINavigationBarAppearance",
+          "UINavigationController",
+          "UINavigationItem",
+          "UINib",
+          "UINibDeclarations",
+          "UINibLoading",
+          "UINotificationFeedbackGenerator",
+          "UIOpenURLContext",
+          "UIOrientation",
+          "UIPageControl",
+          "UIPageControlProgress",
+          "UIPageViewController",
+          "UIPanGestureRecognizer",
+          "UIPasteConfiguration",
+          "UIPasteConfigurationSupporting",
+          "UIPasteControl",
+          "UIPasteboard",
+          "UIPencilInteraction",
+          "UIPickerView",
+          "UIPinchGestureRecognizer",
+          "UIPointerAccessory",
+          "UIPointerInteraction",
+          "UIPointerLockState",
+          "UIPointerRegion",
+          "UIPointerStyle",
+          "UIPopoverBackgroundView",
+          "UIPopoverController",
+          "UIPopoverPresentationController",
+          "UIPopoverPresentationControllerSourceItem",
+          "UIPopoverSupport",
+          "UIPresentationController",
+          "UIPress",
+          "UIPressesEvent",
+          "UIPreviewInteraction",
+          "UIPreviewParameters",
+          "UIPrintError",
+          "UIPrintFormatter",
+          "UIPrintInfo",
+          "UIPrintInteractionController",
+          "UIPrintPageRenderer",
+          "UIPrintPaper",
+          "UIPrintServiceExtension",
+          "UIPrinter",
+          "UIPrinterPickerController",
+          "UIProgressView",
+          "UIPushBehavior",
+          "UIReferenceLibraryViewController",
+          "UIRefreshControl",
+          "UIRegion",
+          "UIResponder",
+          "UIResponder_UIActivityItemsConfiguration",
+          "UIRotationGestureRecognizer",
+          "UIScene",
+          "UISceneActivationConditions",
+          "UISceneConfiguration",
+          "UISceneDefinitions",
+          "UISceneDestructionCondition",
+          "UISceneEnhancedStateRestoration",
+          "UISceneOptions",
+          "UISceneSession",
+          "UISceneSessionActivationRequest",
+          "UISceneSizeRestrictions",
+          "UISceneSystemProtectionManager",
+          "UISceneWindowingBehaviors",
+          "UISceneWindowingControlStyle",
+          "UIScene_AVAudioSession",
+          "UIScreen",
+          "UIScreenEdgePanGestureRecognizer",
+          "UIScreenMode",
+          "UIScreenshotService",
+          "UIScribbleInteraction",
+          "UIScrollEdgeElementContainerInteraction",
+          "UIScrollView",
+          "UISearchBar",
+          "UISearchContainerViewController",
+          "UISearchController",
+          "UISearchDisplayController",
+          "UISearchSuggestion",
+          "UISearchTab",
+          "UISearchTextField",
+          "UISegmentedControl",
+          "UISelectionFeedbackGenerator",
+          "UIShadowProperties",
+          "UIShape",
+          "UISheetPresentationController",
+          "UISlider",
+          "UISliderTrackConfiguration",
+          "UISmartReplySuggestion",
+          "UISnapBehavior",
+          "UISplitViewController",
+          "UISplitViewControllerLayoutEnvironment",
+          "UISpringLoadedInteraction",
+          "UISpringLoadedInteractionSupporting",
+          "UIStackView",
+          "UIStandardTextCursorView",
+          "UIStateRestoration",
+          "UIStatusBarManager",
+          "UIStepper",
+          "UIStoryboard",
+          "UIStoryboardPopoverSegue",
+          "UIStoryboardSegue",
+          "UIStringDrawing",
+          "UISwipeActionsConfiguration",
+          "UISwipeGestureRecognizer",
+          "UISwitch",
+          "UISymbolContentTransition",
+          "UISymbolEffectCompletion",
+          "UITab",
+          "UITabAccessory",
+          "UITabBar",
+          "UITabBarAppearance",
+          "UITabBarController",
+          "UITabBarControllerSidebar",
+          "UITabBarItem",
+          "UITabGroup",
+          "UITabSidebarItem",
+          "UITableView",
+          "UITableViewCell",
+          "UITableViewController",
+          "UITableViewHeaderFooterView",
+          "UITapGestureRecognizer",
+          "UITargetedDragPreview",
+          "UITargetedPreview",
+          "UITextChecker",
+          "UITextCursorDropPositionAnimator",
+          "UITextCursorView",
+          "UITextDragPreviewRenderer",
+          "UITextDragURLPreviews",
+          "UITextDragging",
+          "UITextDropProposal",
+          "UITextDropping",
+          "UITextField",
+          "UITextFormattingCoordinator",
+          "UITextFormattingViewController",
+          "UITextFormattingViewControllerChangeValue",
+          "UITextFormattingViewControllerComponent",
+          "UITextFormattingViewControllerConfiguration",
+          "UITextFormattingViewControllerFormattingDescriptor",
+          "UITextFormattingViewControllerFormattingStyle",
+          "UITextInput",
+          "UITextInputContext",
+          "UITextInputTraits",
+          "UITextInteraction",
+          "UITextItem",
+          "UITextItemInteraction",
+          "UITextLoupeSession",
+          "UITextPasteConfigurationSupporting",
+          "UITextPasteDelegate",
+          "UITextSearching",
+          "UITextSelectionDisplayInteraction",
+          "UITextSelectionHandleView",
+          "UITextSelectionHighlightView",
+          "UITextView",
+          "UITimingCurveProvider",
+          "UITimingParameters",
+          "UIToolTipInteraction",
+          "UIToolbar",
+          "UIToolbarAppearance",
+          "UITouch",
+          "UITrackingLayoutGuide",
+          "UITrait",
+          "UITraitCollection",
+          "UITraitListEnvironment",
+          "UIUpdateActionPhase",
+          "UIUpdateInfo",
+          "UIUpdateLink",
+          "UIUserActivity",
+          "UIUserNotificationSettings",
+          "UIVibrancyEffect",
+          "UIVideoEditorController",
+          "UIView",
+          "UIViewAnimating",
+          "UIViewConfigurationState",
+          "UIViewController",
+          "UIViewControllerTransition",
+          "UIViewControllerTransitionCoordinator",
+          "UIViewControllerTransitioning",
+          "UIViewLayoutRegion",
+          "UIViewPropertyAnimator",
+          "UIVisualEffect",
+          "UIVisualEffectView",
+          "UIWebView",
+          "UIWindow",
+          "UIWindowScene",
+          "UIWindowSceneActivationAction",
+          "UIWindowSceneActivationConfiguration",
+          "UIWindowSceneActivationInteraction",
+          "UIWindowSceneActivationRequestOptions",
+          "UIWindowSceneDragInteraction",
+          "UIWindowSceneGeometry",
+          "UIWindowSceneGeometryPreferences",
+          "UIWindowSceneGeometryPreferencesIOS",
+          "UIWindowSceneGeometryPreferencesMac",
+          "UIWindowSceneGeometryPreferencesVision",
+          "UIWindowScenePlacement",
+          "UIWindowSceneProminentPlacement",
+          "UIWindowScenePushPlacement",
+          "UIWindowSceneReplacePlacement",
+          "UIWindowSceneStandardPlacement",
+          "UIWritingToolsCoordinator",
+          "UIWritingToolsCoordinatorAnimationParameters",
+          "UIWritingToolsCoordinatorContext",
+          "UIZoomTransitionOptions",
+          "UNNotificationResponse_UIKitAdditions",
+          "alloc",
+          "bitflags",
+          "block2",
+          "default",
+          "objc2-cloud-kit",
+          "objc2-core-data",
+          "objc2-core-foundation",
+          "objc2-core-graphics",
+          "objc2-core-image",
+          "objc2-core-location",
+          "objc2-core-text",
+          "objc2-quartz-core",
+          "objc2-user-notifications",
+          "std"
+        ],
         "deps": [
+          {
+            "id": "bitflags 2.13.2",
+            "target": "bitflags"
+          },
+          {
+            "id": "block2 0.6.2",
+            "target": "block2"
+          },
           {
             "id": "objc2 0.6.5",
             "target": "objc2"
           },
           {
+            "id": "objc2-cloud-kit 0.3.2",
+            "target": "objc2_cloud_kit"
+          },
+          {
+            "id": "objc2-core-data 0.3.2",
+            "target": "objc2_core_data"
+          },
+          {
+            "id": "objc2-core-foundation 0.3.2",
+            "target": "objc2_core_foundation"
+          },
+          {
+            "id": "objc2-core-graphics 0.3.2",
+            "target": "objc2_core_graphics"
+          },
+          {
+            "id": "objc2-core-image 0.3.2",
+            "target": "objc2_core_image"
+          },
+          {
+            "id": "objc2-core-location 0.3.2",
+            "target": "objc2_core_location"
+          },
+          {
+            "id": "objc2-core-text 0.3.2",
+            "target": "objc2_core_text"
+          },
+          {
             "id": "objc2-foundation 0.3.2",
             "target": "objc2_foundation"
+          },
+          {
+            "id": "objc2-quartz-core 0.3.2",
+            "target": "objc2_quartz_core"
+          },
+          {
+            "id": "objc2-user-notifications 0.3.2",
+            "target": "objc2_user_notifications"
           }
         ],
         "edition": "2021"
@@ -33675,6 +34949,9 @@
     },
     "objc2-user-notifications 0.3.2": {
       "common_attrs": {
+        "crate_features": [
+          "UNNotificationResponse"
+        ],
         "deps": [
           {
             "id": "objc2 0.6.5",
@@ -33745,32 +35022,44 @@
           "objc2-core-foundation",
           "std"
         ],
-        "deps": [
-          {
-            "id": "bitflags 2.13.2",
-            "target": "bitflags"
-          },
-          {
-            "id": "block2 0.6.2",
-            "target": "block2"
-          },
-          {
-            "id": "objc2 0.6.5",
-            "target": "objc2"
-          },
-          {
-            "id": "objc2-app-kit 0.3.2",
-            "target": "objc2_app_kit"
-          },
-          {
-            "id": "objc2-core-foundation 0.3.2",
-            "target": "objc2_core_foundation"
-          },
-          {
-            "id": "objc2-foundation 0.3.2",
-            "target": "objc2_foundation"
+        "deps": {
+          "common": [
+            {
+              "id": "bitflags 2.13.2",
+              "target": "bitflags"
+            },
+            {
+              "id": "block2 0.6.2",
+              "target": "block2"
+            },
+            {
+              "id": "objc2 0.6.5",
+              "target": "objc2"
+            },
+            {
+              "id": "objc2-core-foundation 0.3.2",
+              "target": "objc2_core_foundation"
+            },
+            {
+              "id": "objc2-foundation 0.3.2",
+              "target": "objc2_foundation"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "objc2-app-kit 0.3.2",
+                "target": "objc2_app_kit"
+              }
+            ],
+            "x86_64-apple-darwin": [
+              {
+                "id": "objc2-app-kit 0.3.2",
+                "target": "objc2_app_kit"
+              }
+            ]
           }
-        ],
+        },
         "edition": "2021"
       },
       "library_target_name": "objc2_web_kit",
@@ -39111,6 +40400,35 @@
       ],
       "version": "0.4.1"
     },
+    "qrcode 0.14.1": {
+      "common_attrs": {
+        "edition": "2021"
+      },
+      "library_target_name": "qrcode",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE.txt",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "qrcode",
+      "package_url": "https://github.com/kennytm/qrcode-rust",
+      "repository": {
+        "Http": {
+          "sha256": "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec",
+          "url": "https://static.crates.io/crates/qrcode/0.14.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "qrcode",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.1"
+    },
     "quick-error 2.0.1": {
       "common_attrs": {
         "edition": "2018"
@@ -39653,6 +40971,18 @@
                 "target": "libc"
               }
             ],
+            "aarch64-apple-ios": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
             "aarch64-linux-android": [
               {
                 "id": "libc 0.2.191",
@@ -39758,6 +41088,18 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "libc 0.2.191",
                 "target": "libc"
@@ -40494,6 +41836,11 @@
     },
     "raw-window-metal 1.1.0": {
       "common_attrs": {
+        "crate_features": [
+          "alloc",
+          "default",
+          "std"
+        ],
         "deps": {
           "common": [],
           "selects": {
@@ -40670,10 +42017,20 @@
     },
     "read-fonts 0.41.0": {
       "common_attrs": {
-        "crate_features": [
-          "experimental_font_api",
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "experimental_font_api",
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "default"
+            ],
+            "aarch64-apple-ios-sim": [
+              "default"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "bytemuck 1.25.2",
@@ -42897,6 +44254,24 @@
               "thread",
               "time"
             ],
+            "aarch64-apple-ios": [
+              "mm",
+              "param",
+              "pipe",
+              "process",
+              "termios",
+              "thread",
+              "time"
+            ],
+            "aarch64-apple-ios-sim": [
+              "mm",
+              "param",
+              "pipe",
+              "process",
+              "termios",
+              "thread",
+              "time"
+            ],
             "aarch64-linux-android": [
               "mm",
               "param",
@@ -42957,6 +44332,28 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "alias": "libc_errno",
+                "id": "errno 0.3.14",
+                "target": "errno"
+              },
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "alias": "libc_errno",
+                "id": "errno 0.3.14",
+                "target": "errno"
+              },
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "alias": "libc_errno",
                 "id": "errno 0.3.14",
@@ -43409,6 +44806,12 @@
             "FFMPEG_LINK_MODE": "static"
           },
           "selects": {
+            "aarch64-apple-ios": {
+              "BINDGEN_EXTRA_CLANG_ARGS": "--target=arm64-apple-ios17.0"
+            },
+            "aarch64-apple-ios-sim": {
+              "BINDGEN_EXTRA_CLANG_ARGS": "--target=arm64-apple-ios17.0-simulator"
+            },
             "aarch64-linux-android": {
               "BINDGEN_EXTRA_CLANG_ARGS": "--target=aarch64-linux-android23 --sysroot=$${pwd}/external/rules_android_ndk++android_ndk_repository_extension+androidndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot -D__float128=double -D__ssize_t=long -D__intptr_t=long"
             },
@@ -44024,12 +45427,22 @@
     },
     "security-framework 3.7.0": {
       "common_attrs": {
-        "crate_features": [
-          "OSX_10_14",
-          "alpn",
-          "default",
-          "session-tickets"
-        ],
+        "crate_features": {
+          "common": [
+            "OSX_10_14",
+            "alpn",
+            "default",
+            "session-tickets"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "OSX_10_15"
+            ],
+            "aarch64-apple-ios-sim": [
+              "OSX_10_15"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "bitflags 2.13.2",
@@ -44081,6 +45494,17 @@
     },
     "security-framework-sys 2.17.0": {
       "common_attrs": {
+        "crate_features": {
+          "common": [],
+          "selects": {
+            "aarch64-apple-ios": [
+              "OSX_10_15"
+            ],
+            "aarch64-apple-ios-sim": [
+              "OSX_10_15"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "core-foundation-sys 0.8.7",
@@ -45571,17 +46995,32 @@
         "links": "skia"
       },
       "common_attrs": {
-        "crate_features": [
-          "binary-cache",
-          "embed-icudtl",
-          "ganesh",
-          "gl",
-          "jpeg",
-          "jpeg-decode",
-          "jpeg-encode",
-          "pdf",
-          "vulkan"
-        ],
+        "crate_features": {
+          "common": [
+            "binary-cache",
+            "embed-icudtl",
+            "ganesh",
+            "gl",
+            "jpeg",
+            "jpeg-decode",
+            "jpeg-encode",
+            "pdf"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "metal"
+            ],
+            "aarch64-apple-ios-sim": [
+              "metal"
+            ],
+            "aarch64-linux-android": [
+              "vulkan"
+            ],
+            "x86_64-linux-android": [
+              "vulkan"
+            ]
+          }
+        },
         "edition": "2024",
         "extra_deps": [
           ":build_script_build"
@@ -45596,6 +47035,12 @@
       "package_url": "https://github.com/rust-skia/rust-skia",
       "repository": {
         "Http": {
+          "patch_args": [
+            "-p1"
+          ],
+          "patches": [
+            "@@//patches:skia_bindings_target_metal.patch"
+          ],
           "sha256": "3930c7f5e8d813364d74c3b17b227f3bb3a84504f93bb1f8c222d8fd5a7d9c6f",
           "url": "https://static.crates.io/crates/skia-bindings/0.157.0/download"
         }
@@ -45618,16 +47063,31 @@
     },
     "skia-safe 0.157.0": {
       "common_attrs": {
-        "crate_features": [
-          "binary-cache",
-          "default",
-          "embed-icudtl",
-          "ganesh",
-          "gl",
-          "jpeg",
-          "pdf",
-          "vulkan"
-        ],
+        "crate_features": {
+          "common": [
+            "binary-cache",
+            "default",
+            "embed-icudtl",
+            "ganesh",
+            "gl",
+            "jpeg",
+            "pdf"
+          ],
+          "selects": {
+            "aarch64-apple-ios": [
+              "metal"
+            ],
+            "aarch64-apple-ios-sim": [
+              "metal"
+            ],
+            "aarch64-linux-android": [
+              "vulkan"
+            ],
+            "x86_64-linux-android": [
+              "vulkan"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "bitflags 2.13.2",
@@ -45759,6 +47219,12 @@
             "aarch64-apple-darwin": [
               "i-slint-renderer-femtovg"
             ],
+            "aarch64-apple-ios": [
+              "i-slint-renderer-femtovg"
+            ],
+            "aarch64-apple-ios-sim": [
+              "i-slint-renderer-femtovg"
+            ],
             "aarch64-linux-android": [
               "i-slint-backend-android-activity"
             ],
@@ -45819,6 +47285,18 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "i-slint-renderer-femtovg 1.19.0",
+                "target": "i_slint_renderer_femtovg"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "i-slint-renderer-femtovg 1.19.0",
+                "target": "i_slint_renderer_femtovg"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "i-slint-renderer-femtovg 1.19.0",
                 "target": "i_slint_renderer_femtovg"
@@ -48569,6 +50047,12 @@
             "aarch64-apple-darwin": [
               "default"
             ],
+            "aarch64-apple-ios": [
+              "default"
+            ],
+            "aarch64-apple-ios-sim": [
+              "default"
+            ],
             "aarch64-unknown-linux-gnu": [
               "default"
             ],
@@ -50264,6 +51748,12 @@
             "aarch64-apple-darwin": [
               "macros"
             ],
+            "aarch64-apple-ios": [
+              "macros"
+            ],
+            "aarch64-apple-ios-sim": [
+              "macros"
+            ],
             "aarch64-unknown-linux-gnu": [
               "macros"
             ],
@@ -50304,6 +51794,18 @@
           "common": [],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "time-macros 0.2.32",
+                "target": "time_macros"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "time-macros 0.2.32",
+                "target": "time_macros"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "time-macros 0.2.32",
                 "target": "time_macros"
@@ -50902,6 +52404,26 @@
                 "target": "signal_hook_registry"
               }
             ],
+            "aarch64-apple-ios": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              },
+              {
+                "id": "signal-hook-registry 1.4.8",
+                "target": "signal_hook_registry"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              },
+              {
+                "id": "signal-hook-registry 1.4.8",
+                "target": "signal_hook_registry"
+              }
+            ],
             "aarch64-linux-android": [
               {
                 "id": "libc 0.2.191",
@@ -51215,6 +52737,18 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "libc 0.2.191",
                 "target": "libc"
@@ -55343,6 +56877,7 @@
           "parallel-compilation",
           "pooling-allocator",
           "profiling",
+          "pulley",
           "runtime",
           "stack-switching",
           "std",
@@ -55501,6 +57036,26 @@
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "mach2 0.6.0",
+                "target": "mach2"
+              },
+              {
+                "id": "rustix 1.1.5",
+                "target": "rustix"
+              }
+            ],
+            "aarch64-apple-ios": [
+              {
+                "id": "mach2 0.6.0",
+                "target": "mach2"
+              },
+              {
+                "id": "rustix 1.1.5",
+                "target": "rustix"
+              }
+            ],
+            "aarch64-apple-ios-sim": [
               {
                 "id": "mach2 0.6.0",
                 "target": "mach2"
@@ -58143,6 +59698,9 @@
         ]
       },
       "common_attrs": {
+        "crate_features": [
+          "metal"
+        ],
         "deps": {
           "common": [
             {
@@ -58182,6 +59740,10 @@
               "target": "static_assertions"
             },
             {
+              "id": "wgpu-core 30.0.1",
+              "target": "wgpu_core"
+            },
+            {
               "id": "wgpu-types 30.0.1",
               "target": "wgpu_types"
             }
@@ -58191,10 +59753,6 @@
               {
                 "id": "smallvec 1.16.4",
                 "target": "smallvec"
-              },
-              {
-                "id": "wgpu-core 30.0.1",
-                "target": "wgpu_core"
               },
               {
                 "id": "wgpu-hal 30.0.1",
@@ -58211,10 +59769,6 @@
               {
                 "id": "smallvec 1.16.4",
                 "target": "smallvec"
-              },
-              {
-                "id": "wgpu-core 30.0.1",
-                "target": "wgpu_core"
               },
               {
                 "id": "wgpu-hal 30.0.1",
@@ -58275,6 +59829,15 @@
         ]
       },
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "metal",
+          "portable-atomic",
+          "renderdoc",
+          "std",
+          "wgpu-core-deps-apple",
+          "wgsl"
+        ],
         "deps": [
           {
             "id": "arrayvec 0.7.8",
@@ -58345,6 +59908,10 @@
             "target": "thiserror"
           },
           {
+            "id": "wgpu-core-deps-apple 30.0.1",
+            "target": "wgpu_core_deps_apple"
+          },
+          {
             "id": "wgpu-hal 30.0.1",
             "target": "wgpu_hal"
           },
@@ -58401,6 +59968,9 @@
     },
     "wgpu-core-deps-apple 30.0.1": {
       "common_attrs": {
+        "crate_features": [
+          "metal"
+        ],
         "deps": {
           "common": [],
           "selects": {
@@ -58489,10 +60059,26 @@
         ]
       },
       "common_attrs": {
+        "crate_features": [
+          "metal",
+          "portable-atomic"
+        ],
         "deps": [
+          {
+            "id": "arrayvec 0.7.8",
+            "target": "arrayvec"
+          },
           {
             "id": "bitflags 2.13.2",
             "target": "bitflags"
+          },
+          {
+            "id": "block2 0.6.2",
+            "target": "block2"
+          },
+          {
+            "id": "bytemuck 1.25.2",
+            "target": "bytemuck"
           },
           {
             "id": "cfg-if 1.0.5",
@@ -58501,6 +60087,10 @@
           {
             "id": "hashbrown 0.17.1",
             "target": "hashbrown"
+          },
+          {
+            "id": "libloading 0.8.9",
+            "target": "libloading"
           },
           {
             "id": "log 0.4.34",
@@ -58515,8 +60105,48 @@
             "target": "naga_types"
           },
           {
+            "id": "objc2 0.6.5",
+            "target": "objc2"
+          },
+          {
+            "id": "objc2-core-foundation 0.3.2",
+            "target": "objc2_core_foundation"
+          },
+          {
+            "id": "objc2-core-graphics 0.3.2",
+            "target": "objc2_core_graphics"
+          },
+          {
+            "id": "objc2-foundation 0.3.2",
+            "target": "objc2_foundation"
+          },
+          {
+            "id": "objc2-metal 0.3.2",
+            "target": "objc2_metal"
+          },
+          {
+            "id": "objc2-quartz-core 0.3.2",
+            "target": "objc2_quartz_core"
+          },
+          {
+            "id": "parking_lot 0.12.5",
+            "target": "parking_lot"
+          },
+          {
+            "id": "profiling 1.0.18",
+            "target": "profiling"
+          },
+          {
             "id": "raw-window-handle 0.6.2",
             "target": "raw_window_handle"
+          },
+          {
+            "id": "raw-window-metal 1.1.0",
+            "target": "raw_window_metal"
+          },
+          {
+            "id": "smallvec 1.16.4",
+            "target": "smallvec"
           },
           {
             "id": "static_assertions 1.1.0",
@@ -63214,10 +64844,22 @@
     },
     "write-fonts 0.50.0": {
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "tables"
+        ],
         "deps": [
           {
             "id": "font-types 0.12.7",
             "target": "font_types"
+          },
+          {
+            "id": "indexmap 2.14.2",
+            "target": "indexmap"
+          },
+          {
+            "id": "kurbo 0.13.1",
+            "target": "kurbo"
           },
           {
             "id": "log 0.4.34",
@@ -65913,6 +67555,7 @@
     }
   },
   "direct_deps": [
+    "apple-native-keyring-store 1.0.2",
     "assertables 10.1.0",
     "async-trait 0.1.92",
     "auto-launch 0.6.0",
@@ -65963,6 +67606,7 @@
     "protobuf 3.7.2",
     "protoc-gen-prost 0.5.0",
     "pulldown-cmark 0.13.5",
+    "qrcode 0.14.1",
     "quote 1.0.47",
     "rand 0.9.5",
     "regex 1.13.1",
@@ -65998,6 +67642,7 @@
     "url 2.5.8",
     "uuid 1.29.0",
     "vergen 10.0.3",
+    "wasmtime 49.0.4",
     "whoami 2.1.3",
     "windows 0.62.2",
     "wiremock 0.6.5",

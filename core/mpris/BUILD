@@ -3,6 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "mpris",
     srcs = [
+        "src/context/ios.rs",
         "src/context/mod.rs",
         "src/context/mod_test.rs",
         "src/error.rs",
@@ -27,6 +28,7 @@ rust_library(
         "@platforms//os:android": [
             "@crates//:jni",
         ],
+        "@platforms//os:ios": ["//core/ios_bridge"],
         "@platforms//os:windows": [
             "@crates//:is_wine",
             "@crates//:souvlaki",

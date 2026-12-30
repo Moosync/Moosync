@@ -76,6 +76,7 @@ impl QueuePageHandler {
                 tokio::spawn(
                     async move {
                         let player_handler = state_manager.get_player_handler();
+                        player_handler.player_data.set_playback_origin("queue");
                         player_handler.play_index(idx as usize).await;
                     }
                     .in_current_span(),

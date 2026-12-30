@@ -1,19 +1,21 @@
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::time::Duration;
 
 use extensions_proto::moosync::types::PlayerState;
 #[cfg(test)]
 use mockall::mock;
+#[cfg(target_os = "ios")]
+pub mod ios;
 #[cfg(test)]
 mod mod_test;
 use songs_proto::moosync::types::Song;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use souvlaki::{
     MediaControls, MediaMetadata, MediaPlayback, MediaPosition as SouvlakiMediaPosition,
     PlatformConfig,
 };
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::SeekDirection;
 use crate::{MediaControlEvent, error::MprisError};
 
@@ -50,12 +52,12 @@ mock! {
 //  SouvlakiMprisContext — desktop implementation backed by souvlaki.     //
 // ─────────────────────────────────────────────────────────────────────── //
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub struct SouvlakiMprisContext {
     controls: MediaControls,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl std::fmt::Debug for SouvlakiMprisContext {
     #[tracing::instrument(level = "debug", skip_all)]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -64,7 +66,7 @@ impl std::fmt::Debug for SouvlakiMprisContext {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl SouvlakiMprisContext {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new() -> Result<Self, MprisError> {
@@ -115,7 +117,7 @@ impl SouvlakiMprisContext {
 /// Map our crate-level `MediaControlEvent` to souvlaki's event type for the
 /// closure. souvlaki calls back with *its own* `MediaControlEvent`; we convert
 /// to ours.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn from_souvlaki_event(e: souvlaki::MediaControlEvent) -> MediaControlEvent {
     match e {
@@ -146,7 +148,7 @@ fn from_souvlaki_event(e: souvlaki::MediaControlEvent) -> MediaControlEvent {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl MprisContext for SouvlakiMprisContext {
     #[tracing::instrument(level = "debug", skip_all)]
     fn attach(
@@ -210,11 +212,11 @@ impl MprisContext for SouvlakiMprisContext {
 //  DummyContext — used on Wine / unsupported platforms.                   //
 // ─────────────────────────────────────────────────────────────────────── //
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug)]
 pub struct DummyContext {}
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl MprisContext for DummyContext {
     #[tracing::instrument(level = "debug", skip_all)]
     fn attach(&mut self, _: std::sync::mpsc::Sender<MediaControlEvent>) -> Result<(), MprisError> {

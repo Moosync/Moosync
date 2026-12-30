@@ -1,7 +1,7 @@
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use auto_launch::{AutoLaunch, AutoLaunchBuilder, MacOSLaunchMode};
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn get_auto_launch() -> Option<AutoLaunch> {
     let current_exe = match std::env::current_exe() {
@@ -29,7 +29,7 @@ pub fn get_auto_launch() -> Option<AutoLaunch> {
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn update_auto_startup(_enabled: bool) {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let Some(auto) = get_auto_launch() else {
             return;

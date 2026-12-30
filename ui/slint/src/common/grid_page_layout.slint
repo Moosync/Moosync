@@ -31,6 +31,8 @@ export component GridPageLayout inherits Rectangle {
                 color: Theme.textPrimary;
                 vertical-alignment: center;
             }
+
+            @children
         }
 
         if (!root.is_loading && root.total_items == 0 && root.empty_text != ""): Rectangle {

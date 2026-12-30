@@ -112,6 +112,7 @@ rust_library(
         "@crates//:tracing",
         "@crates//:url",
     ] + select({
+        "@platforms//os:ios": ["//core/ios_bridge"],
         "@platforms//os:linux": ["@crates//:libpulse-binding"],
         "//conditions:default": [],
     }),

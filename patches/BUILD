@@ -7,4 +7,5 @@ exports_files([
     "rules_cc_autoconf_gcc16.patch",
     "rpmpack.patch",
     "i_slint_core_swipe_flush_delayed_press.patch",
+    "skia_bindings_target_metal.patch",
 ])

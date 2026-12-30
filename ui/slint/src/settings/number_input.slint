@@ -67,7 +67,7 @@ export component NumberInputGroup inherits HorizontalLayout {
                         width: Math.max(parent.width - self.text-cursor-width, self.preferred-width);
                         height: 100%;
                         text: root.value;
-                        input-type: number;
+                        input-type: text;
                         vertical-alignment: center;
                         color: Theme.textPrimary;
                         font-size: Theme.body;
@@ -81,28 +81,30 @@ export component NumberInputGroup inherits HorizontalLayout {
                         }
 
                         edited => {
-                            let num = self.text.to-float();
-                            if (root.validation == "") {
-                                if (num < root.min) {
-                                    root.value = root.min;
-                                } else if (num > root.max) {
-                                    root.value = root.max;
+                            if (self.text.is-float()) {
+                                let num = self.text.to-float();
+                                if (root.validation == "") {
+                                    if (num < root.min) {
+                                        root.value = root.min;
+                                    } else if (num > root.max) {
+                                        root.value = root.max;
+                                    } else {
+                                        root.value = num;
+                                    }
                                 } else {
                                     root.value = num;
                                 }
-                            } else {
-                                root.value = num;
+                                if (root.is_valid && root.preference.id != "") {
+                                    AppCallbacks.preference_changed({
+                                        id: root.preference.id,
+                                        value_string: "",
+                                        value_bool: false,
+                                        value_number: root.value,
+                                        value_list: []
+                                    });
+                                }
+                                root.edited(root.value);
                             }
-                            if (root.is_valid && root.preference.id != "") {
-                                AppCallbacks.preference_changed({
-                                    id: root.preference.id,
-                                    value_string: "",
-                                    value_bool: false,
-                                    value_number: root.value,
-                                    value_list: []
-                                });
-                            }
-                            root.edited(root.value);
                         }
                     }
                 }

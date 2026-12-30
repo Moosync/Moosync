@@ -114,6 +114,13 @@ pub struct FallbackLoadResult {
     pub details: ResolvedSongDetails,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheSongOutcome {
+    Cached,
+    AlreadyCached,
+    SkippedLocal,
+}
+
 enum ResolutionAction<'a> {
     SelectOnly,
     Load(&'a mut TransitionState),
@@ -750,13 +757,17 @@ impl MuxPlayer {
         &self,
         song: &Song,
         action: &mut ResolutionAction<'_>,
+        bypass_cache: bool,
     ) -> Result<ResolvedTarget, PlayerError> {
         let current_idx = self.active_idx_for_action(action);
         let mut tried = HashSet::new();
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
 
         // 1. Check if we already have a playback url/valid src, if yes try to
-        //    play it
-        if let Ok(src) = get_valid_src(song) {
+        //    play it (skip remote cached URLs when bypassing cache)
+        if let Ok(src) = get_valid_src(song)
+            && (!bypass_cache || matches!(&src, ValidSrc::Path(path) if path.exists()))
+        {
             let url_extension = match src {
                 ValidSrc::Url { .. } => song.song.as_ref().and_then(|s| s.extension.clone()),
                 ValidSrc::Path(_) => None,
@@ -783,6 +794,13 @@ impl MuxPlayer {
         //    play it
         if let Ok(response) = self.source_resolver.resolve(song, false).await {
             let (details, src) = details_from_response(response);
+            if bypass_cache && let ValidSrc::Url { url, cache_key, .. } = &src {
+                let key = cache_key
+                    .as_deref()
+                    .filter(|k| !k.is_empty())
+                    .unwrap_or(url.as_ref());
+                audio_cache.invalidate_key(key);
+            }
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
@@ -802,8 +820,7 @@ impl MuxPlayer {
 
         // 2b. If resolution failed, fall back to an expired playback URL when
         //     it is completely cached on disk.
-        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
-        if let Some(src) = get_cached_expired_src(song, audio_cache.as_ref()) {
+        if !bypass_cache && let Some(src) = get_cached_expired_src(song, audio_cache.as_ref()) {
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
@@ -862,6 +879,7 @@ impl MuxPlayer {
             &mut blacklist,
             candidate_src.as_ref(),
             &mut tried,
+            bypass_cache,
         )
         .await
     }
@@ -873,7 +891,19 @@ impl MuxPlayer {
     ) -> Result<ResolvedSongDetails, PlayerError> {
         let mut transition = self.transition.lock().await;
         let mut action = ResolutionAction::Load(&mut transition);
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action)).await?;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, false)).await?;
+        self.record_playback_source(resolved.url_extension.as_deref());
+        Ok(resolved.details)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn load_song_fresh_with_details(
+        &self,
+        song: &Song,
+    ) -> Result<ResolvedSongDetails, PlayerError> {
+        let mut transition = self.transition.lock().await;
+        let mut action = ResolutionAction::Load(&mut transition);
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, true)).await?;
         self.record_playback_source(resolved.url_extension.as_deref());
         Ok(resolved.details)
     }
@@ -885,8 +915,10 @@ impl MuxPlayer {
         song: &Song,
         blacklist: &mut HashSet<String>,
         tried: &mut HashSet<(String, String)>,
+        bypass_cache: bool,
     ) -> Option<ResolvedTarget> {
         let current_idx = self.active_idx_for_action(action);
+        let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
         loop {
             let excluded: Vec<String> = blacklist.iter().cloned().collect();
             let Ok(resolved) = self
@@ -897,6 +929,13 @@ impl MuxPlayer {
                 return None;
             };
             let (details, src) = details_from_response(resolved.response);
+            if bypass_cache && let ValidSrc::Url { url, cache_key, .. } = &src {
+                let key = cache_key
+                    .as_deref()
+                    .filter(|k| !k.is_empty())
+                    .unwrap_or(url.as_ref());
+                audio_cache.invalidate_key(key);
+            }
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
@@ -956,9 +995,10 @@ impl MuxPlayer {
         blacklist: &mut HashSet<String>,
         candidate_src: Option<&ValidSrc<'_>>,
         tried: &mut HashSet<(String, String)>,
+        bypass_cache: bool,
     ) -> Result<ResolvedTarget, PlayerError> {
         if let Some(resolved) = self
-            .try_fallback_url_resolvers(action, song, blacklist, tried)
+            .try_fallback_url_resolvers(action, song, blacklist, tried, bypass_cache)
             .await
         {
             return Ok(resolved);
@@ -1001,6 +1041,7 @@ impl MuxPlayer {
             blacklist,
             candidate_src.as_ref(),
             &mut tried,
+            false,
         ))
         .await?;
         self.record_playback_source(resolved.url_extension.as_deref());
@@ -1016,7 +1057,7 @@ impl MuxPlayer {
         song: &Song,
     ) -> Result<(usize, Arc<dyn AudioPlayerContext>, ValidSrc<'static>), PlayerError> {
         let mut action = ResolutionAction::SelectOnly;
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action)).await?;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, false)).await?;
         Ok((resolved.idx, resolved.player, resolved.src))
     }
 
@@ -1149,6 +1190,72 @@ impl MuxPlayer {
             self.record_cache_status_for_src(&src);
         }
         Ok(transitioned)
+    }
+
+    /// Downloads and commits a remote song's entire audio stream into the disk
+    /// cache. Local files are skipped cleanly.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn cache_song(&self, song: &Song) -> Result<CacheSongOutcome, PlayerError> {
+        let resolved_src = match get_valid_src(song) {
+            Ok(src) => src.into_owned(),
+            Err(_) => {
+                let cache = Arc::clone(&*self.audio_cache.read().unwrap());
+                if let Some(cached_src) = get_cached_expired_src(song, cache.as_ref()) {
+                    cached_src.into_owned()
+                } else {
+                    let resp = match self.source_resolver.resolve(song, true).await {
+                        Ok(resp) if !resp.url.is_empty() => resp,
+                        _ => {
+                            self.source_resolver
+                                .resolve_fallback_excluding(song, true, &[])
+                                .await?
+                                .response
+                        }
+                    };
+                    if resp.url.is_empty() {
+                        return Err(PlayerError::NoSrcFound(Box::new(song.clone())));
+                    }
+                    let (_, src) = details_from_response(resp);
+                    src
+                }
+            }
+        };
+
+        let (url, decryption_key, cache_key) = match resolved_src {
+            ValidSrc::Path(_) => return Ok(CacheSongOutcome::SkippedLocal),
+            ValidSrc::Url {
+                url,
+                decryption_key,
+                cache_key,
+            } => (url, decryption_key, cache_key),
+        };
+
+        let cache = Arc::clone(&*self.audio_cache.read().unwrap());
+        if let Some(cache_key) = cache_key.as_deref()
+            && !cache_key.is_empty()
+        {
+            cache.register_key(url.as_ref(), cache_key);
+        }
+        if cache.is_completely_cached(
+            url.as_ref(),
+            cache_key.as_deref(),
+            decryption_key.as_deref(),
+        ) {
+            return Ok(CacheSongOutcome::AlreadyCached);
+        }
+
+        let url_owned = url.into_owned();
+        let decryption_owned = decryption_key.clone();
+        tokio::task::spawn_blocking(move || -> Result<(), std::io::Error> {
+            let mut stream = cache.open_stream(&url_owned, decryption_owned.as_deref())?;
+            std::io::copy(&mut stream, &mut std::io::sink())?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| PlayerError::PlaybackUrlResolutionFailed(error.to_string()))?
+        .map_err(|error| PlayerError::PlaybackUrlResolutionFailed(error.to_string()))?;
+
+        Ok(CacheSongOutcome::Cached)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

@@ -72,8 +72,8 @@ impl PreferencePlatform {
     pub fn is_supported(self) -> bool {
         match self {
             Self::All => true,
-            Self::Desktop => !cfg!(target_os = "android"),
-            Self::Mobile => cfg!(target_os = "android"),
+            Self::Desktop => !cfg!(any(target_os = "android", target_os = "ios")),
+            Self::Mobile => cfg!(any(target_os = "android", target_os = "ios")),
         }
     }
 }
@@ -398,7 +398,7 @@ define_preferences! {
     AUTOPLAY_WEIGHT = "autoplay_weight" => {
         type: NumberInputGroup,
         title: "Auto-play Queue Weight (%)",
-        subtitle: "Probability (0-100%) of picking a song from the auto-play queue instead of the normal queue",
+        subtitle: "Probability (0-100%) of playing an auto-play song before your queue finishes",
         validation: ">= 0 && <= 100",
         default_number: 50.0,
     };
@@ -813,5 +813,68 @@ define_preferences! {
         title: "Skipped Update Version",
         subtitle: "Version skipped by the user",
         default_string: "",
+    };
+    RECOMMENDATION_ENGINE_MODE = "recommendation_engine_mode" => {
+        type: DropdownGroup,
+        title: "Recommendation Engine Mode",
+        subtitle: "Option 1 uses Audio + Acoustic ML; Option 3 uses lightweight Metadata-Lite clustering",
+        default_string: "audio_ml",
+        options: [
+            ("audio_ml", "Option 1 · Audio + Acoustic ML"),
+            ("metadata_lite", "Option 3 · Metadata-Lite (Fast)"),
+        ],
+    };
+    RECOMMENDATION_EXPLORATION_RATIO = "recommendation_exploration_ratio" => {
+        type: NumberInputGroup,
+        title: "Exploration Ratio (%)",
+        subtitle: "Percentage of new/unheard tracks blended into recommendations (0 to 100)",
+        validation: &{
+            const RANGE: CompileTimeRange = CompileTimeRange::new(0, 100);
+            const _: () = RANGE.check_default(45.0);
+            RANGE.to_validation_rule()
+        },
+        default_number: 45.0,
+    };
+    RECOMMENDATION_VIBE = "recommendation_vibe" => {
+        type: DropdownGroup,
+        title: "Recommendation Vibe",
+        subtitle: "Default energy profile used when generating Taste Mixes and autoplay",
+        default_string: "auto",
+        options: [
+            ("auto", "Auto (Match Time of Day)"),
+            ("upbeat", "Upbeat"),
+            ("balanced", "Balanced"),
+            ("lowkey", "Lowkey"),
+            ("focus", "Focus"),
+        ],
+    };
+    RECOMMENDATION_LANGUAGE_MODE = "recommendation_language_mode" => {
+        type: DropdownGroup,
+        title: "Recommendation Language Mode",
+        subtitle: "Choose whether mixes match your dominant language or blend multiple languages",
+        default_string: "auto",
+        options: [
+            ("auto", "Auto"),
+            ("dominant", "Dominant Language"),
+            ("mix", "Mix Languages"),
+        ],
+    };
+    RECOMMENDATION_PREFERRED_LANGUAGES = "recommendation_preferred_languages" => {
+        type: TextInputGroup,
+        title: "Preferred Languages",
+        subtitle: "Comma-separated language codes (e.g. en, hi, pa, es)",
+        default_string: "",
+    };
+    RECOMMENDATION_PREFERRED_GENRES = "recommendation_preferred_genres" => {
+        type: TextInputGroup,
+        title: "Preferred Genres",
+        subtitle: "Comma-separated genres used for cold-start recommendations",
+        default_string: "",
+    };
+    RECOMMENDATION_ONLINE_DISCOVERY = "recommendation_online_discovery" => {
+        type: ToggleGroup,
+        title: "Online Discovery (ListenBrainz / AcousticBrainz)",
+        subtitle: "Fetch open-source similar tracks and audio features on the fly",
+        default_bool: true,
     };
 }

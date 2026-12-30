@@ -119,6 +119,7 @@ fn test_album_model_to_album() {
     let model = AlbumModel {
         id: "alb123".into(),
         title: "Greatest Hits".into(),
+        artist: "Various".into(),
         coverPathUrl: "https://example.com/cover.jpg".into(),
         songs_count: 12,
         coverPath: Image::default(),

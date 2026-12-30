@@ -63,8 +63,11 @@ pub use remote::{DEFAULT_EXTENSION_REGISTRY, RemoteExtensions};
 pub mod sanitize;
 pub mod signing;
 pub use signing::{
-    InspectedPackage, MANIFEST_SIGNATURE_FILE, PackageVerification, RegistryKeyStorage,
-    SignatureStatus, read_signing_key_fingerprint, validate_package_name, verify_package_contents,
+    APPROVED_UNSIGNED_FILE, InspectedPackage, MANIFEST_SIGNATURE_FILE, PackageVerification,
+    RegistryKeyStorage, SignatureStatus, compute_unsigned_extension_fingerprint,
+    is_unsigned_extension_approved, read_signing_key_fingerprint,
+    record_approved_unsigned_extension, remove_approved_unsigned_extension, validate_package_name,
+    verify_package_contents,
 };
 
 pub const MANIFEST_FILE: &str = "manifest.pb";
@@ -643,6 +646,7 @@ impl ExtensionHandler {
             .inspected_icons
             .remove(&package_name);
         self.inner.remove_pending_by_package(&package_name);
+        remove_approved_unsigned_extension(&self.extensions_dir, &package_name);
         self.find_new_extensions().await?;
         self.trigger_extensions_updated();
         Ok(())
@@ -782,12 +786,27 @@ impl ExtensionHandler {
             .expect("Reply handler not set");
         let inner = Arc::clone(&self.inner);
         let remote = Arc::clone(&self.remote);
+        let extensions_dir = self.extensions_dir.clone();
         let manifest_path = manifest_path.to_path_buf();
         let span = Span::current();
         tokio::task::spawn_blocking(move || -> Result<(), ExtensionError> {
             let _entered = span.enter();
             let keys = remote.list_registry_keys()?;
             inner.spawn_single_extension(&manifest_path, reply_handler, &keys, allow_unsigned)?;
+            if allow_unsigned
+                && let Ok(manifest) = Extension::read_manifest(&manifest_path)
+                && let Err(err) = record_approved_unsigned_extension(
+                    &extensions_dir,
+                    &manifest.package_name,
+                    &manifest_path,
+                )
+            {
+                tracing::warn!(
+                    "Failed to persist unsigned approval for {}: {:?}",
+                    manifest.package_name,
+                    err
+                );
+            }
             inner.remove_pending_by_manifest_path(&manifest_path);
             Ok(())
         })

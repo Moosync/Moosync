@@ -46,14 +46,29 @@ fn score_build(
     let os_universal = is_universal(os);
     let arch_universal = is_universal(arch);
 
+    let is_rosetta_fallback = host_os == "macos"
+        && host_arch == "aarch64"
+        && os == Some("macos")
+        && arch == Some("x86_64");
+
     if !os_universal && os != Some(host_os) {
         return Ok(None);
     }
-    if !arch_universal && arch != Some(host_arch) {
+    if !arch_universal && arch != Some(host_arch) && !is_rosetta_fallback {
         return Ok(None);
     }
 
-    let score = (!os_universal as u8) * 2 + (!arch_universal as u8);
+    let score = if !os_universal && !arch_universal && !is_rosetta_fallback {
+        4
+    } else if !os_universal && arch_universal {
+        3
+    } else if os_universal && !arch_universal {
+        2
+    } else if is_rosetta_fallback {
+        1
+    } else {
+        0
+    };
     Ok(Some(score))
 }
 

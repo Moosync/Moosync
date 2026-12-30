@@ -1,0 +1,86 @@
+import { Theme } from "../constants_mobile.slint";
+import { SpinnerMobile } from "spinner_mobile.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
+
+// Shown while a large sync runs. It cannot be dismissed: it blocks the whole
+// app until the sync finishes so nothing changes underneath it.
+export component LanSyncBlockingModalMobile inherits Rectangle {
+    callback close();
+
+    width: 100%;
+    height: 100%;
+    background: Theme.modalBackdrop;
+
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+    }
+
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: @tr("Syncing with another device");
+
+    init => {
+        key_blocker.focus();
+    }
+
+    // Swallow keyboard input so shortcuts don't act behind the popup.
+    key_blocker := FocusScope {
+        key-pressed(event) => {
+            accept
+        }
+    }
+
+    Rectangle {
+        x: Theme.paddingLg;
+        width: parent.width - Theme.paddingLg * 2;
+        height: 260px;
+        y: (parent.height - self.height) / 2;
+        background: Theme.secondary;
+        border-radius: Theme.borderRadiusXl;
+        border-width: Theme.borderWidth;
+        border-color: Theme.accent;
+
+        TouchArea { }
+
+        VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: center;
+
+                SpinnerMobile {
+                    width: 64px;
+                    height: 64px;
+                    progress: LanSyncState.progress_fraction();
+                }
+            }
+
+            Text {
+                text: @tr("Syncing with {}", LanSyncState.blocking_peer);
+                font-size: Theme.modelTitle;
+                font-weight: 700;
+                color: Theme.textPrimary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: LanSyncState.progress_total > 0 ? @tr("{} of {} items", LanSyncState.progress_done, LanSyncState.progress_total) : @tr("Preparing...");
+                font-size: Theme.body;
+                color: Theme.textSecondary;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: @tr("Please keep both devices open and on the same network.");
+                font-size: Theme.caption;
+                color: Theme.textSecondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

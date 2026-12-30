@@ -60,5 +60,12 @@ pub async fn save_queue(
     let database = state_manager.get_database();
     if let Err(e) = database.create_playlist_with_songs(playlist, &songs).await {
         tracing::error!("Failed to save playlist: {:?}", e);
+        return;
     }
+    state_manager
+        .get_recommendation_service()
+        .invalidate_cache();
+    let cache_dir = state_manager.get_cache_dir();
+    crate::main_content::playlists::PlaylistsPageHandler::invalidate_cache_for(&cache_dir);
+    crate::main_content::explore::ExplorePageHandler::invalidate_cache_for(&cache_dir);
 }

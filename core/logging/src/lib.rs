@@ -11,8 +11,10 @@ use std::{
 use cache::CacheManager;
 use plugin_macro::generate;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
-use tracing_subscriber::{EnvFilter, Layer, Registry, fmt, layer::SubscriberExt, reload};
-#[cfg(not(target_os = "android"))]
+use tracing_subscriber::{
+    EnvFilter, Layer, Registry, filter::ParseError, fmt, layer::SubscriberExt, reload,
+};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tracing_tracy::TracyLayer;
 use types::plugin::{Plugin, PluginContext};
 
@@ -60,16 +62,25 @@ pub fn default_log_dir() -> PathBuf {
     }
 }
 
+/// winit warns on iOS for every frame and every unsupported window call, which
+/// would fill the log file and keep the phone awake writing it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn build_env_filter(level: &str) -> Result<EnvFilter, ParseError> {
+    let filter = EnvFilter::try_new(level)?;
+    let quiet_winit = "winit::platform_impl::ios=error".parse()?;
+    Ok(filter.add_directive(quiet_winit))
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 fn build_profiling_layer(mode: ProfilingMode) -> Option<BoxedProfilingLayer> {
     match mode {
         ProfilingMode::Disabled => None,
         ProfilingMode::Tracy => {
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 Some(Box::new(TracyLayer::default()))
             }
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             {
                 None
             }
@@ -123,14 +134,14 @@ impl LogController {
         }
 
         let initial_level = env::var("MOOSYNC_LOG").unwrap_or_else(|_| "info".to_string());
-        let env_filter = EnvFilter::try_new(&initial_level).unwrap_or_else(|err| {
+        let env_filter = build_env_filter(&initial_level).unwrap_or_else(|err| {
             eprintln!("Invalid MOOSYNC_LOG filter '{initial_level}': {err}");
             EnvFilter::new("info")
         });
 
         let (filter_layer, filter_handle) = reload::Layer::new(env_filter);
         let profiling_env_filter =
-            EnvFilter::try_new(&initial_level).unwrap_or_else(|_| EnvFilter::new("error"));
+            build_env_filter(&initial_level).unwrap_or_else(|_| EnvFilter::new("error"));
         let (profiling_filter_layer, profiling_filter_handle) =
             reload::Layer::new(profiling_env_filter);
         let (profiling_layer, profiling_handle) = reload::Layer::new(None::<BoxedProfilingLayer>);
@@ -175,9 +186,9 @@ impl LogController {
 
         let handles = TracingReloadHandles {
             reload_level: Box::new(move |level: &str| {
-                let new_filter = EnvFilter::try_new(level)
+                let new_filter = build_env_filter(level)
                     .map_err(|err| format!("Invalid log filter '{level}': {err}"))?;
-                let new_profiling_filter = EnvFilter::try_new(level)
+                let new_profiling_filter = build_env_filter(level)
                     .map_err(|err| format!("Invalid log filter '{level}': {err}"))?;
                 filter_handle
                     .reload(new_filter)

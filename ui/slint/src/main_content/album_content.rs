@@ -1,16 +1,71 @@
 use extensions::Extension;
-use extensions_proto::moosync::types::{ExtensionProviderScope, RequestedAlbumSongsRequest};
+use extensions_proto::moosync::types::{
+    ExtensionProviderScope, RequestedAlbumSongsRequest, RequestedSearchResultRequest,
+};
 use slint::{ComponentHandle, ModelRc};
 use songs_proto::moosync::types::{Album, GetSongOptions, Song};
 use state_manager::StateManager;
+use types::prelude::ScopeListExt;
 
 use crate::{
     AlbumContentPageProps, AlbumsPageProps, AppCallbacks, ExtensionProviderItem, MainWindow,
     SongDetailAction, SongModel,
     error::UiError,
     pages::PageHandler,
-    utils::{EntityContentCoordinator, EntitySongProvider, IntoVec},
+    utils::{EntityContentCoordinator, EntitySongProvider, IntoVec, load_or_fetch_image},
 };
+
+/// Picks the best matching remote album for `(target_name, target_artist)` by
+/// preferring exact case-insensitive title matches and matching artist names.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn pick_best_matching_album(
+    candidates: &[Album],
+    target_name: &str,
+    target_artist: Option<&str>,
+) -> Option<Album> {
+    let target_lower = target_name.trim().to_ascii_lowercase();
+    if target_lower.is_empty() {
+        return None;
+    }
+    let artist_lower = target_artist
+        .map(str::trim)
+        .filter(|artist| !artist.is_empty())
+        .map(str::to_ascii_lowercase);
+
+    candidates
+        .iter()
+        .filter_map(|album| {
+            let name = album.album_name.as_deref()?.trim().to_ascii_lowercase();
+            let mut score = if name == target_lower {
+                100i32
+            } else if name.contains(&target_lower) || target_lower.contains(&name) {
+                50i32
+            } else {
+                0i32
+            };
+            if score == 0 {
+                return None;
+            }
+            if let Some(ref wanted_artist) = artist_lower {
+                if let Some(cand_artist) = album
+                    .album_artist
+                    .as_deref()
+                    .map(|text| text.trim().to_ascii_lowercase())
+                {
+                    if cand_artist == *wanted_artist {
+                        score += 40;
+                    } else if cand_artist.contains(wanted_artist)
+                        || wanted_artist.contains(&cand_artist)
+                    {
+                        score += 20;
+                    }
+                }
+            }
+            Some((score, album.clone()))
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, album)| album)
+}
 
 #[derive(Clone)]
 pub struct AlbumSongProvider;
@@ -23,6 +78,9 @@ impl EntitySongProvider for AlbumSongProvider {
     fn extension_scope() -> Option<ExtensionProviderScope> {
         Some(ExtensionProviderScope::AlbumSongs)
     }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn auto_enable_extensions_when_unmatched() -> bool { true }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn get_entity(main_window: &MainWindow) -> (Album, String) {
@@ -71,10 +129,63 @@ impl EntitySongProvider for AlbumSongProvider {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn update_entity_cover_if_missing(
+        main_window: &MainWindow,
+        state_manager: &StateManager,
+        resolved: &Album,
+    ) {
+        let props = main_window.global::<AlbumsPageProps>();
+        let mut selected = props.get_selected_album();
+        if !selected.coverPathUrl.is_empty() {
+            return;
+        }
+        let cover_url = resolved
+            .album_coverpath_high
+            .as_deref()
+            .filter(|path| !path.trim().is_empty())
+            .or_else(|| {
+                resolved
+                    .album_coverpath_low
+                    .as_deref()
+                    .filter(|path| !path.trim().is_empty())
+            });
+        let Some(cover_url) = cover_url else {
+            return;
+        };
+        selected.coverPathUrl = cover_url.into();
+        let expected_id = selected.id.clone();
+        let expected_title = selected.title.clone();
+        let weak = main_window.as_weak();
+        selected.coverPath =
+            load_or_fetch_image(cover_url, &state_manager.get_cache_dir(), move |img| {
+                if let Some(window) = weak.upgrade() {
+                    let props = window.global::<AlbumsPageProps>();
+                    let mut current = props.get_selected_album();
+                    if current.id == expected_id && current.title == expected_title {
+                        current.coverPath = img;
+                        props.set_selected_album(current);
+                    }
+                }
+            });
+        props.set_selected_album(selected);
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_local_songs(
         state_manager: &StateManager,
         album: Album,
     ) -> Result<Vec<Song>, UiError> {
+        let has_id = album
+            .album_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty());
+        let has_name = album
+            .album_name
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty());
+        if !has_id && !has_name {
+            return Ok(Vec::new());
+        }
         let database = state_manager.get_database();
         let options = GetSongOptions {
             album: Some(album),
@@ -84,6 +195,56 @@ impl EntitySongProvider for AlbumSongProvider {
             .get_songs_by_options(options)
             .await
             .map_err(|e| e.into())
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn resolve_entity_for_extension(
+        ext: &Extension,
+        album: Album,
+    ) -> Result<Option<Album>, UiError> {
+        let pkg = ext.get_package_name();
+        let has_native_id = album.extension.as_deref() == Some(pkg)
+            && album
+                .album_id
+                .as_deref()
+                .is_some_and(|id| !id.trim().is_empty());
+        if has_native_id {
+            return Ok(Some(album));
+        }
+        let album_name = album.album_name.as_deref().unwrap_or_default().trim();
+        if album_name.is_empty() {
+            return Ok(None);
+        }
+        let album_artist = album
+            .album_artist
+            .as_deref()
+            .map(str::trim)
+            .filter(|artist| !artist.is_empty());
+        let query = match album_artist {
+            Some(artist) => format!("{album_name} {artist}"),
+            None => album_name.to_string(),
+        };
+
+        if ext
+            .get_extension_detail()
+            .contains_scope(ExtensionProviderScope::Search)
+        {
+            let resp = ext
+                .get_search_result(RequestedSearchResultRequest { query })
+                .await?;
+            if let Some(matched) = pick_best_matching_album(&resp.albums, album_name, album_artist)
+            {
+                return Ok(Some(matched));
+            }
+        }
+
+        Ok(Some(Album {
+            album_id: None,
+            album_name: album.album_name,
+            album_artist: album.album_artist,
+            extension: Some(pkg.to_string()),
+            ..Default::default()
+        }))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

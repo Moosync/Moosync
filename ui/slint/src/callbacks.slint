@@ -70,6 +70,7 @@ export global AppCallbacks {
     callback move-autoplay-item(string, int);
     callback save_queue_as_playlist(string, string, string, [SongModel]);
     callback open_smart_playlist_modal();
+    callback open_smart_playlist_modal_with_songs([SongModel]);
     callback filter_smart_playlist_songs(string);
     callback toggle_smart_playlist_seed_song(string);
     callback create_smart_playlist(string, string, string, string, string);

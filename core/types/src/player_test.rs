@@ -33,7 +33,10 @@ fn test_valid_src_url_with_key() {
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_valid_src_url_with_widevine_redacts_secrets() {
     let mut headers = std::collections::HashMap::new();
-    headers.insert("Authorization".to_string(), "Bearer super-secret".to_string());
+    headers.insert(
+        "Authorization".to_string(),
+        "Bearer super-secret".to_string(),
+    );
     let config = WidevineConfig {
         license_url: "https://lic.example.com/widevine".to_string(),
         license_headers: headers,
@@ -54,7 +57,10 @@ fn test_valid_src_url_with_widevine_redacts_secrets() {
     let owned = src.into_owned();
 
     assert_eq!(owned.widevine(), Some(&config));
-    assert_eq!(display, "https://cdn.example.com/track.m3u8 [widevine redacted]");
+    assert_eq!(
+        display,
+        "https://cdn.example.com/track.m3u8 [widevine redacted]"
+    );
     assert!(debug.contains("[REDACTED]"));
     assert!(!debug.contains("super-secret"));
 }

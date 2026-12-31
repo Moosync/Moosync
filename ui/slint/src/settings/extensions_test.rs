@@ -683,3 +683,47 @@ async fn test_extensions_page_handler_on_show_syncs_refreshing_registries(
     assert!(!initial_sync);
     assert!(during_fetch);
 }
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_taste_explorer_preferences_moved_from_system_to_extensions(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    use preferences::keys::{PreferenceItemExt, RECOMMENDATION_VIBE};
+
+    use crate::settings::{
+        extensions::TASTE_EXPLORER_PREFERENCES, find_preference_item, system::SystemPageHandler,
+    };
+
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let system_ids: HashSet<String> = SystemPageHandler::get_preferences()
+        .into_iter()
+        .map(|pref| pref.id)
+        .collect();
+    for pref in TASTE_EXPLORER_PREFERENCES {
+        assert!(!system_ids.contains(&pref.id));
+        assert!(find_preference_item(&pref.id, &sm).is_some());
+    }
+
+    handle_preference_change(
+        RECOMMENDATION_VIBE.id.clone(),
+        "focus".to_string(),
+        false,
+        0.0,
+        vec![],
+        sm.clone(),
+        main_window.as_weak(),
+    )
+    .await;
+
+    assert_eq!(
+        sm.get_preference_config()
+            .load(&RECOMMENDATION_VIBE)
+            .value::<String>()
+            .as_deref(),
+        Some("focus")
+    );
+}

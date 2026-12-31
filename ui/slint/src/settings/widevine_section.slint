@@ -1,7 +1,10 @@
 import { Theme } from "../constants.slint";
 import { PillButton } from "../common/pill_button.slint";
 import { Spinner } from "../common/spinner.slint";
-import { WidevineState, WidevineUiStatus } from "../common/widevine_props.slint";
+import {
+    WidevineState,
+    WidevineUiStatus,
+} from "../common/widevine_props.slint";
 
 export component WidevineSection inherits Rectangle {
     background: Theme.secondary;
@@ -50,10 +53,9 @@ export component WidevineSection inherits Rectangle {
                     text: WidevineState.status == WidevineUiStatus.Downloading ? @tr("Downloading Widevine CDM...") :
                         WidevineState.status == WidevineUiStatus.Error ? WidevineState.error_message :
                         WidevineState.status == WidevineUiStatus.Ready ? (
-                            WidevineState.cdm_path != "" ?
-                                @tr("{} — {}", WidevineState.source_label, WidevineState.cdm_path) :
-                                WidevineState.source_label
-                        ) :
+                        WidevineState.cdm_path != "" ?
+                        @tr("{} — {}", WidevineState.source_label, WidevineState.cdm_path) :
+                        WidevineState.source_label) :
                         @tr("Not installed. Download the official CDM or select a local library.");
                     font-size: Theme.caption;
                     color: WidevineState.status == WidevineUiStatus.Error ? Theme.danger : Theme.textSecondary;

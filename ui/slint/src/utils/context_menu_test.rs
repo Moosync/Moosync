@@ -32,7 +32,7 @@ async fn test_build_song_context_menu_items(
 
     let items = build_song_context_menu_items(&main_window, state_manager.clone(), &song_models);
 
-    assert_eq!(items.row_count(), 4);
+    assert_eq!(items.row_count(), 6);
     for i in 0..items.row_count() {
         let item = items.row_data(i).unwrap();
         assert!(item.icon.size().width > 0);
@@ -56,10 +56,10 @@ async fn test_build_queue_context_menu_items(
     let autoplay_items =
         build_queue_context_menu_items(&main_window, state_manager, &song_models, 0, true);
 
-    assert_eq!(items.row_count(), 2);
-    assert_eq!(autoplay_items.row_count(), 3);
+    assert_eq!(items.row_count(), 4);
+    assert_eq!(autoplay_items.row_count(), 5);
     assert_eq!(
-        autoplay_items.row_data(2).unwrap().action_id.as_str(),
+        autoplay_items.row_data(4).unwrap().action_id.as_str(),
         "not_interested"
     );
 }
@@ -281,9 +281,9 @@ async fn test_build_entity_context_menu_items(
         build_artist_context_menu_items(&main_window, &state_manager, &artist_models);
     let genre_items = build_genre_context_menu_items(&main_window, &state_manager, &genre_models);
 
-    assert_eq!(album_items.row_count(), 4);
-    assert_eq!(artist_items.row_count(), 4);
-    assert_eq!(genre_items.row_count(), 4);
+    assert_eq!(album_items.row_count(), 6);
+    assert_eq!(artist_items.row_count(), 6);
+    assert_eq!(genre_items.row_count(), 6);
 }
 
 #[rstest]

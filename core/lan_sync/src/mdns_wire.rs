@@ -133,7 +133,8 @@ fn normalize_name(name: &str) -> String {
     }
 }
 
-/// Builds a standard mDNS PTR query for `service_type` (e.g. `_moosync._tcp.local.`).
+/// Builds a standard mDNS PTR query for `service_type` (e.g.
+/// `_moosync._tcp.local.`).
 #[tracing::instrument(level = "trace", skip_all)]
 pub fn build_ptr_query(service_type: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(48);
@@ -152,13 +153,7 @@ pub fn build_ptr_query(service_type: &str) -> Vec<u8> {
 /// Builds an authoritative mDNS response announcing PTR, SRV, TXT, and A
 /// records for `<device_id>._moosync._tcp.local.`. Use `ttl = 0` for goodbye.
 #[tracing::instrument(level = "trace", skip_all)]
-pub fn build_announcement(
-    device_id: &str,
-    ip: Ipv4Addr,
-    port: u16,
-    seq: i64,
-    ttl: u32,
-) -> Vec<u8> {
+pub fn build_announcement(device_id: &str, ip: Ipv4Addr, port: u16, seq: i64, ttl: u32) -> Vec<u8> {
     let instance = format!("{device_id}.{SERVICE_TYPE_LOCAL}");
     let host = format!("{device_id}.local.");
 
@@ -229,7 +224,8 @@ pub fn is_ptr_query_for(packet: &[u8], service_type: &str) -> bool {
 }
 
 /// Parses mDNS announcements from the Answer and Additional sections of
-/// `packet`, correlating PTR, SRV, TXT, and A records for `_moosync._tcp.local.`.
+/// `packet`, correlating PTR, SRV, TXT, and A records for
+/// `_moosync._tcp.local.`.
 #[tracing::instrument(level = "trace", skip_all)]
 pub fn parse_announcements(packet: &[u8], own_device_id: &str) -> Vec<MdnsAnnouncement> {
     if packet.len() < 12 {

@@ -111,7 +111,13 @@ pub async fn apply(
         Err(err) => tracing::warn!("Ignoring unknown repeat mode: {:?}", err),
     }
     player
-        .apply_transferred_queue(songs, autoplay_songs, index, Duration::ZERO, payload.is_playing)
+        .apply_transferred_queue(
+            songs,
+            autoplay_songs,
+            index,
+            Duration::ZERO,
+            payload.is_playing,
+        )
         .await;
     tracing::info!("Applied transferred queue with {} songs", count);
     Ok(count)

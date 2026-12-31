@@ -1,7 +1,7 @@
 use std::{
     collections::HashSet,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -35,6 +35,20 @@ impl AutoplayResolver for MockResolver {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_recommendations(&self, _related_songs: Vec<Song>) -> Vec<Song> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.songs.clone()
+    }
+}
+
+struct RecordingResolver {
+    songs: Vec<Song>,
+    calls: Arc<Mutex<Vec<Vec<Song>>>>,
+}
+
+#[async_trait::async_trait]
+impl AutoplayResolver for RecordingResolver {
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn fetch_recommendations(&self, related_songs: Vec<Song>) -> Vec<Song> {
+        self.calls.lock().unwrap().push(related_songs);
         self.songs.clone()
     }
 }
@@ -534,4 +548,36 @@ fn test_autoplay_handler_remove_matching_removes_by_id_and_key_and_emits() {
     assert_eq!(emitted.load(Ordering::SeqCst), 1);
     assert_eq!(handler.get_queue().len(), 1);
     assert_eq!(handler.get_queue()[0].get_id().as_deref(), Some("sp:1"));
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_recalculate_for_queue_uses_only_queued_songs_not_history() {
+    let handler = AutoplayHandler::new_with_queue(vec![make_song("old_1")]);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    handler.set_resolver(Arc::new(RecordingResolver {
+        songs: vec![make_song("new_1")],
+        calls: Arc::clone(&calls),
+    }));
+    handler.seed_history(vec![make_song("h1"), make_song("h2"), make_song("h3")]);
+
+    handler.recalculate_for_queue(
+        vec![make_song("pokito")],
+        HashSet::from(["pokito".to_string()]),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let recorded = calls.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    let seed_ids: Vec<String> = recorded[0]
+        .iter()
+        .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+        .collect();
+    assert_eq!(seed_ids, vec!["pokito"]);
+    let queue_ids: Vec<String> = handler
+        .get_queue()
+        .into_iter()
+        .filter_map(|s| s.get_id().map(|id| id.into_owned()))
+        .collect();
+    assert_eq!(queue_ids, vec!["new_1"]);
 }

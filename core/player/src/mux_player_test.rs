@@ -1602,6 +1602,89 @@ async fn test_cache_song_reports_already_cached() {
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
+async fn test_cache_song_skips_resolver_when_stripped_song_id_is_cached() {
+    struct KeyMatchingCache {
+        cached_key: String,
+        open_calls: Arc<AtomicUsize>,
+    }
+
+    impl types::player::AudioCacheContext for KeyMatchingCache {
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn register_key(&self, _url: &str, _cache_key: &str) {}
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn open_stream(
+            &self,
+            _url: &str,
+            _decryption_key: Option<&str>,
+        ) -> std::io::Result<Box<dyn types::player::CachedStream>> {
+            self.open_calls.fetch_add(1, Ordering::SeqCst);
+            Err(std::io::Error::other("unexpected open_stream"))
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        fn is_completely_cached(
+            &self,
+            _url: &str,
+            cache_key: Option<&str>,
+            _decryption_key: Option<&str>,
+        ) -> bool {
+            cache_key == Some(self.cached_key.as_str())
+        }
+    }
+
+    struct PanicOnResolve;
+
+    #[async_trait::async_trait]
+    impl SourceResolver for PanicOnResolve {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn std::error::Error + Send + Sync>>
+        {
+            panic!("resolver should not be called for cached song id");
+        }
+
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn resolve_fallback(
+            &self,
+            _song: &Song,
+            _is_prefetch: bool,
+        ) -> Result<PlaybackDetailsRequestedResponse, Box<dyn std::error::Error + Send + Sync>>
+        {
+            panic!("fallback resolver should not be called for cached song id");
+        }
+    }
+
+    let player = Arc::new(TrackingPlayer::new("rodio", "https://"));
+    let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player]);
+    let open_calls = Arc::new(AtomicUsize::new(0));
+    mux.set_resolver(Arc::new(PanicOnResolve));
+    mux.set_audio_cache_context(Arc::new(KeyMatchingCache {
+        cached_key: "youtube:abc123".to_string(),
+        open_calls: Arc::clone(&open_calls),
+    }));
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("app.moosync.youtube.js:youtube:abc123".to_string()),
+            extension: Some("app.moosync.youtube.js".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let outcome = mux.cache_song(&song).await.unwrap();
+
+    assert_eq!(outcome, crate::mux_player::CacheSongOutcome::AlreadyCached);
+    assert_eq!(open_calls.load(Ordering::SeqCst), 0);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
 async fn test_cache_song_drains_remote_stream_when_uncached() {
     let player = Arc::new(TrackingPlayer::new("rodio", "https://"));
     let mux = MuxPlayer::new_with_contexts(SubscriberList::new(), vec![player]);

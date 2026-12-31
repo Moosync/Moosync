@@ -1,9 +1,11 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../constants.slint";
+import { WindowInfo } from "../window_info.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { Modal, ModalSize } from "modal.slint";
 import { IconButton } from "icon_button.slint";
 import { PillButton } from "pill_button.slint";
+import { Spinner } from "spinner.slint";
 import {
     SmartPlaylistSeedItem,
     SmartPlaylistState,
@@ -91,9 +93,9 @@ export component SmartPlaylistModal inherits Modal {
     in-out property <string> music_type: "";
 
     modalSize: ModalSize.Lg;
-    custom_width: Theme.modalWidth;
-    custom_height: 580px;
-    modal_border_radius: Theme.borderRadiusSm;
+    custom_width: Math.min(580px, Math.max(320px, WindowInfo.window-width - 64px));
+    custom_height: Math.min(620px, Math.max(360px, WindowInfo.window-height - 64px));
+    modal_border_radius: Theme.borderRadiusXl;
 
     function submit() {
         if (SmartPlaylistState.is_generating) {
@@ -110,18 +112,18 @@ export component SmartPlaylistModal inherits Modal {
 
     Rectangle {
         background: Theme.primary;
-        border-radius: Theme.borderRadiusSm;
-        border-width: Theme.borderWidthMd;
-        border-color: Theme.accent;
+        border-radius: Theme.borderRadiusXl;
+        border-width: Theme.borderWidth;
+        border-color: Theme.divider;
         clip: true;
 
         IconButton {
-            x: parent.width - self.width - Theme.paddingSm;
-            y: Theme.paddingSm;
+            x: parent.width - self.width - Theme.paddingMd;
+            y: Theme.paddingMd;
             accessible-label: @tr("Close");
             icon_source: @image-url("../icons/cross.svg");
             icon_size: Theme.iconSizeSm;
-            icon_color: Theme.danger;
+            icon_color: Theme.textSecondary;
             clicked => {
                 root.close();
             }
@@ -190,21 +192,28 @@ export component SmartPlaylistModal inherits Modal {
                 }
             }
 
-            LabeledField {
-                label: @tr("Language(s)");
-                placeholder: @tr("e.g. en, hi, pa, ja (comma-separated)");
-                value <=> root.languages;
-                accepted => { root.submit(); }
-            }
+            HorizontalLayout {
+                spacing: Theme.spacingMd;
 
-            LabeledField {
-                label: @tr("Type of Music / Genres");
-                placeholder: @tr("e.g. synthwave, indie pop, lo-fi, acoustic");
-                value <=> root.music_type;
-                accepted => { root.submit(); }
+                LabeledField {
+                    horizontal-stretch: 1;
+                    label: @tr("Language(s)");
+                    placeholder: @tr("e.g. en, hi, pa, es");
+                    value <=> root.languages;
+                    accepted => { root.submit(); }
+                }
+
+                LabeledField {
+                    horizontal-stretch: 1;
+                    label: @tr("Type of Music / Genres");
+                    placeholder: @tr("e.g. synthwave, indie, lo-fi");
+                    value <=> root.music_type;
+                    accepted => { root.submit(); }
+                }
             }
 
             VerticalLayout {
+                vertical-stretch: 1;
                 spacing: Theme.spacingXxs;
 
                 HorizontalLayout {
@@ -259,19 +268,35 @@ export component SmartPlaylistModal inherits Modal {
                 }
 
                 Rectangle {
-                    height: 150px;
+                    vertical-stretch: 1;
+                    min-height: 110px;
                     background: Theme.secondary;
                     border-radius: Theme.borderRadiusSm;
                     border-width: Theme.borderWidth;
                     border-color: Theme.divider;
                     clip: true;
 
-                    if (SmartPlaylistState.is_loading_songs): Text {
-                        text: @tr("Loading library songs...");
-                        color: Theme.textSecondary;
-                        font-size: Theme.caption;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    if (SmartPlaylistState.is_loading_songs): HorizontalLayout {
+                        alignment: center;
+                        spacing: Theme.spacingSm;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Spinner {
+                                width: Theme.iconSizeSm;
+                                height: Theme.iconSizeSm;
+                                accent_color: Theme.accent;
+                                active: true;
+                            }
+                        }
+
+                        Text {
+                            text: @tr("Loading library songs...");
+                            color: Theme.textSecondary;
+                            font-size: Theme.caption;
+                            vertical-alignment: center;
+                        }
                     }
 
                     if (!SmartPlaylistState.is_loading_songs && SmartPlaylistState.library_songs.length == 0): Text {
@@ -284,7 +309,7 @@ export component SmartPlaylistModal inherits Modal {
 
                     if (!SmartPlaylistState.is_loading_songs && SmartPlaylistState.library_songs.length > 0): ListView {
                         for item in SmartPlaylistState.library_songs: Rectangle {
-                            height: 40px;
+                            height: 44px;
                             background: item.selected ? Theme.accent.transparentize(Theme.percent83) : (row_touch.has-hover ? Theme.primary.brighter(0.15) : transparent);
 
                             row_touch := TouchArea {
@@ -348,15 +373,47 @@ export component SmartPlaylistModal inherits Modal {
                 }
             }
 
+            if (SmartPlaylistState.is_generating): Rectangle {
+                height: 44px;
+                background: Theme.accent.transparentize(0.88);
+                border-radius: Theme.borderRadiusMd;
+                border-width: Theme.borderWidth;
+                border-color: Theme.accent.transparentize(0.55);
+
+                HorizontalLayout {
+                    padding-left: Theme.paddingMd;
+                    padding-right: Theme.paddingMd;
+                    spacing: Theme.spacingSm;
+                    alignment: start;
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        Spinner {
+                            width: Theme.iconSizeMd;
+                            height: Theme.iconSizeMd;
+                            accent_color: Theme.accent;
+                            active: true;
+                        }
+                    }
+
+                    Text {
+                        text: SmartPlaylistState.generation_status != "" ? SmartPlaylistState.generation_status : @tr("Curating personalized tracks with Taste Explorer...");
+                        color: Theme.textPrimary;
+                        font-size: Theme.caption;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
             if (SmartPlaylistState.error_message != ""): Text {
                 text: SmartPlaylistState.error_message;
                 color: Theme.danger;
                 font-size: Theme.caption;
                 wrap: word-wrap;
-            }
-
-            Rectangle {
-                vertical-stretch: 1;
             }
 
             HorizontalLayout {
@@ -365,13 +422,17 @@ export component SmartPlaylistModal inherits Modal {
 
                 PillButton {
                     text: @tr("Cancel");
+                    is_neutral: true;
+                    enabled: !SmartPlaylistState.is_generating;
                     clicked => {
                         root.close();
                     }
                 }
 
                 PillButton {
-                    text: SmartPlaylistState.is_generating ? @tr("Generating...") : @tr("Create Playlist");
+                    text: @tr("Create Playlist");
+                    is_loading: SmartPlaylistState.is_generating;
+                    loading_label: @tr("Personalizing...");
                     enabled: !SmartPlaylistState.is_generating;
                     clicked => {
                         root.submit();

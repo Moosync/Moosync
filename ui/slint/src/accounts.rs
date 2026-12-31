@@ -754,8 +754,7 @@ impl AccountsHandler {
         );
 
         #[cfg(target_os = "android")]
-        if let Err(err) =
-            get_android_context().call_activity::<_, ()>("processPendingDeepLink", ())
+        if let Err(err) = get_android_context().call_activity::<_, ()>("processPendingDeepLink", ())
         {
             tracing::error!("Failed to process pending deep link via JNI: {:?}", err);
         }

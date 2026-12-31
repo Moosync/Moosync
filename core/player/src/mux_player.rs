@@ -1340,14 +1340,39 @@ impl MuxPlayer {
         Ok(transitioned)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_song_id_cached(song: &Song, audio_cache: &dyn AudioCacheContext) -> bool {
+        let Some(inner) = song.song.as_ref() else {
+            return false;
+        };
+        let Some(song_id) = inner.id.as_deref().filter(|id| !id.is_empty()) else {
+            return false;
+        };
+        if audio_cache.is_completely_cached("", Some(song_id), None) {
+            return true;
+        }
+        if let Some(ext) = inner.extension.as_deref().filter(|ext| !ext.is_empty())
+            && let Some(stripped) = song_id.strip_prefix(&format!("{ext}:"))
+            && !stripped.is_empty()
+            && audio_cache.is_completely_cached("", Some(stripped), None)
+        {
+            return true;
+        }
+        false
+    }
+
     /// Downloads and commits a remote song's entire audio stream into the disk
     /// cache. Local files are skipped cleanly.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn cache_song(&self, song: &Song) -> Result<CacheSongOutcome, PlayerError> {
         let resolved_src = match get_valid_src(song) {
+            Ok(ValidSrc::Path(_)) => return Ok(CacheSongOutcome::SkippedLocal),
             Ok(src) => src.into_owned(),
             Err(_) => {
                 let cache = Arc::clone(&*self.audio_cache.read().unwrap());
+                if Self::is_song_id_cached(song, cache.as_ref()) {
+                    return Ok(CacheSongOutcome::AlreadyCached);
+                }
                 if let Some(cached_src) = get_cached_expired_src(song, cache.as_ref()) {
                     cached_src.into_owned()
                 } else {

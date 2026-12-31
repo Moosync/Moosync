@@ -756,8 +756,45 @@ fn setup_song_list_helper(main_window: &MainWindow, state_manager: &StateManager
 #[derive(Default)]
 struct SmartPlaylistPickerState {
     all_songs: Vec<(String, String, String)>,
+    local_db_ids: HashSet<String>,
     selected_ids: HashSet<String>,
+    selected_labels: HashMap<String, String>,
     filter: String,
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn format_seed_song_entry(song: &Song) -> Option<(String, String, String)> {
+    let inner = song.song.as_ref()?;
+    let id = inner
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?
+        .to_string();
+    let title = inner
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?
+        .to_string();
+    let artists = song
+        .artists
+        .iter()
+        .filter_map(|artist| artist.artist_name.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some((id, title, artists))
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn format_seed_song_label(title: &str, artists: &str) -> String {
+    if artists.is_empty() {
+        title.to_string()
+    } else {
+        format!("{title} - {artists}")
+    }
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -784,6 +821,87 @@ fn sync_smart_playlist_picker_ui(window: &MainWindow, picker: &SmartPlaylistPick
     state.set_library_songs(ModelRc::new(VecModel::from(items)));
     state.set_selected_count(picker.selected_ids.len() as i32);
     state.set_is_loading_songs(false);
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn open_smart_playlist_picker(
+    weak: slint::Weak<MainWindow>,
+    sm: StateManager,
+    picker_open: Arc<Mutex<SmartPlaylistPickerState>>,
+    preselected_songs: Vec<Song>,
+) {
+    let mut preselected_entries: Vec<(String, String, String)> = Vec::new();
+    let mut preselected_ids = HashSet::new();
+    let mut preselected_labels = HashMap::new();
+    for song in &preselected_songs {
+        if let Some((id, title, artists)) = format_seed_song_entry(song) {
+            if preselected_ids.insert(id.clone()) {
+                preselected_labels.insert(id.clone(), format_seed_song_label(&title, &artists));
+                preselected_entries.push((id, title, artists));
+            }
+        }
+    }
+    let selected_count = preselected_ids.len() as i32;
+    {
+        let mut picker = picker_open.lock().unwrap();
+        picker.all_songs = preselected_entries.clone();
+        picker.local_db_ids.clear();
+        picker.selected_ids = preselected_ids.clone();
+        picker.selected_labels = preselected_labels;
+        picker.filter.clear();
+    }
+    if let Some(window) = weak.upgrade() {
+        let state = window.global::<SmartPlaylistState>();
+        state.set_error_message("".into());
+        state.set_generation_status("".into());
+        state.set_song_filter("".into());
+        state.set_selected_count(selected_count);
+        state.set_library_songs(ModelRc::default());
+        state.set_is_loading_songs(true);
+        state.set_show_modal(true);
+    }
+    tokio::spawn(
+        async move {
+            let db = sm.get_database();
+            let fetched = db
+                .get_songs_by_options(GetSongOptions::default())
+                .await
+                .unwrap_or_default();
+            let mut seen_ids = HashSet::new();
+            let mut local_db_ids = HashSet::new();
+            let mut entries: Vec<(String, String, String)> = Vec::new();
+            for entry in preselected_entries {
+                if seen_ids.insert(entry.0.clone()) {
+                    entries.push(entry);
+                }
+            }
+            for song in fetched {
+                let Some((id, title, artists)) = format_seed_song_entry(&song) else {
+                    continue;
+                };
+                local_db_ids.insert(id.clone());
+                if !seen_ids.insert(id.clone()) {
+                    continue;
+                }
+                entries.push((id, title, artists));
+            }
+            entries.sort_by(|a, b| {
+                let a_sel = preselected_ids.contains(&a.0);
+                let b_sel = preselected_ids.contains(&b.0);
+                b_sel
+                    .cmp(&a_sel)
+                    .then_with(|| a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase()))
+                    .then_with(|| a.2.to_ascii_lowercase().cmp(&b.2.to_ascii_lowercase()))
+            });
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                let mut picker = picker_open.lock().unwrap();
+                picker.all_songs = entries;
+                picker.local_db_ids = local_db_ids;
+                sync_smart_playlist_picker_ui(&window, &picker);
+            });
+        }
+        .in_current_span(),
+    );
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -824,70 +942,31 @@ fn setup_song_cbs(
         main_window.global::<AppCallbacks>(),
         on_open_smart_playlist_modal,
         move || {
-            {
-                let mut picker = picker_open.lock().unwrap();
-                picker.selected_ids.clear();
-                picker.filter.clear();
-            }
-            if let Some(window) = main_window_weak.upgrade() {
-                let state = window.global::<SmartPlaylistState>();
-                state.set_error_message("".into());
-                state.set_song_filter("".into());
-                state.set_selected_count(0);
-                state.set_library_songs(ModelRc::default());
-                state.set_is_loading_songs(true);
-                state.set_show_modal(true);
-            }
-            let sm = sm.clone();
-            let weak = main_window_weak.clone();
-            let picker_done = Arc::clone(&picker_open);
-            tokio::spawn(
-                async move {
-                    let db = sm.get_database();
-                    let fetched = db
-                        .get_songs_by_options(GetSongOptions::default())
-                        .await
-                        .unwrap_or_default();
-                    let mut seen_ids = HashSet::new();
-                    let mut entries: Vec<(String, String, String)> = Vec::new();
-                    for song in fetched {
-                        let Some(inner) = song.song.as_ref() else {
-                            continue;
-                        };
-                        let Some(id) = inner.id.clone().filter(|value| !value.trim().is_empty())
-                        else {
-                            continue;
-                        };
-                        if !seen_ids.insert(id.clone()) {
-                            continue;
-                        }
-                        let title = inner
-                            .title
-                            .clone()
-                            .filter(|value| !value.trim().is_empty())
-                            .unwrap_or_else(|| "Unknown Title".to_string());
-                        let artists = song
-                            .artists
-                            .iter()
-                            .filter_map(|artist| artist.artist_name.as_deref())
-                            .map(str::trim)
-                            .filter(|name| !name.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        entries.push((id, title, artists));
-                    }
-                    entries.sort_by(|a, b| {
-                        a.1.to_ascii_lowercase()
-                            .cmp(&b.1.to_ascii_lowercase())
-                            .then_with(|| a.2.to_ascii_lowercase().cmp(&b.2.to_ascii_lowercase()))
-                    });
-                    let _ = weak.upgrade_in_event_loop(move |window| {
-                        let mut picker = picker_done.lock().unwrap();
-                        picker.all_songs = entries;
-                        sync_smart_playlist_picker_ui(&window, &picker);
-                    });
-                }
-                .in_current_span(),
+            open_smart_playlist_picker(
+                main_window_weak.clone(),
+                sm.clone(),
+                Arc::clone(&picker_open),
+                Vec::new(),
+            );
+        }
+    );
+
+    let sm = state_manager.clone();
+    let main_window_weak = main_window.as_weak();
+    let picker_open_songs = Arc::clone(&picker_state);
+    crate::slint_cb!(
+        main_window.global::<AppCallbacks>(),
+        on_open_smart_playlist_modal_with_songs,
+        move |song_models| {
+            let songs: Vec<Song> = crate::utils::IntoVec::into_vec(song_models)
+                .into_iter()
+                .map(Song::from)
+                .collect();
+            open_smart_playlist_picker(
+                main_window_weak.clone(),
+                sm.clone(),
+                Arc::clone(&picker_open_songs),
+                songs,
             );
         }
     );
@@ -915,7 +994,15 @@ fn setup_song_cbs(
             let id = song_id.to_string();
             let mut picker = picker_toggle.lock().unwrap();
             if !picker.selected_ids.remove(&id) {
-                picker.selected_ids.insert(id);
+                picker.selected_ids.insert(id.clone());
+                if let Some((_, title, artists)) =
+                    picker.all_songs.iter().find(|entry| entry.0 == id)
+                {
+                    let label = format_seed_song_label(title, artists);
+                    picker.selected_labels.insert(id, label);
+                }
+            } else {
+                picker.selected_labels.remove(&id);
             }
             if let Some(window) = main_window_weak.upgrade() {
                 sync_smart_playlist_picker_ui(&window, &picker);
@@ -930,20 +1017,41 @@ fn setup_song_cbs(
         main_window.global::<AppCallbacks>(),
         on_create_smart_playlist,
         move |name, mood, languages, genres, seed_songs| {
+            let (seed_song_ids, fallback_seed_labels): (Vec<String>, Vec<String>) = {
+                let picker = picker_submit.lock().unwrap();
+                let ids: Vec<String> = picker.selected_ids.iter().cloned().collect();
+                let fallbacks: Vec<String> = picker
+                    .selected_ids
+                    .iter()
+                    .filter(|id| !picker.local_db_ids.contains(*id))
+                    .filter_map(|id| picker.selected_labels.get(id).cloned())
+                    .collect();
+                (ids, fallbacks)
+            };
+            let status_text = if !seed_song_ids.is_empty() {
+                "Analyzing your taste profile & selected tracks..."
+            } else {
+                "Curating personalized tracks with Taste Explorer..."
+            };
             if let Some(window) = main_window_weak.upgrade() {
                 let state = window.global::<SmartPlaylistState>();
                 state.set_is_generating(true);
+                state.set_generation_status(status_text.into());
                 state.set_error_message("".into());
             }
             let name_str = name.to_string();
             let mood_str = mood.to_string();
             let languages_str = languages.to_string();
             let genres_str = genres.to_string();
-            let seed_songs_str = seed_songs.to_string();
-            let seed_song_ids: Vec<String> = {
-                let picker = picker_submit.lock().unwrap();
-                picker.selected_ids.iter().cloned().collect()
-            };
+            let mut seed_songs_str = seed_songs.to_string();
+            if !fallback_seed_labels.is_empty() {
+                let extra = fallback_seed_labels.join(", ");
+                if seed_songs_str.trim().is_empty() {
+                    seed_songs_str = extra;
+                } else {
+                    seed_songs_str = format!("{}, {extra}", seed_songs_str.trim());
+                }
+            }
             let sm = sm.clone();
             let weak = main_window_weak.clone();
             tokio::spawn(
@@ -969,6 +1077,7 @@ fn setup_song_cbs(
                             let _ = weak.upgrade_in_event_loop(move |window| {
                                 let state = window.global::<SmartPlaylistState>();
                                 state.set_is_generating(false);
+                                state.set_generation_status("".into());
                                 state.set_show_modal(false);
                                 state.set_error_message("".into());
                             });
@@ -994,6 +1103,7 @@ fn setup_song_cbs(
                             let _ = weak.upgrade_in_event_loop(move |window| {
                                 let state = window.global::<SmartPlaylistState>();
                                 state.set_is_generating(false);
+                                state.set_generation_status("".into());
                                 state.set_error_message(error_text.into());
                             });
                         }

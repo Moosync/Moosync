@@ -161,16 +161,8 @@ impl QueuePageHandler {
                                 autoplay_idx,
                                 to_idx
                             );
-                            tokio::spawn(
-                                async move {
-                                    let player_handler = state_manager.get_player_handler();
-                                    player_handler
-                                        .move_autoplay_to_queue(autoplay_idx, to_idx as usize);
-                                }
-                                .instrument(tracing::debug_span!(
-                                    "slint_cb_on_move_autoplay_to_queue"
-                                )),
-                            );
+                            let player_handler = state_manager.get_player_handler();
+                            player_handler.move_autoplay_to_queue(autoplay_idx, to_idx as usize);
                         }
                         Err(e) => {
                             tracing::error!(
@@ -190,15 +182,10 @@ impl QueuePageHandler {
                             from_idx,
                             to_idx
                         );
-                        tokio::spawn(
-                            async move {
-                                let player_handler = state_manager.get_player_handler();
-                                player_handler
-                                    .player_data
-                                    .reorder(from_idx, to_idx as usize);
-                            }
-                            .instrument(tracing::debug_span!("slint_cb_on_move_queue_item")),
-                        );
+                        let player_handler = state_manager.get_player_handler();
+                        player_handler
+                            .player_data
+                            .reorder(from_idx, to_idx as usize);
                     }
                     Err(e) => {
                         tracing::error!("Failed to parse from_idx '{}': {:?}", from_idx_str, e);

@@ -34,10 +34,10 @@ component QueueListItem inherits Rectangle {
     in-out property <int> drag-source-idx: -1;
     in-out property <int> drag-target-idx: -1;
     in-out property <length> drag-mouse-y: -Theme.borderWidth;
-    in property <length> list-viewport-y: 0px;
     callback clicked();
     callback remove-clicked();
     callback open_context_menu(length, length);
+    callback drag-hover(int, int, length);
 
     property <bool> row_hovered: item_touch.has-hover || remove_btn.has_hover;
     property <length> swipe_x: 0px;
@@ -72,10 +72,7 @@ component QueueListItem inherits Rectangle {
                         return DragAction.none;
                     }
                     if (!is_autoplay) {
-                        root.drag-source-idx = AppCallbacks.transfer-to-string(event.data).to-float();
-                        root.drag-target-idx = root.item-idx;
-                        // Computes y coordinate of mouse relative to visible list viewport
-                        root.drag-mouse-y = root.item-idx * (Theme.songListItemHeight + Theme.paddingSm) + event.position.y + root.list-viewport-y;
+                        root.drag-hover(AppCallbacks.transfer-to-string(event.data).to-float(), root.item-idx, event.position.y);
                     }
                     return DragAction.move;
                 }
@@ -101,7 +98,7 @@ component QueueListItem inherits Rectangle {
                 Rectangle {
                     height: Theme.songListItemHeight;
                     border-radius: Theme.borderRadiusMd;
-                    clip: true;
+                    clip: root.swipe_x != 0px;
 
                     // Swipe-to-remove red backdrop (slides revealed left or right)
                     if (root.swipe_x != 0px): Rectangle {
@@ -236,7 +233,7 @@ component QueueListItem inherits Rectangle {
 
                             VerticalLayout {
                                 alignment: center;
-                                opacity: (root.row_hovered || root.is-active) ? 1.0 : 0.0;
+                                visible: root.row_hovered || root.is-active;
 
                                 remove_btn := IconButton {
                                     accessible-label: @tr("Remove from queue");
@@ -274,6 +271,8 @@ export component QueuePage inherits Rectangle {
     property <bool> context_menu_is_autoplay: false;
 
     property <[SongModel]> queue-alias <=> QueuePageProps.queue;
+    property <bool> show_queue_alias <=> QueuePageProps.show_queue;
+    property <bool> needs_initial_scroll: false;
     property <bool> lyrics_visible: QueuePageProps.show_queue && QueuePageProps.show_lyrics && WindowInfo.window-size > WindowInfo.md;
     property <image> current_cover_high: (CoverHelper.cover_revision >= 0 && PlayerProps.current_song.coverPathHigh.width == 0 && (PlayerProps.current_song.coverPathUrlHigh != "" || PlayerProps.current_song.coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(PlayerProps.current_song) : PlayerProps.current_song.coverPathHigh;
     property <image> current_cover: Utils.load_image_or_default(
@@ -281,8 +280,57 @@ export component QueuePage inherits Rectangle {
         DefaultIconType.Song,
     );
 
+    function scroll_to_active() {
+        if (QueuePageProps.active-idx < 0 || QueuePageProps.queue.length == 0) {
+            return;
+        }
+        let row_h = Theme.songListItemHeight + Theme.paddingSm;
+        let divider_h = QueuePageProps.autoplay_queue.length > 0 ? Theme.sizeXl : 0px;
+        let total_h = (QueuePageProps.queue.length + QueuePageProps.autoplay_queue.length) * row_h + divider_h;
+        let effective_h = Math.max(list-view.content-height, total_h);
+        let min_y = Math.min(0px, -(effective_h - list-view.height));
+        list-view.content-y = Math.max(min_y, Math.min(0px, -(QueuePageProps.active-idx * row_h)));
+    }
+
+    function schedule_scroll_to_active() {
+        root.scroll_to_active();
+        scroll_to_active_timer.running = false;
+        scroll_to_active_timer.running = true;
+    }
+
+    scroll_to_active_timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (QueuePageProps.show_queue && root.drag-source-idx == -1) {
+                root.scroll_to_active();
+            }
+        }
+    }
+
     changed lyrics_visible => {
         AppCallbacks.lyrics_visibility_changed(self.lyrics_visible);
+    }
+
+    changed show_queue_alias => {
+        if (self.show_queue_alias) {
+            root.needs_initial_scroll = true;
+            if (QueuePageProps.active-idx >= 0 && QueuePageProps.queue.length > 0) {
+                root.needs_initial_scroll = false;
+                root.schedule_scroll_to_active();
+            }
+        } else {
+            root.needs_initial_scroll = false;
+            scroll_to_active_timer.running = false;
+        }
+    }
+
+    changed active-idx => {
+        if (QueuePageProps.show_queue && self.active-idx >= 0 && root.drag-source-idx == -1) {
+            root.needs_initial_scroll = false;
+            root.schedule_scroll_to_active();
+        }
     }
 
     // Resets drag source, target, and mouse Y coordinates when the queue list changes.
@@ -290,6 +338,10 @@ export component QueuePage inherits Rectangle {
         root.drag-source-idx = -1;
         root.drag-target-idx = -1;
         root.drag-mouse-y = -Theme.borderWidth;
+        if (root.needs_initial_scroll && QueuePageProps.show_queue && QueuePageProps.active-idx >= 0 && QueuePageProps.queue.length > 0) {
+            root.needs_initial_scroll = false;
+            root.schedule_scroll_to_active();
+        }
     }
 
     // Scroll the viewport and update the active drop target index dynamically when drag-mouse-y changes.
@@ -339,11 +391,10 @@ export component QueuePage inherits Rectangle {
             height: parent.height;
             source: QueuePageProps.blurred-cover;
             image-fit: cover;
-            opacity: 0.85;
         }
 
         Rectangle {
-            background: rgba(12, 12, 16, 0.74);
+            background: rgba(12, 12, 16, 0.78);
         }
     }
 
@@ -614,8 +665,6 @@ export component QueuePage inherits Rectangle {
 
                 Rectangle {
                     vertical-stretch: 1;
-                    border-radius: Theme.borderRadiusLg;
-                    clip: true;
 
                     list-view := ListView {
                         width: 100%;
@@ -623,6 +672,7 @@ export component QueuePage inherits Rectangle {
                         horizontal-scrollbar-policy: always-off;
 
                         for index in (QueuePageProps.queue.length + (QueuePageProps.autoplay_queue.length > 0 ? 1 + QueuePageProps.autoplay_queue.length : 0)): VerticalLayout {
+                            height: index == QueuePageProps.queue.length ? Theme.sizeXl : (Theme.songListItemHeight + Theme.paddingSm);
                             if (index < QueuePageProps.queue.length): VerticalLayout {
                                 padding-right: Theme.paddingSm;
 
@@ -638,7 +688,12 @@ export component QueuePage inherits Rectangle {
                                     drag-source-idx <=> root.drag-source-idx;
                                     drag-target-idx <=> root.drag-target-idx;
                                     drag-mouse-y <=> root.drag-mouse-y;
-                                    list-viewport-y: list-view.content-y;
+
+                                    drag-hover(src, target, local_y) => {
+                                        root.drag-source-idx = src;
+                                        root.drag-target-idx = target;
+                                        root.drag-mouse-y = target * (Theme.songListItemHeight + Theme.paddingSm) + local_y + list-view.content-y;
+                                    }
 
                                     clicked => {
                                         AppCallbacks.play-queue-index(mapped-idx);

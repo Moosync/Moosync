@@ -14,7 +14,8 @@ mod lib_test;
 pub const LOW_RES_THUMBNAIL_SIZE: u32 = 80;
 pub const HIGH_RES_THUMBNAIL_SIZE: u32 = 800;
 
-/// Returns `true` when `path` is a remote/content URI or an existing local file.
+/// Returns `true` when `path` is a remote/content URI or an existing local
+/// file.
 #[tracing::instrument(level = "trace", skip_all)]
 pub fn is_usable_cover_path(path: &str) -> bool {
     let trimmed = path.trim();

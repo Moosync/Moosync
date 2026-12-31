@@ -233,8 +233,16 @@ impl PlayerDataState {
     pub fn autoplay_seed_songs(&self) -> Vec<Song> {
         let is_autoplay_pick = self.current_playback_source() == PlaybackSource::Autoplay;
         let guard = self.bundle.read().unwrap();
-        let start = guard.data.current_idx as usize + usize::from(is_autoplay_pick);
-        guard.data.song_queue.iter().skip(start).cloned().collect()
+        let current_idx = guard.data.current_idx as usize;
+        let start = current_idx + usize::from(is_autoplay_pick);
+        let seeds: Vec<Song> = guard.data.song_queue.iter().skip(start).cloned().collect();
+        if seeds.is_empty()
+            && is_autoplay_pick
+            && let Some(current) = guard.data.song_queue.get(current_idx)
+        {
+            return vec![current.clone()];
+        }
+        seeds
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

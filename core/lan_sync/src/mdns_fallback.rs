@@ -1,5 +1,6 @@
 //! Pure-Rust multicast mDNS discovery backend for Windows, Linux, and Android.
-//! Interoperates directly with Apple Bonjour (`dns_sd`) via `_moosync._tcp.local.`.
+//! Interoperates directly with Apple Bonjour (`dns_sd`) via
+//! `_moosync._tcp.local.`.
 
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4},

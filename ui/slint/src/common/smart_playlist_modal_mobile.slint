@@ -1,0 +1,391 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../constants_mobile.slint";
+import { AppCallbacks } from "../callbacks.slint";
+import { IconButtonMobile } from "icon_button_mobile.slint";
+import { PillButton } from "pill_button_mobile.slint";
+import { Spinner } from "spinner_mobile.slint";
+import { TextInputGroupMobile } from "../settings/text_input_mobile.slint";
+import { SmartPlaylistState } from "smart_playlist_modal_props.slint";
+
+component MobileMoodChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 32px;
+    width: chip_text.preferred-width + Theme.paddingLg * 2;
+    border-radius: Theme.borderRadiusFull;
+    background: root.selected ? Theme.accent : Theme.primary;
+    border-width: Theme.borderWidth;
+    border-color: root.selected ? Theme.accent : Theme.divider;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    chip_text := Text {
+        text: root.label;
+        color: root.selected ? Theme.textInverse : Theme.textPrimary;
+        font-size: Theme.caption;
+        font-weight: root.selected ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component SmartPlaylistModalMobile inherits Rectangle {
+    in-out property <string> playlist_name: "";
+    in-out property <string> selected_mood: "auto";
+    in-out property <string> languages: "";
+    in-out property <string> music_type: "";
+    callback close();
+
+    width: 100%;
+    height: 100%;
+    background: Theme.primary;
+
+    function submit() {
+        if (SmartPlaylistState.is_generating) {
+            return;
+        }
+        AppCallbacks.create_smart_playlist(
+            root.playlist_name,
+            root.selected_mood,
+            root.languages,
+            root.music_type,
+            "",
+        );
+    }
+
+    VerticalLayout {
+        padding-top: Theme.mobileTopBarPaddingTop;
+        padding-left: Theme.paddingMd;
+        padding-right: Theme.paddingMd;
+        padding-bottom: Theme.paddingMd + Theme.mobileBottomBarPaddingBottom;
+        spacing: Theme.spacingMd;
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+            alignment: start;
+
+            IconButtonMobile {
+                accessible-label: @tr("Back");
+                icon_source: @image-url("../icons/nav_button.svg");
+                icon_size: Theme.playbackControlsIconSize;
+                width: Theme.searchBarHeight;
+                height: Theme.searchBarHeight;
+                clicked => {
+                    root.close();
+                }
+            }
+
+            Text {
+                text: @tr("Create Smart Playlist");
+                font-size: Theme.modelTitle;
+                font-weight: 700;
+                color: Theme.textPrimary;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.secondary;
+            border-radius: Theme.borderRadiusXl;
+            clip: true;
+
+            VerticalLayout {
+                padding: Theme.paddingMd;
+                spacing: Theme.spacingSm;
+
+                TextInputGroupMobile {
+                    title: @tr("Playlist Name (optional)");
+                    subtitle: "";
+                    placeholder: @tr("e.g. Late Night Punjabi Lo-Fi");
+                    value <=> root.playlist_name;
+                }
+
+                VerticalLayout {
+                    spacing: Theme.spacingXs;
+
+                    Text {
+                        text: @tr("Mood / Energy");
+                        color: Theme.textSecondary;
+                        font-size: Theme.caption;
+                    }
+
+                    HorizontalLayout {
+                        spacing: Theme.spacingXs;
+                        alignment: start;
+
+                        MobileMoodChip {
+                            label: @tr("Auto");
+                            selected: root.selected_mood == "auto";
+                            clicked => { root.selected_mood = "auto"; }
+                        }
+
+                        MobileMoodChip {
+                            label: @tr("Upbeat");
+                            selected: root.selected_mood == "upbeat";
+                            clicked => { root.selected_mood = "upbeat"; }
+                        }
+
+                        MobileMoodChip {
+                            label: @tr("Balanced");
+                            selected: root.selected_mood == "balanced";
+                            clicked => { root.selected_mood = "balanced"; }
+                        }
+
+                        MobileMoodChip {
+                            label: @tr("Lowkey");
+                            selected: root.selected_mood == "lowkey";
+                            clicked => { root.selected_mood = "lowkey"; }
+                        }
+
+                        MobileMoodChip {
+                            label: @tr("Focus");
+                            selected: root.selected_mood == "focus";
+                            clicked => { root.selected_mood = "focus"; }
+                        }
+                    }
+                }
+
+                TextInputGroupMobile {
+                    title: @tr("Language(s)");
+                    subtitle: "";
+                    placeholder: @tr("e.g. en, hi, pa, es");
+                    value <=> root.languages;
+                }
+
+                TextInputGroupMobile {
+                    title: @tr("Type of Music / Genres");
+                    subtitle: "";
+                    placeholder: @tr("e.g. synthwave, indie, lo-fi");
+                    value <=> root.music_type;
+                }
+
+                HorizontalLayout {
+                    Text {
+                        text: @tr("Seed Songs (optional)");
+                        color: Theme.textSecondary;
+                        font-size: Theme.caption;
+                        horizontal-stretch: 1;
+                    }
+
+                    if (SmartPlaylistState.selected_count > 0): Text {
+                        text: SmartPlaylistState.selected_count + " " + @tr("selected");
+                        color: Theme.accent;
+                        font-size: Theme.caption;
+                        font-weight: 600;
+                    }
+                }
+
+                Rectangle {
+                    height: 38px;
+                    background: Theme.primary;
+                    border-radius: Theme.borderRadiusMd;
+                    border-width: Theme.borderWidth;
+                    border-color: filter_input.has-focus ? Theme.accent : Theme.divider;
+                    clip: true;
+
+                    if (SmartPlaylistState.song_filter == ""): Text {
+                        x: Theme.paddingMd;
+                        width: parent.width - Theme.paddingMd * 2;
+                        height: parent.height;
+                        text: @tr("Search songs or artists...");
+                        color: Theme.textSecondary.with-alpha(0.65);
+                        font-size: Theme.caption;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    filter_input := TextInput {
+                        x: Theme.paddingMd;
+                        width: parent.width - Theme.paddingMd * 2;
+                        height: parent.height;
+                        text <=> SmartPlaylistState.song_filter;
+                        color: Theme.textPrimary;
+                        font-size: Theme.body;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => {
+                            AppCallbacks.filter_smart_playlist_songs(self.text);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 96px;
+                    background: Theme.primary;
+                    border-radius: Theme.borderRadiusMd;
+                    border-width: Theme.borderWidth;
+                    border-color: Theme.divider;
+                    clip: true;
+
+                    if (SmartPlaylistState.is_loading_songs): HorizontalLayout {
+                        alignment: center;
+                        spacing: Theme.spacingSm;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Spinner {
+                                width: Theme.iconSizeSm;
+                                height: Theme.iconSizeSm;
+                                accent_color: Theme.accent;
+                                active: true;
+                            }
+                        }
+
+                        Text {
+                            text: @tr("Loading library songs...");
+                            color: Theme.textSecondary;
+                            font-size: Theme.caption;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if (!SmartPlaylistState.is_loading_songs && SmartPlaylistState.library_songs.length == 0): Text {
+                        text: SmartPlaylistState.song_filter == "" ? @tr("No songs in local library yet") : @tr("No matching songs");
+                        color: Theme.textSecondary;
+                        font-size: Theme.caption;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    if (!SmartPlaylistState.is_loading_songs && SmartPlaylistState.library_songs.length > 0): ListView {
+                        for item in SmartPlaylistState.library_songs: Rectangle {
+                            height: 46px;
+                            background: item.selected ? Theme.accent.transparentize(0.83) : transparent;
+
+                            TouchArea {
+                                clicked => {
+                                    AppCallbacks.toggle_smart_playlist_seed_song(item.id);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: Theme.paddingSm;
+                                padding-right: Theme.paddingSm;
+                                spacing: Theme.spacingSm;
+                                alignment: start;
+
+                                VerticalLayout {
+                                    alignment: center;
+
+                                    Rectangle {
+                                        width: 20px;
+                                        height: 20px;
+                                        border-radius: Theme.borderRadiusSm;
+                                        background: item.selected ? Theme.accent : transparent;
+                                        border-width: Theme.borderWidth;
+                                        border-color: item.selected ? Theme.accent : Theme.textSecondary;
+
+                                        if (item.selected): Text {
+                                            text: "✓";
+                                            color: Theme.textInverse;
+                                            font-size: Theme.caption;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 1px;
+
+                                    Text {
+                                        text: item.title;
+                                        color: Theme.textPrimary;
+                                        font-size: Theme.body;
+                                        font-weight: item.selected ? 600 : 400;
+                                        overflow: elide;
+                                    }
+
+                                    if (item.artists != ""): Text {
+                                        text: item.artists;
+                                        color: Theme.textSecondary;
+                                        font-size: Theme.caption;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (SmartPlaylistState.is_generating): Rectangle {
+            height: 44px;
+            background: Theme.accent.transparentize(0.88);
+            border-radius: Theme.borderRadiusLg;
+            border-width: Theme.borderWidth;
+            border-color: Theme.accent.transparentize(0.55);
+
+            HorizontalLayout {
+                padding-left: Theme.paddingMd;
+                padding-right: Theme.paddingMd;
+                spacing: Theme.spacingSm;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Spinner {
+                        width: Theme.iconSizeMd;
+                        height: Theme.iconSizeMd;
+                        accent_color: Theme.accent;
+                        active: true;
+                    }
+                }
+
+                Text {
+                    text: SmartPlaylistState.generation_status != "" ? SmartPlaylistState.generation_status : @tr("Curating personalized tracks with Taste Explorer...");
+                    color: Theme.textPrimary;
+                    font-size: Theme.caption;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        if (SmartPlaylistState.error_message != ""): Text {
+            text: SmartPlaylistState.error_message;
+            color: Theme.danger;
+            font-size: Theme.caption;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacingSm;
+
+            PillButton {
+                horizontal-stretch: 1;
+                text: @tr("Cancel");
+                is_neutral: true;
+                enabled: !SmartPlaylistState.is_generating;
+                clicked => {
+                    root.close();
+                }
+            }
+
+            PillButton {
+                horizontal-stretch: 2;
+                text: @tr("Create Playlist");
+                is_loading: SmartPlaylistState.is_generating;
+                loading_label: @tr("Personalizing...");
+                enabled: !SmartPlaylistState.is_generating;
+                clicked => {
+                    root.submit();
+                }
+            }
+        }
+    }
+}

@@ -121,10 +121,10 @@ pub(crate) fn is_non_music_youtube_playlist(playlist: &Playlist) -> bool {
 }
 
 impl PlaylistListProvider {
-    /// Fetches all local playlists from the database, generating consistent
-    /// 600x600 collages for playlists without custom covers (and `favorites`).
+    /// Fetches database playlists only, generating consistent 600x600 collages
+    /// for playlists without custom covers (and `favorites`).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn get_local_playlists(
+    pub(crate) async fn get_db_playlists(
         state_manager: &StateManager,
     ) -> Result<Vec<Playlist>, UiError> {
         let database = state_manager.get_database();
@@ -163,7 +163,14 @@ impl PlaylistListProvider {
                 }
             }
         }
+        Ok(playlists)
+    }
 
+    /// Generates Taste Mix playlists and their 600x600 collages.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn get_taste_mix_playlists(state_manager: &StateManager) -> Vec<Playlist> {
+        let database = state_manager.get_database();
+        let cache_dir = state_manager.get_cache_dir();
         let prefs = state_manager.get_preference_config();
         let rec_service = state_manager.get_recommendation_service();
         let mut taste_playlists = rec_service.get_taste_mix_playlists(&prefs).await;
@@ -176,7 +183,16 @@ impl PlaylistListProvider {
                 }
             }
         }
-        playlists.extend(taste_playlists);
+        taste_playlists
+    }
+
+    /// Fetches all local playlists from the database plus Taste Mixes.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn get_local_playlists(
+        state_manager: &StateManager,
+    ) -> Result<Vec<Playlist>, UiError> {
+        let mut playlists = Self::get_db_playlists(state_manager).await?;
+        playlists.extend(Self::get_taste_mix_playlists(state_manager).await);
         Ok(playlists)
     }
 
@@ -438,13 +454,13 @@ impl PlaylistsPageHandler {
         }
     }
 
-    /// Streams local playlists first, then appends extension playlists as each
-    /// extension responds.
+    /// Streams local DB playlists first, then Taste Mixes, then extension
+    /// playlists as each extension responds.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn load_playlists_incrementally(weak: Weak<MainWindow>, state_manager: StateManager) {
         let generation = Self::playlists_cache_generation();
         let mut combined_playlists = Vec::new();
-        match PlaylistListProvider::get_local_playlists(&state_manager).await {
+        match PlaylistListProvider::get_db_playlists(&state_manager).await {
             Ok(local) => {
                 combined_playlists.extend(local.clone());
                 let state_manager_ui = state_manager.clone();
@@ -461,6 +477,36 @@ impl PlaylistsPageHandler {
                 });
             }
             Err(e) => tracing::error!("Failed to fetch local playlists: {:?}", e),
+        }
+
+        if Self::has_taste_mixes(&state_manager) {
+            let _ = weak.upgrade_in_event_loop(move |main_window| {
+                main_window
+                    .global::<PlaylistsPageProps>()
+                    .set_is_loading_taste_mixes(true);
+            });
+            let taste_mixes = PlaylistListProvider::get_taste_mix_playlists(&state_manager).await;
+            if !taste_mixes.is_empty() {
+                combined_playlists.extend(taste_mixes.clone());
+                let state_manager_ui = state_manager.clone();
+                let _ = weak.upgrade_in_event_loop(move |main_window| {
+                    if main_window.global::<AppProps>().get_active_page() != Pages::Playlists {
+                        return;
+                    }
+                    let mut current = main_window
+                        .global::<PlaylistsPageProps>()
+                        .get_playlists()
+                        .into_vec();
+                    current.extend(taste_mixes.into_iter().map(PlaylistListProvider::to_model));
+                    let model = make_lazy_card_model(&main_window, &state_manager_ui, current);
+                    PlaylistListProvider::set_models(&main_window, model);
+                });
+            }
+            let _ = weak.upgrade_in_event_loop(move |main_window| {
+                main_window
+                    .global::<PlaylistsPageProps>()
+                    .set_is_loading_taste_mixes(false);
+            });
         }
 
         let ext_handler = state_manager.get_extension_handler();
@@ -519,7 +565,9 @@ impl PlaylistsPageHandler {
 
         Self::write_cached_playlists(cache_dir.clone(), combined_playlists, generation);
         let _ = weak.upgrade_in_event_loop(move |main_window| {
-            PlaylistListProvider::set_loading(&main_window, false);
+            let props = main_window.global::<PlaylistsPageProps>();
+            props.set_is_loading_taste_mixes(false);
+            props.set_is_loading(false);
         });
     }
 
@@ -982,5 +1030,10 @@ impl PageHandler for PlaylistsPageHandler {
 
     /// Cleans up subscriptions when the page is hidden.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_hide(&self) { PlaylistListProvider::clear_models(&self.main_window); }
+    fn on_hide(&self) {
+        self.main_window
+            .global::<PlaylistsPageProps>()
+            .set_is_loading_taste_mixes(false);
+        PlaylistListProvider::clear_models(&self.main_window);
+    }
 }

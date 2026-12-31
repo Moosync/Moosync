@@ -107,14 +107,9 @@ impl OnlinePeers {
     /// moved to a different address or port.
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn seen(&mut self, peer_id: &str, address: IpAddr, port: u16, seq: i64) -> bool {
-        let previous = self.peers.insert(
-            peer_id.to_string(),
-            OnlinePeer {
-                address,
-                port,
-                seq,
-            },
-        );
+        let previous = self
+            .peers
+            .insert(peer_id.to_string(), OnlinePeer { address, port, seq });
         match previous {
             Some(old) => old.address != address || old.port != port,
             None => true,

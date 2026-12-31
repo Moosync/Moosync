@@ -129,7 +129,8 @@ impl PreferenceConfig {
         })
     }
 
-    /// Encrypts plaintext using the keyring-backed key and returns the nonce alongside ciphertext.
+    /// Encrypts plaintext using the keyring-backed key and returns the nonce
+    /// alongside ciphertext.
     #[tracing::instrument(level = "debug", skip_all)]
     fn encrypt_with_nonce(&self, plaintext: &[u8]) -> Result<(Nonce, Vec<u8>), PreferencesError> {
         let secret = self.secret.lock().unwrap();
@@ -155,7 +156,8 @@ impl PreferenceConfig {
             .map_err(PreferencesError::Decryption)
     }
 
-    /// Encrypts arbitrary bytes with a random 12-byte nonce prefix (`[nonce || ciphertext]`).
+    /// Encrypts arbitrary bytes with a random 12-byte nonce prefix (`[nonce ||
+    /// ciphertext]`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn encrypt_bytes(&self, plaintext: &[u8]) -> Result<Vec<u8>, PreferencesError> {
         let (nonce, ciphertext) = self.encrypt_with_nonce(plaintext)?;
@@ -172,8 +174,8 @@ impl PreferenceConfig {
             return Err(PreferencesError::InvalidEncryptedPayload);
         }
         let (nonce_bytes, ciphertext) = payload.split_at(12);
-        let nonce = Nonce::try_from(nonce_bytes)
-            .map_err(|_| PreferencesError::InvalidEncryptedPayload)?;
+        let nonce =
+            Nonce::try_from(nonce_bytes).map_err(|_| PreferencesError::InvalidEncryptedPayload)?;
         self.decrypt_with_nonce(&nonce, ciphertext)
     }
 

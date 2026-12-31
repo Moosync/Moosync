@@ -109,6 +109,16 @@ export component SongsPageLayout inherits Rectangle {
                         }
                     }
 
+                    SongActionButton {
+                        label: @tr("Smart Mix");
+                        accessible-label: @tr("Build Smart Playlist");
+                        icon: @image-url("../icons/explore.svg");
+                        clicked => {
+                            AppCallbacks.open_smart_playlist_modal_with_songs(
+                                song-list.selected-songs.length > 0 ? song-list.selected-songs : (root.active-idx >= 0 ? [root.active] : []));
+                        }
+                    }
+
                     if root.show_cache_button: SongActionButton {
                         label: @tr("Cache");
                         accessible-label: @tr("Cache Playlist");

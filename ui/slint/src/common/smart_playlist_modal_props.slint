@@ -8,6 +8,7 @@ export struct SmartPlaylistSeedItem {
 export global SmartPlaylistState {
     in-out property <bool> show_modal: false;
     in-out property <bool> is_generating: false;
+    in-out property <string> generation_status: "";
     in-out property <string> error_message: "";
     in-out property <[SmartPlaylistSeedItem]> library_songs: [];
     in-out property <int> selected_count: 0;

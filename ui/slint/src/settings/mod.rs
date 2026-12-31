@@ -15,6 +15,8 @@ use slint::{ComponentHandle, Model};
 use state_manager::StateManager;
 use tracing::Instrument;
 
+#[cfg(target_os = "ios")]
+use crate::ios::with_main_window;
 use crate::{
     AppCallbacks, MainWindow,
     pages::PageHandler,
@@ -24,12 +26,10 @@ use crate::{
     },
     utils::autostart::update_auto_startup,
 };
-#[cfg(target_os = "android")]
-use crate::{android_bridge::with_main_window, utils::android::get_android_context};
-#[cfg(target_os = "ios")]
-use crate::ios::with_main_window;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::{PreferenceChange, SettingsState};
+#[cfg(target_os = "android")]
+use crate::{android_bridge::with_main_window, utils::android::get_android_context};
 
 pub mod cache;
 pub mod extensions;
@@ -163,6 +163,9 @@ pub fn get_all_static_preferences() -> Vec<ProtoPreferenceItem> {
     let mut prefs = PathsPageHandler::get_preferences();
     prefs.extend(SystemPageHandler::get_preferences());
     prefs.extend(ExtensionsPageHandler::get_preferences());
+    prefs.extend(utils::clone_lazy_preferences(
+        extensions::TASTE_EXPLORER_PREFERENCES,
+    ));
     prefs.extend(ThemesPageHandler::get_preferences());
     prefs.extend(LogsPageHandler::get_preferences());
     prefs
@@ -264,7 +267,12 @@ async fn refresh_relevant_page(
         PathsPageHandler::refresh_preferences(main_window_weak, state_manager).await;
     } else if system::PREFERENCES.iter().any(|p| p.id == key) {
         SystemPageHandler::refresh_preferences(main_window_weak, state_manager).await;
-    } else if extensions::PREFERENCES.iter().any(|p| p.id == key) || key.starts_with("ext:") {
+    } else if extensions::PREFERENCES.iter().any(|p| p.id == key)
+        || extensions::TASTE_EXPLORER_PREFERENCES
+            .iter()
+            .any(|p| p.id == key)
+        || key.starts_with("ext:")
+    {
         ExtensionsPageHandler::refresh_preferences(main_window_weak, state_manager).await;
     } else if themes::PREFERENCES.iter().any(|p| p.id == key) {
         ThemesPageHandler::refresh_preferences(main_window_weak, &state_manager);

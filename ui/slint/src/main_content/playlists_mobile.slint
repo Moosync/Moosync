@@ -1,28 +1,119 @@
 import { PlaylistModel } from "../types/song_view.slint";
 import { GridPageLayoutMobile } from "../common/grid_page_layout_mobile.slint";
-import { Pages } from "../constants_mobile.slint";
-import { ContextMenuCallbacks, UtilCallbacks } from "../callbacks.slint";
+import { PillButton } from "../common/pill_button_mobile.slint";
+import { Spinner } from "../common/spinner_mobile.slint";
+import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
+import { Pages, Theme } from "../constants_mobile.slint";
+import {
+    AppCallbacks,
+    ContextMenuCallbacks,
+    UtilCallbacks,
+} from "../callbacks.slint";
 import { AppProps } from "../app_props.slint";
 import { PlaylistsPageProps } from "playlists_props.slint";
 
 export component PlaylistsPageMobile inherits Rectangle {
-    GridPageLayoutMobile {
-        total_items: PlaylistsPageProps.playlists.length;
-        is_loading: PlaylistsPageProps.is_loading;
-        enable_context_menu: true;
-        item_title(idx) => { PlaylistsPageProps.playlists[idx].title }
-        item_cover(idx) => { PlaylistsPageProps.playlists[idx].coverPath }
-        item_extension(idx) => { PlaylistsPageProps.playlists[idx].extension }
-        item_badge(idx) => { UtilCallbacks.playlist_badge(PlaylistsPageProps.playlists[idx].id) }
-        item_clicked(idx) => {
-            PlaylistsPageProps.selected-playlist = PlaylistsPageProps.playlists[idx];
-            AppProps.active_page = Pages.PlaylistContent;
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: Theme.spacingSm;
+
+        HorizontalLayout {
+            padding-left: Theme.paddingMd;
+            padding-right: Theme.paddingMd;
+            padding-top: Theme.paddingXs;
+            spacing: Theme.spacingSm;
+            alignment: space-between;
+
+            Text {
+                text: @tr("Playlists");
+                font-size: Theme.modelTitle;
+                font-weight: 700;
+                color: Theme.textPrimary;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            PillButton {
+                text: @tr("Smart Playlist");
+                icon: @image-url("../icons/explore.svg");
+                clicked => {
+                    AppCallbacks.open_smart_playlist_modal();
+                }
+            }
+
+            PillButton {
+                text: @tr("New");
+                is_neutral: true;
+                icon: @image-url("../icons/plus.svg");
+                clicked => {
+                    SavePlaylistState.songs = [];
+                    SavePlaylistState.show_modal = true;
+                }
+            }
         }
-        get_context_menu_items(idx) => {
-            ContextMenuCallbacks.get_playlist_menu_items([PlaylistsPageProps.playlists[idx]])
+
+        if PlaylistsPageProps.is_loading_taste_mixes || (PlaylistsPageProps.is_loading && PlaylistsPageProps.playlists.length == 0): HorizontalLayout {
+            padding-left: Theme.paddingMd;
+            padding-right: Theme.paddingMd;
+
+            Rectangle {
+                height: 42px;
+                horizontal-stretch: 1;
+                background: Theme.accent.transparentize(0.88);
+                border-radius: Theme.borderRadiusLg;
+                border-width: Theme.borderWidth;
+                border-color: Theme.accent.transparentize(0.6);
+
+                HorizontalLayout {
+                    padding-left: Theme.paddingMd;
+                    padding-right: Theme.paddingMd;
+                    spacing: Theme.spacingSm;
+                    alignment: start;
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        Spinner {
+                            width: Theme.iconSizeMd;
+                            height: Theme.iconSizeMd;
+                            accent_color: Theme.accent;
+                            active: true;
+                        }
+                    }
+
+                    Text {
+                        text: @tr("Taste Explorer is personalizing your Taste Mixes…");
+                        color: Theme.textPrimary;
+                        font-size: Theme.caption;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
         }
-        context_menu_action(idx, action_id) => {
-            ContextMenuCallbacks.playlist_action([PlaylistsPageProps.playlists[idx]], action_id)
+
+        GridPageLayoutMobile {
+            vertical-stretch: 1;
+            total_items: PlaylistsPageProps.playlists.length;
+            is_loading: PlaylistsPageProps.is_loading;
+            enable_context_menu: true;
+            item_title(idx) => { PlaylistsPageProps.playlists[idx].title }
+            item_cover(idx) => { PlaylistsPageProps.playlists[idx].coverPath }
+            item_extension(idx) => { PlaylistsPageProps.playlists[idx].extension }
+            item_badge(idx) => { UtilCallbacks.playlist_badge(PlaylistsPageProps.playlists[idx].id) }
+            item_clicked(idx) => {
+                PlaylistsPageProps.selected-playlist = PlaylistsPageProps.playlists[idx];
+                AppProps.active_page = Pages.PlaylistContent;
+            }
+            get_context_menu_items(idx) => {
+                ContextMenuCallbacks.get_playlist_menu_items([PlaylistsPageProps.playlists[idx]])
+            }
+            context_menu_action(idx, action_id) => {
+                ContextMenuCallbacks.playlist_action([PlaylistsPageProps.playlists[idx]], action_id)
+            }
         }
     }
 }

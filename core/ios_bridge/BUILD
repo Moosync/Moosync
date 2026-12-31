@@ -36,8 +36,8 @@ rust_library(
         "src/webview.rs",
     ],
     crate_root = "src/lib.rs",
+    link_deps = [":native"],
     target_compatible_with = ["@platforms//os:ios"],
     visibility = ["//visibility:public"],
-    link_deps = [":native"],
     deps = ["@crates//:tracing"],
 )

@@ -396,7 +396,8 @@ extern "C" fn resolve_cb(
     let Some(entry) = state.entries.get_mut(&key) else {
         return;
     };
-    // Always defer deallocation of the resolve ref until after DNSServiceProcessResult.
+    // Always defer deallocation of the resolve ref until after
+    // DNSServiceProcessResult.
     if let Some(r) = entry.resolve_ref.take() {
         state.pending_dealloc.push(r);
     }

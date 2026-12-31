@@ -240,26 +240,6 @@ impl AutoplayState {
     }
 }
 
-/// Combines qualified history with user-queued songs in least-to-most relevant
-/// order, keeping only the last occurrence of each song.
-#[tracing::instrument(level = "trace", skip_all)]
-fn merge_seeds(history: Vec<Song>, queued_songs: Vec<Song>) -> Vec<Song> {
-    let queued_ids: HashSet<String> = queued_songs
-        .iter()
-        .filter_map(|song| song.get_id().map(|id| id.into_owned()))
-        .collect();
-    let mut seeds: Vec<Song> = history
-        .into_iter()
-        .filter(|song| {
-            !song
-                .get_id()
-                .is_some_and(|id| queued_ids.contains(id.as_ref()))
-        })
-        .collect();
-    seeds.extend(queued_songs);
-    seeds
-}
-
 #[derive(Clone)]
 pub struct AutoplayHandler {
     state: Arc<RwLock<AutoplayState>>,
@@ -418,21 +398,13 @@ impl AutoplayHandler {
     }
 
     /// Rebuilds the autoplay queue after the user edited the main queue,
-    /// seeding from qualified play history plus `queued_songs` (most
-    /// relevant last). Superseded in-flight fetches are discarded via
-    /// `refresh_gen`.
+    /// seeding from `queued_songs` (most relevant last). Superseded in-flight
+    /// fetches are discarded via `refresh_gen`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn recalculate_for_queue(&self, queued_songs: Vec<Song>, exclude_ids: HashSet<String>) {
-        if queued_songs.is_empty() {
+        if queued_songs.is_empty() || !self.state.read().unwrap().is_enabled() {
             return;
         }
-        let seeds = {
-            let state = self.state.read().unwrap();
-            if !state.is_enabled() {
-                return;
-            }
-            merge_seeds(state.history_songs(), queued_songs)
-        };
         let Some(resolver) = self.resolver.read().unwrap().clone() else {
             return;
         };
@@ -442,7 +414,7 @@ impl AutoplayHandler {
 
         tokio::spawn(
             async move {
-                let recommendations = resolver.fetch_recommendations(seeds).await;
+                let recommendations = resolver.fetch_recommendations(queued_songs).await;
                 if !handler.finish_fetch(generation) || recommendations.is_empty() {
                     return;
                 }

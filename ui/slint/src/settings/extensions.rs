@@ -9,8 +9,14 @@ use std::{
 
 use extensions::{ExtensionInfo, ExtensionInstallProgress, ExtensionInstallStage, SignatureStatus};
 use extensions_proto::moosync::types::ExtensionManifest;
-use preferences::keys::{EXTENSION_REGISTRIES, PreferenceItemExt};
+use preferences::keys::{
+    EXTENSION_REGISTRIES, PreferenceItemExt, RECOMMENDATION_ENGINE_MODE,
+    RECOMMENDATION_EXPLORATION_RATIO, RECOMMENDATION_LANGUAGE_MODE,
+    RECOMMENDATION_ONLINE_DISCOVERY, RECOMMENDATION_PREFERRED_GENRES,
+    RECOMMENDATION_PREFERRED_LANGUAGES, RECOMMENDATION_VIBE,
+};
 use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
+use recommendations::TASTE_EXPLORER_PACKAGE;
 use slint::{ComponentHandle, Model, ModelRc, VecModel, invoke_from_event_loop};
 use state_manager::StateManager;
 use tracing::Instrument;
@@ -25,6 +31,16 @@ use crate::{
 };
 
 pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[&EXTENSION_REGISTRIES];
+
+pub static TASTE_EXPLORER_PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[
+    &RECOMMENDATION_ENGINE_MODE,
+    &RECOMMENDATION_EXPLORATION_RATIO,
+    &RECOMMENDATION_VIBE,
+    &RECOMMENDATION_LANGUAGE_MODE,
+    &RECOMMENDATION_PREFERRED_LANGUAGES,
+    &RECOMMENDATION_PREFERRED_GENRES,
+    &RECOMMENDATION_ONLINE_DISCOVERY,
+];
 
 #[derive(Clone)]
 pub(crate) struct PendingExtensionPrompt {
@@ -606,22 +622,28 @@ impl ExtensionsPageHandler {
 
         let mut loaded_ext_groups = Vec::new();
         for ext in installed {
-            if ext.preferences.is_empty() {
-                continue;
-            }
-
             let display_name = if !ext.name.is_empty() {
                 ext.name.clone()
             } else {
                 ext.package_name.clone()
             };
 
-            let mut group_items = Vec::new();
-            for mut p in ext.preferences {
-                p.id = format!("ext:{}:{}", ext.package_name, p.id);
-                let loaded = config.load(&p);
-                group_items.push(loaded);
-            }
+            let group_items: Vec<ProtoPreferenceItem> = if !ext.preferences.is_empty() {
+                ext.preferences
+                    .into_iter()
+                    .map(|mut p| {
+                        p.id = format!("ext:{}:{}", ext.package_name, p.id);
+                        config.load(&p)
+                    })
+                    .collect()
+            } else if ext.package_name == TASTE_EXPLORER_PACKAGE {
+                TASTE_EXPLORER_PREFERENCES
+                    .iter()
+                    .map(|pref| config.load(pref))
+                    .collect()
+            } else {
+                continue;
+            };
             loaded_ext_groups.push((ext.package_name, display_name, group_items));
         }
 

@@ -51,6 +51,9 @@ import { SettingsMobile } from "settings/settings_mobile.slint";
 import {
     SavePlaylistModalMobile,
 } from "common/save_playlist_modal_mobile.slint";
+import {
+    SmartPlaylistModalMobile,
+} from "common/smart_playlist_modal_mobile.slint";
 import { SaveThemeModalMobile } from "common/save_theme_modal_mobile.slint";
 import { PageWrapperMobile } from "common/page_wrapper_mobile.slint";
 import { ContextMenuItem, ContextMenuItems } from "types/context_menu.slint";
@@ -283,7 +286,7 @@ export component MainWindow inherits Window {
     }
 
     public function close_all_modals() -> bool {
-        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal || UpdaterState.show_modal || LanSyncState.show_devices_modal;
+        let any_open = AccountsProps.show_accounts || SettingsState.show_settings || SavePlaylistState.show_modal || SmartPlaylistState.show_modal || SaveThemeState.show_modal || OAuthState.show_oauth_modal || ExtensionDetailsState.show_modal || QueuePageProps.show_queue || SongSelectionState.selection_mode || TopBarProps.is_search_open || LogoutConfirmState.show_modal || ColorPickerModalState.show_modal || UpdaterState.show_modal || LanSyncState.show_devices_modal;
         if (AccountsProps.show_accounts) {
             root.accounts_closing = true;
             accounts_close_timer.running = true;
@@ -295,6 +298,9 @@ export component MainWindow inherits Window {
         }
         SettingsState.show_settings = false;
         SavePlaylistState.show_modal = false;
+        SmartPlaylistState.show_modal = false;
+        SmartPlaylistState.generation_status = "";
+        SmartPlaylistState.error_message = "";
         SaveThemeState.show_modal = false;
         OAuthState.show_oauth_modal = false;
         ExtensionDetailsState.show_modal = false;
@@ -321,100 +327,165 @@ export component MainWindow inherits Window {
         // Top App Bar
         TopBarMobile { }
 
-        Rectangle {
-            vertical-stretch: 1;
-            clip: true;
+        edge_back_swipe := SwipeGestureHandler {
+            property <length> edge_swipe_dx: 0px;
+            property <bool> edge_swipe_active: false;
 
-            // Gesture area for back/forward navigation
-        TouchArea {
-                pointer-event(event) => {
-                    if (event.kind == PointerEventKind.down) {
-                        if (event.button == PointerEventButton.back) {
-                            if (!root.close_all_modals()) {
-                                AppCallbacks.navigate_back();
+            vertical-stretch: 1;
+            enabled: !QueuePageProps.show_queue && !SettingsState.show_settings && !AccountsProps.show_accounts;
+            handle-swipe-right: true;
+            handle-swipe-left: false;
+            handle-swipe-up: false;
+            handle-swipe-down: false;
+
+            moved => {
+                if (!self.swiping) {
+                    return;
+                }
+                let dx = self.current-position.x - self.pressed-position.x;
+                let dy = self.current-position.y - self.pressed-position.y;
+                if (!self.edge_swipe_active) {
+                    if (self.pressed-position.x > 28px || dx <= 0px || dx <= Math.abs(dy) * 1.2) {
+                        self.cancel();
+                        return;
+                    }
+                    self.edge_swipe_active = true;
+                }
+                self.edge_swipe_dx = Math.max(0px, Math.min(dx, 88px));
+            }
+
+            swiped => {
+                if (self.edge_swipe_active && (self.current-position.x - self.pressed-position.x) >= 48px) {
+                    if (!root.close_all_modals()) {
+                        AppCallbacks.navigate_back();
+                    }
+                }
+                self.edge_swipe_active = false;
+                self.edge_swipe_dx = 0px;
+            }
+
+            cancelled => {
+                self.edge_swipe_active = false;
+                self.edge_swipe_dx = 0px;
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                clip: true;
+
+                // Gesture area for back/forward navigation
+                TouchArea {
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            if (event.button == PointerEventButton.back) {
+                                if (!root.close_all_modals()) {
+                                    AppCallbacks.navigate_back();
+                                }
+                            } else if (event.button == PointerEventButton.forward) {
+                                AppCallbacks.navigate_forward();
                             }
-                        } else if (event.button == PointerEventButton.forward) {
-                            AppCallbacks.navigate_forward();
                         }
                     }
                 }
-            }
 
-            PageWrapperMobile {
-                page-type: Pages.Search;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.Search;
+                    active-page <=> AppProps.active_page;
 
-                SearchPageMobile { }
-            }
+                    SearchPageMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.AllSongs;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.AllSongs;
+                    active-page <=> AppProps.active_page;
 
-                AllSongsMobile { }
-            }
+                    AllSongsMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.Playlists;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.Playlists;
+                    active-page <=> AppProps.active_page;
 
-                PlaylistsPageMobile { }
-            }
+                    PlaylistsPageMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.PlaylistContent;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.PlaylistContent;
+                    active-page <=> AppProps.active_page;
 
-                PlaylistContentMobile { }
-            }
+                    PlaylistContentMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.Artists;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.Artists;
+                    active-page <=> AppProps.active_page;
 
-                ArtistsPageMobile { }
-            }
+                    ArtistsPageMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.ArtistContent;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.ArtistContent;
+                    active-page <=> AppProps.active_page;
 
-                ArtistContentMobile { }
-            }
+                    ArtistContentMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.Albums;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.Albums;
+                    active-page <=> AppProps.active_page;
 
-                AlbumsPageMobile { }
-            }
+                    AlbumsPageMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.AlbumContent;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.AlbumContent;
+                    active-page <=> AppProps.active_page;
 
-                AlbumContentMobile { }
-            }
+                    AlbumContentMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.Genres;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.Genres;
+                    active-page <=> AppProps.active_page;
 
-                GenresPageMobile { }
-            }
+                    GenresPageMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.GenreContent;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.GenreContent;
+                    active-page <=> AppProps.active_page;
 
-                GenreContentMobile { }
-            }
+                    GenreContentMobile { }
+                }
 
-            PageWrapperMobile {
-                page-type: Pages.Explore;
-                active-page <=> AppProps.active_page;
+                PageWrapperMobile {
+                    page-type: Pages.Explore;
+                    active-page <=> AppProps.active_page;
 
-                ExplorePageMobile { }
+                    ExplorePageMobile { }
+                }
+
+                if edge_back_swipe.edge_swipe_dx > 8px: Rectangle {
+                    x: Math.min(16px, edge_back_swipe.edge_swipe_dx * 0.45 - 24px);
+                    y: (parent.height - self.height) / 2;
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: edge_back_swipe.edge_swipe_dx >= 48px ? Theme.accent : Theme.secondary.with-alpha(0.92);
+                    border-width: Theme.borderWidth;
+                    border-color: Theme.textPrimary.with-alpha(0.2);
+                    opacity: Math.min(1.0, edge_back_swipe.edge_swipe_dx / 48px);
+
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.iconSizeMd;
+                        height: Theme.iconSizeMd;
+                        source: @image-url("icons/nav_button.svg");
+                        colorize: Theme.textPrimary;
+                    }
+                }
             }
         }
 
@@ -555,6 +626,14 @@ export component MainWindow inherits Window {
     if SavePlaylistState.show_modal: SavePlaylistModalMobile {
         close => {
             SavePlaylistState.show_modal = false;
+        }
+    }
+
+    if SmartPlaylistState.show_modal: SmartPlaylistModalMobile {
+        close => {
+            SmartPlaylistState.show_modal = false;
+            SmartPlaylistState.generation_status = "";
+            SmartPlaylistState.error_message = "";
         }
     }
 

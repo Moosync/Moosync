@@ -496,6 +496,7 @@ SLINT_SOURCES = [
     "src/common/scrollable_text_input_mobile.slint",
     "src/common/selection_props.slint",
     "src/common/smart_playlist_modal.slint",
+    "src/common/smart_playlist_modal_mobile.slint",
     "src/common/smart_playlist_modal_props.slint",
     "src/common/song_details.slint",
     "src/common/song_details_mobile.slint",

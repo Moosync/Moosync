@@ -92,7 +92,8 @@ impl CacheManager {
         }
     }
 
-    /// Creates a cache manager with explicit metadata backend and crypto provider.
+    /// Creates a cache manager with explicit metadata backend and crypto
+    /// provider.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn with_crypto(
         cache_dir: PathBuf,
@@ -106,7 +107,8 @@ impl CacheManager {
         }
     }
 
-    /// Encrypts `plaintext` and atomically writes it to `path` with owner-only permissions.
+    /// Encrypts `plaintext` and atomically writes it to `path` with owner-only
+    /// permissions.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_secure(
         &self,
@@ -115,7 +117,10 @@ impl CacheManager {
         path: &Path,
         plaintext: &[u8],
     ) -> Result<(), CacheError> {
-        let crypto = self.crypto.as_ref().ok_or(CacheError::CryptoNotInitialized)?;
+        let crypto = self
+            .crypto
+            .as_ref()
+            .ok_or(CacheError::CryptoNotInitialized)?;
         let ciphertext = crypto.encrypt(plaintext)?;
         self.write_with(category, owner, path, |target| {
             let tmp_name = format!(
@@ -144,13 +149,17 @@ impl CacheManager {
         })
     }
 
-    /// Reads and decrypts a file written by [`CacheManager::write_secure`], or `Ok(None)` if absent.
+    /// Reads and decrypts a file written by [`CacheManager::write_secure`], or
+    /// `Ok(None)` if absent.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn read_secure(&self, path: &Path) -> Result<Option<Vec<u8>>, CacheError> {
         if !path.exists() {
             return Ok(None);
         }
-        let crypto = self.crypto.as_ref().ok_or(CacheError::CryptoNotInitialized)?;
+        let crypto = self
+            .crypto
+            .as_ref()
+            .ok_or(CacheError::CryptoNotInitialized)?;
         let ciphertext = fs::read(path)?;
         crypto.decrypt(&ciphertext).map(Some)
     }

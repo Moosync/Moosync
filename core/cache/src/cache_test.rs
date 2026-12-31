@@ -419,7 +419,8 @@ async fn test_write_and_read_secure_roundtrip() {
     let tmp = TempDir::new("moosync_cache_secure_test").unwrap();
     let backend = Arc::new(MockCacheBackend::default());
     let crypto = Arc::new(XorMockCrypto(0x5A));
-    let manager = CacheManager::with_crypto(tmp.path().to_path_buf(), Some(backend.clone()), crypto);
+    let manager =
+        CacheManager::with_crypto(tmp.path().to_path_buf(), Some(backend.clone()), crypto);
     let path = manager.audio_cache_dir().join("track.wv");
     let plaintext = b"widevine-license-headers";
 

@@ -434,6 +434,7 @@ export component MainWindow inherits Window {
             if SmartPlaylistState.show_modal: SmartPlaylistModal {
                 close => {
                     SmartPlaylistState.show_modal = false;
+                    SmartPlaylistState.generation_status = "";
                     SmartPlaylistState.error_message = "";
                 }
             }

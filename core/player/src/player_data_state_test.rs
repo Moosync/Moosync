@@ -294,3 +294,25 @@ fn test_autoplay_seed_songs_skip_passed_and_autoplay_tracks() {
     state.promote_next_song_with_origin(make_song("auto"), PlaybackSource::Autoplay);
     assert_eq!(seed_ids(), vec!["s2"]);
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_seed_songs_falls_back_to_active_autoplay_when_no_upcoming() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let seed_ids = || -> Vec<String> {
+        state
+            .autoplay_seed_songs()
+            .into_iter()
+            .filter_map(|song| song.song.and_then(|inner| inner.id))
+            .collect()
+    };
+
+    assert!(seed_ids().is_empty());
+
+    state.clear_and_set(vec![make_song("s1"), make_song("s2")]);
+    state.promote_next_song_with_origin(make_song("auto"), PlaybackSource::Autoplay);
+    assert_eq!(seed_ids(), vec!["s2"]);
+
+    state.remove_at_index(2);
+    assert_eq!(seed_ids(), vec!["auto"]);
+}

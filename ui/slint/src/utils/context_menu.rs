@@ -55,6 +55,7 @@ pub const ACTION_PLAY_NEXT: &str = "play_next";
 pub const ACTION_CLEAR_QUEUE_AND_PLAY: &str = "clear_queue_and_play";
 pub const ACTION_ADD_TO_QUEUE: &str = "add_to_queue";
 pub const ACTION_START_SONG_RADIO: &str = "start_song_radio";
+pub const ACTION_CREATE_SMART_PLAYLIST: &str = "create_smart_playlist";
 
 /// Maps the currently active UI page to its analytics `PlaybackSource`.
 #[tracing::instrument(level = "trace", skip_all)]
@@ -1068,6 +1069,16 @@ pub async fn execute_song_context_action_with_origin(
                     .clear_and_play_with_origin(vec![seed_song], PlaybackSource::Manual)
                     .await;
             }
+        }
+        ACTION_CREATE_SMART_PLAYLIST => {
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                let song_models: Vec<SongModel> = songs.into_iter().map(SongModel::from).collect();
+                window
+                    .global::<AppCallbacks>()
+                    .invoke_open_smart_playlist_modal_with_songs(ModelRc::new(VecModel::from(
+                        song_models,
+                    )));
+            });
         }
         ACTION_REMOVE_FROM_PLAYLIST => {
             handle_remove_from_playlist(weak, state_manager, &songs).await;

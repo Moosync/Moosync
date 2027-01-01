@@ -405,6 +405,7 @@ fn test_to_extension_item_with_permissions_and_scopes() {
     ExtensionProviderScope::SettingsControls,
     ProviderScope::SettingsControls
 )]
+#[case(ExtensionProviderScope::SmartPlaylist, ProviderScope::SmartPlaylist)]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_provider_scope_from_proto(

@@ -466,3 +466,30 @@ fn test_remove_secure_deletes_existing_file() {
 
     assert!(!path.exists());
 }
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_remove_file_and_remove_secure_delete_db_record() {
+    let tmp = TempDir::new("moosync_cache_remove_db").unwrap();
+    let backend = Arc::new(MockCacheBackend::default());
+    let crypto = Arc::new(XorMockCrypto(0x5A));
+    let manager =
+        CacheManager::with_crypto(tmp.path().to_path_buf(), Some(backend.clone()), crypto);
+    let plain_path = manager.audio_cache_dir().join("track.part");
+    let secure_path = manager.audio_cache_dir().join("track.wv");
+    manager
+        .write(CacheCategory::AudioCache, "app", &plain_path, b"audio")
+        .unwrap();
+    manager
+        .write_secure(CacheCategory::AudioCache, "app", &secure_path, b"secret")
+        .unwrap();
+    tokio::task::yield_now().await;
+
+    manager.remove_file(&plain_path).unwrap();
+    manager.remove_secure(&secure_path).unwrap();
+    tokio::task::yield_now().await;
+
+    assert!(!plain_path.exists());
+    assert!(!secure_path.exists());
+    assert!(backend.get_disk_cache_entries().await.unwrap().is_empty());
+}

@@ -1,80 +1,26 @@
-import {
-    SongsPageLayoutMobile,
-} from "../common/songs_page_layout_mobile.slint";
-import { Spinner } from "../common/spinner_mobile.slint";
+import { SongsPageLayoutMobile } from "../common/songs_page_layout_mobile.slint";
 import { SongModel, PlaylistModel } from "../types/song_view.slint";
 import { ExtensionProviderItem } from "../types/extension_view.slint";
-import { Theme } from "../constants_mobile.slint";
-import { AppCallbacks, UtilCallbacks } from "../callbacks.slint";
+import { AppCallbacks } from "../callbacks.slint";
 import { PlaylistsPageProps } from "playlists_props.slint";
 import { PlaylistContentPageProps } from "playlist_content_props.slint";
 
 export component PlaylistContentMobile inherits Rectangle {
-    VerticalLayout {
-        width: 100%;
-        height: 100%;
-        spacing: Theme.spacingSm;
-
-        if PlaylistContentPageProps.is_loading && UtilCallbacks.playlist_badge(PlaylistsPageProps.selected-playlist.id) != "": HorizontalLayout {
-            padding-left: Theme.paddingMd;
-            padding-right: Theme.paddingMd;
-            padding-top: Theme.paddingXs;
-
-            Rectangle {
-                height: 42px;
-                horizontal-stretch: 1;
-                background: Theme.accent.transparentize(0.88);
-                border-radius: Theme.borderRadiusLg;
-                border-width: Theme.borderWidth;
-                border-color: Theme.accent.transparentize(0.6);
-
-                HorizontalLayout {
-                    padding-left: Theme.paddingMd;
-                    padding-right: Theme.paddingMd;
-                    spacing: Theme.spacingSm;
-                    alignment: start;
-
-                    VerticalLayout {
-                        alignment: center;
-
-                        Spinner {
-                            width: Theme.iconSizeMd;
-                            height: Theme.iconSizeMd;
-                            accent_color: Theme.accent;
-                            active: true;
-                        }
-                    }
-
-                    Text {
-                        text: @tr("Taste Explorer is curating tracks tailored to your listening profile…");
-                        color: Theme.textPrimary;
-                        font-size: Theme.caption;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                }
-            }
+    SongsPageLayoutMobile {
+        songs <=> PlaylistContentPageProps.songs;
+        extension_providers <=> PlaylistContentPageProps.extension_providers;
+        is_loading: PlaylistContentPageProps.is_loading;
+        provider_toggled(id, enabled) => {
+            AppCallbacks.toggle_playlist_content_extension(id, enabled);
         }
-
-        SongsPageLayoutMobile {
-            vertical-stretch: 1;
-            songs <=> PlaylistContentPageProps.songs;
-            extension_providers <=> PlaylistContentPageProps.extension_providers;
-            is_loading: PlaylistContentPageProps.is_loading;
-            provider_toggled(id, enabled) => {
-                AppCallbacks.toggle_playlist_content_extension(id, enabled);
-            }
-            load_more => {
-                AppCallbacks.load_more_playlist_content();
-            }
-            default-song: {
-                id: "",
-                title: PlaylistsPageProps.selected-playlist.title,
-                coverPathHigh: PlaylistsPageProps.selected-playlist.coverPath,
-                coverPathLow: PlaylistsPageProps.selected-playlist.coverPath,
-            };
+        load_more => {
+            AppCallbacks.load_more_playlist_content();
         }
+        default-song: {
+            id: "",
+            title: PlaylistsPageProps.selected-playlist.title,
+            coverPathHigh: PlaylistsPageProps.selected-playlist.coverPath,
+            coverPathLow: PlaylistsPageProps.selected-playlist.coverPath,
+        };
     }
 }

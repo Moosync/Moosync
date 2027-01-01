@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         LazyLock, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -13,11 +13,6 @@ use extensions_proto::moosync::types::{
     ExtensionProviderScope, RequestedPlaylistSongsRequest, RequestedPlaylistsRequest,
 };
 use futures::StreamExt;
-use preferences::keys::{
-    RECOMMENDATION_ENGINE_MODE, RECOMMENDATION_EXPLORATION_RATIO, RECOMMENDATION_LANGUAGE_MODE,
-    RECOMMENDATION_ONLINE_DISCOVERY, RECOMMENDATION_PREFERRED_GENRES,
-    RECOMMENDATION_PREFERRED_LANGUAGES, RECOMMENDATION_VIBE,
-};
 use slint::{ComponentHandle, ModelRc, Weak};
 use songs_proto::moosync::types::{GetSongOptions, Playlist, Song};
 use state_manager::StateManager;
@@ -30,22 +25,16 @@ use crate::{
     utils::{
         EntityListProvider, IntoVec, build_playlist_context_menu_items, generate_collage_image,
         handle_extension_context_action, is_usable_cover_path, make_lazy_card_model,
-        record_playlist_adds,
     },
 };
 
 const PLAYLISTS_CACHE_TTL: Duration = Duration::from_secs(300);
-const YOUTUBE_PROBE_CACHE_TTL: Duration = Duration::from_secs(600);
-const MAX_PLAYLIST_SAVE_PAGES: usize = 20;
-const MAX_PLAYLIST_SAVE_SONGS: usize = 1_000;
 
 static PLAYLISTS_CACHE: LazyLock<Mutex<HashMap<PathBuf, (Instant, Vec<Playlist>)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 /// Counts invalidations, so that a load that was already running when the
 /// playlists changed does not cache its outdated result.
 static PLAYLISTS_CACHE_GENERATION: AtomicU64 = AtomicU64::new(0);
-static YOUTUBE_PROBE_CACHE: LazyLock<Mutex<HashMap<String, (Instant, bool)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub struct PlaylistListProvider;
 
@@ -103,21 +92,29 @@ pub(crate) fn extract_first_song_cover(songs: &[Song]) -> Option<String> {
     extract_song_covers(songs, 1).into_iter().next()
 }
 
-/// Identifies YouTube account video playlists (Watch Later / Liked Videos) that
-/// should be hidden from the music Playlists view.
+/// Appends playlists whose non-empty `playlist_id` has not already been seen.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn is_non_music_youtube_playlist(playlist: &Playlist) -> bool {
-    if playlist.extension.as_deref() != Some("app.moosync.youtube.js") {
-        return false;
-    }
-    if let Some(id) = playlist.playlist_id.as_deref() {
-        let suffix = id.rsplit(':').next().unwrap_or(id).to_ascii_uppercase();
-        if matches!(suffix.as_str(), "WL" | "VLWL" | "LL" | "VLLL") {
-            return true;
+pub(crate) fn append_unique_playlists(
+    target: &mut Vec<Playlist>,
+    seen_ids: &mut HashSet<String>,
+    incoming: Vec<Playlist>,
+) -> Vec<Playlist> {
+    let mut added = Vec::new();
+    for playlist in incoming {
+        let keep = match playlist
+            .playlist_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+        {
+            Some(id) => seen_ids.insert(id.to_string()),
+            None => true,
+        };
+        if keep {
+            target.push(playlist.clone());
+            added.push(playlist);
         }
     }
-    let name = playlist.playlist_name.trim().to_ascii_lowercase();
-    matches!(name.as_str(), "watch later" | "liked videos")
+    added
 }
 
 impl PlaylistListProvider {
@@ -166,38 +163,16 @@ impl PlaylistListProvider {
         Ok(playlists)
     }
 
-    /// Generates Taste Mix playlists and their 600x600 collages.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn get_taste_mix_playlists(state_manager: &StateManager) -> Vec<Playlist> {
-        let database = state_manager.get_database();
-        let cache_dir = state_manager.get_cache_dir();
-        let prefs = state_manager.get_preference_config();
-        let rec_service = state_manager.get_recommendation_service();
-        let mut taste_playlists = rec_service.get_taste_mix_playlists(&prefs).await;
-        for mix in &mut taste_playlists {
-            if let Some(id) = mix.playlist_id.as_deref() {
-                let songs = rec_service.get_taste_mix_songs(&database, &prefs, id).await;
-                let covers = extract_song_covers(&songs, 4);
-                if let Some(collage) = generate_collage_image(&covers, &cache_dir).await {
-                    mix.playlist_coverpath = Some(collage.to_string_lossy().to_string());
-                }
-            }
-        }
-        taste_playlists
-    }
-
-    /// Fetches all local playlists from the database plus Taste Mixes.
+    /// Fetches all local playlists from the database.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn get_local_playlists(
         state_manager: &StateManager,
     ) -> Result<Vec<Playlist>, UiError> {
-        let mut playlists = Self::get_db_playlists(state_manager).await?;
-        playlists.extend(Self::get_taste_mix_playlists(state_manager).await);
-        Ok(playlists)
+        Self::get_db_playlists(state_manager).await
     }
 
-    /// Requests playlists from a single extension, filtering empty/non-music
-    /// YouTube video playlists and generating matching 600x600 collages.
+    /// Requests playlists from a single extension and generates matching
+    /// 600x600 collages when cover art is missing.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_extension_playlists(
         ext: &Extension,
@@ -208,77 +183,8 @@ impl PlaylistListProvider {
             .get_playlists(RequestedPlaylistsRequest { refresh: false })
             .await?;
         let mut playlists = resp.playlists;
-        for p in &mut playlists {
-            p.extension = Some(detail.package_name.clone());
-        }
-
-        if detail.package_name == "app.moosync.youtube.js" {
-            playlists.retain(|playlist| !is_non_music_youtube_playlist(playlist));
-            let cache_dir_buf = cache_dir.to_path_buf();
-            let results = futures::stream::iter(playlists)
-                .map(|mut playlist| {
-                    let cache_dir = cache_dir_buf.clone();
-                    async move {
-                        let Some(id) = playlist.playlist_id.clone() else {
-                            return Some(playlist);
-                        };
-                        let cached_has_songs = {
-                            let guard = YOUTUBE_PROBE_CACHE.lock().unwrap();
-                            guard
-                                .get(&id)
-                                .filter(|(ts, _)| ts.elapsed() < YOUTUBE_PROBE_CACHE_TTL)
-                                .map(|(_, has_songs)| *has_songs)
-                        };
-                        if cached_has_songs == Some(false) {
-                            return None;
-                        }
-                        match ext
-                            .get_playlist_songs(RequestedPlaylistSongsRequest {
-                                id: id.clone(),
-                                refresh: false,
-                                page_token: None,
-                            })
-                            .await
-                        {
-                            Ok(songs_resp) if songs_resp.songs.is_empty() => {
-                                YOUTUBE_PROBE_CACHE
-                                    .lock()
-                                    .unwrap()
-                                    .insert(id, (Instant::now(), false));
-                                None
-                            }
-                            Ok(songs_resp) => {
-                                YOUTUBE_PROBE_CACHE
-                                    .lock()
-                                    .unwrap()
-                                    .insert(id, (Instant::now(), true));
-                                if playlist.playlist_song_count == 0.0 {
-                                    playlist.playlist_song_count = songs_resp.songs.len() as f64;
-                                }
-                                let has_cover = playlist
-                                    .playlist_coverpath
-                                    .as_deref()
-                                    .is_some_and(|path| !path.trim().is_empty());
-                                if !has_cover {
-                                    let covers = extract_song_covers(&songs_resp.songs, 4);
-                                    if let Some(collage) =
-                                        generate_collage_image(&covers, &cache_dir).await
-                                    {
-                                        playlist.playlist_coverpath =
-                                            Some(collage.to_string_lossy().to_string());
-                                    }
-                                }
-                                Some(playlist)
-                            }
-                            Err(_) => Some(playlist),
-                        }
-                    }
-                    .in_current_span()
-                })
-                .buffer_unordered(6)
-                .collect::<Vec<_>>()
-                .await;
-            return Ok(results.into_iter().flatten().collect());
+        for playlist in &mut playlists {
+            playlist.extension = Some(detail.package_name.clone());
         }
 
         let cache_dir_buf = cache_dir.to_path_buf();
@@ -393,16 +299,22 @@ impl EntityListProvider for PlaylistListProvider {
             .set_is_loading(loading);
     }
 
-    /// Fetches both local and extension-provided playlists.
+    /// Fetches both local and extension-provided playlists, deduplicating by
+    /// `playlist_id`.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn fetch_entities(state_manager: &StateManager) -> Result<Vec<Playlist>, UiError> {
         let mut playlists = Vec::new();
+        let mut seen_ids = HashSet::new();
         match Self::get_local_playlists(state_manager).await {
-            Ok(local) => playlists.extend(local),
+            Ok(local) => {
+                append_unique_playlists(&mut playlists, &mut seen_ids, local);
+            }
             Err(e) => tracing::error!("Failed to fetch local playlists: {:?}", e),
         }
         match Self::get_extension_playlists(state_manager).await {
-            Ok(extension) => playlists.extend(extension),
+            Ok(extension) => {
+                append_unique_playlists(&mut playlists, &mut seen_ids, extension);
+            }
             Err(e) => tracing::error!("Failed to fetch extension playlists: {:?}", e),
         }
         Ok(playlists)
@@ -454,21 +366,22 @@ impl PlaylistsPageHandler {
         }
     }
 
-    /// Streams local DB playlists first, then Taste Mixes, then extension
-    /// playlists as each extension responds.
+    /// Streams local DB playlists first, then extension playlists as each
+    /// extension responds, deduplicating by `playlist_id`.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn load_playlists_incrementally(weak: Weak<MainWindow>, state_manager: StateManager) {
         let generation = Self::playlists_cache_generation();
         let mut combined_playlists = Vec::new();
+        let mut seen_ids = HashSet::new();
         match PlaylistListProvider::get_db_playlists(&state_manager).await {
             Ok(local) => {
-                combined_playlists.extend(local.clone());
+                let added = append_unique_playlists(&mut combined_playlists, &mut seen_ids, local);
                 let state_manager_ui = state_manager.clone();
                 let _ = weak.upgrade_in_event_loop(move |main_window| {
                     if main_window.global::<AppProps>().get_active_page() != Pages::Playlists {
                         return;
                     }
-                    let models: Vec<PlaylistModel> = local
+                    let models: Vec<PlaylistModel> = added
                         .into_iter()
                         .map(PlaylistListProvider::to_model)
                         .collect();
@@ -477,36 +390,6 @@ impl PlaylistsPageHandler {
                 });
             }
             Err(e) => tracing::error!("Failed to fetch local playlists: {:?}", e),
-        }
-
-        if Self::has_taste_mixes(&state_manager) {
-            let _ = weak.upgrade_in_event_loop(move |main_window| {
-                main_window
-                    .global::<PlaylistsPageProps>()
-                    .set_is_loading_taste_mixes(true);
-            });
-            let taste_mixes = PlaylistListProvider::get_taste_mix_playlists(&state_manager).await;
-            if !taste_mixes.is_empty() {
-                combined_playlists.extend(taste_mixes.clone());
-                let state_manager_ui = state_manager.clone();
-                let _ = weak.upgrade_in_event_loop(move |main_window| {
-                    if main_window.global::<AppProps>().get_active_page() != Pages::Playlists {
-                        return;
-                    }
-                    let mut current = main_window
-                        .global::<PlaylistsPageProps>()
-                        .get_playlists()
-                        .into_vec();
-                    current.extend(taste_mixes.into_iter().map(PlaylistListProvider::to_model));
-                    let model = make_lazy_card_model(&main_window, &state_manager_ui, current);
-                    PlaylistListProvider::set_models(&main_window, model);
-                });
-            }
-            let _ = weak.upgrade_in_event_loop(move |main_window| {
-                main_window
-                    .global::<PlaylistsPageProps>()
-                    .set_is_loading_taste_mixes(false);
-            });
         }
 
         let ext_handler = state_manager.get_extension_handler();
@@ -529,8 +412,12 @@ impl PlaylistsPageHandler {
         while let Some((ext, res)) = stream.next().await {
             match res {
                 Ok(ext_playlists) => {
-                    if !ext_playlists.is_empty() {
-                        combined_playlists.extend(ext_playlists.clone());
+                    let added = append_unique_playlists(
+                        &mut combined_playlists,
+                        &mut seen_ids,
+                        ext_playlists,
+                    );
+                    if !added.is_empty() {
                         let state_manager_ui = state_manager.clone();
                         let _ = weak.upgrade_in_event_loop(move |main_window| {
                             if main_window.global::<AppProps>().get_active_page()
@@ -542,11 +429,7 @@ impl PlaylistsPageHandler {
                                 .global::<PlaylistsPageProps>()
                                 .get_playlists()
                                 .into_vec();
-                            current.extend(
-                                ext_playlists
-                                    .into_iter()
-                                    .map(PlaylistListProvider::to_model),
-                            );
+                            current.extend(added.into_iter().map(PlaylistListProvider::to_model));
                             let model =
                                 make_lazy_card_model(&main_window, &state_manager_ui, current);
                             PlaylistListProvider::set_models(&main_window, model);
@@ -563,256 +446,12 @@ impl PlaylistsPageHandler {
             }
         }
 
-        Self::write_cached_playlists(cache_dir.clone(), combined_playlists, generation);
+        Self::write_cached_playlists(cache_dir, combined_playlists, generation);
         let _ = weak.upgrade_in_event_loop(move |main_window| {
-            let props = main_window.global::<PlaylistsPageProps>();
-            props.set_is_loading_taste_mixes(false);
-            props.set_is_loading(false);
+            main_window
+                .global::<PlaylistsPageProps>()
+                .set_is_loading(false);
         });
-    }
-
-    /// Fetches all songs for a playlist (paginating remote extensions when
-    /// needed) so the entire playlist can be saved locally.
-    #[tracing::instrument(level = "debug", skip_all)]
-    async fn fetch_all_playlist_songs_for_save(
-        state_manager: &StateManager,
-        playlist: &Playlist,
-        prefetched_songs: Option<Vec<Song>>,
-    ) -> Vec<Song> {
-        let playlist_id = playlist.playlist_id.as_deref().unwrap_or_default();
-        if recommendations::is_taste_mix_playlist_id(playlist.playlist_id.as_deref()) {
-            if let Some(songs) = prefetched_songs {
-                if !songs.is_empty() {
-                    return songs;
-                }
-            }
-            return state_manager
-                .get_recommendation_service()
-                .get_taste_mix_songs(
-                    &state_manager.get_database(),
-                    &state_manager.get_preference_config(),
-                    playlist_id,
-                )
-                .await;
-        }
-
-        let extension_id = playlist.extension.as_deref().unwrap_or_default().trim();
-        if !extension_id.is_empty() {
-            if let Ok(ext) = state_manager
-                .get_extension_handler()
-                .get_extension(extension_id)
-            {
-                let mut collected = Vec::new();
-                let mut page_token: Option<String> = None;
-                let mut visited_tokens = HashSet::new();
-                let mut pages_fetched = 0;
-
-                while pages_fetched < MAX_PLAYLIST_SAVE_PAGES
-                    && collected.len() < MAX_PLAYLIST_SAVE_SONGS
-                {
-                    match ext
-                        .get_playlist_songs(RequestedPlaylistSongsRequest {
-                            id: playlist_id.to_string(),
-                            refresh: false,
-                            page_token: page_token.clone(),
-                        })
-                        .await
-                    {
-                        Ok(resp) => {
-                            pages_fetched += 1;
-                            collected.extend(resp.songs);
-                            let Some(next) = resp.next_page_token.filter(|token| !token.is_empty())
-                            else {
-                                break;
-                            };
-                            if !visited_tokens.insert(next.clone()) {
-                                break;
-                            }
-                            page_token = Some(next);
-                        }
-                        Err(error) => {
-                            tracing::error!(
-                                "Failed to fetch page for playlist '{}' from '{}': {:?}",
-                                playlist.playlist_name,
-                                extension_id,
-                                error
-                            );
-                            break;
-                        }
-                    }
-                }
-
-                if !collected.is_empty() {
-                    collected.truncate(MAX_PLAYLIST_SAVE_SONGS);
-                    return collected;
-                }
-            }
-            return prefetched_songs.unwrap_or_default();
-        }
-
-        if !playlist_id.is_empty() {
-            if let Ok(local_songs) = state_manager
-                .get_database()
-                .get_playlist_songs(playlist_id)
-                .await
-            {
-                if !local_songs.is_empty() {
-                    return local_songs;
-                }
-            }
-        }
-        prefetched_songs.unwrap_or_default()
-    }
-
-    /// Saves any local, Taste Mix, or remote extension playlist into the local
-    /// SQLite library with full album/artist/genre metadata enrichment.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn save_playlist_to_local_library(
-        weak: Weak<MainWindow>,
-        state_manager: StateManager,
-        playlist: Playlist,
-        prefetched_songs: Option<Vec<Song>>,
-    ) {
-        let playlist_name = if playlist.playlist_name.trim().is_empty() {
-            "Saved Playlist".to_string()
-        } else {
-            playlist.playlist_name.trim().to_string()
-        };
-        crate::show_toast(
-            &weak,
-            format!("Saving '{playlist_name}' to local library..."),
-        );
-
-        let mut songs =
-            Self::fetch_all_playlist_songs_for_save(&state_manager, &playlist, prefetched_songs)
-                .await;
-        if songs.is_empty() {
-            crate::show_toast(
-                &weak,
-                format!("No songs found in '{playlist_name}' to save"),
-            );
-            return;
-        }
-
-        let extension_handler = state_manager.get_extension_handler();
-        for song in &mut songs {
-            if let Some(inner) = song.song.as_mut() {
-                if inner.id.as_deref().is_some_and(|id| id.trim().is_empty()) {
-                    inner.id = None;
-                }
-                let clears_extension = inner
-                    .extension
-                    .as_deref()
-                    .and_then(|package_name| extension_handler.get_extension(package_name).ok())
-                    .is_some_and(|extension| {
-                        !extension.manifest.scopes.iter().any(|permission| {
-                            permission.scope == ExtensionProviderScope::PlaybackDetails as i32
-                        })
-                    });
-                if clears_extension {
-                    inner.extension = None;
-                }
-            }
-        }
-
-        state_manager
-            .get_recommendation_service()
-            .enrich_songs_metadata(&mut songs)
-            .await;
-
-        let cache_dir = state_manager.get_cache_dir();
-        let cover_path = playlist
-            .playlist_coverpath
-            .clone()
-            .filter(|path| !path.trim().is_empty());
-        let cover_path = match cover_path {
-            Some(path) => Some(path),
-            None => {
-                let covers = extract_song_covers(&songs, 4);
-                generate_collage_image(&covers, &cache_dir)
-                    .await
-                    .map(|path| path.to_string_lossy().to_string())
-            }
-        };
-
-        let db = state_manager.get_database();
-        let existing_local_id = db
-            .get_playlists(
-                Playlist {
-                    playlist_name: playlist_name.clone(),
-                    ..Default::default()
-                },
-                true,
-            )
-            .await
-            .ok()
-            .and_then(|matches| {
-                matches.into_iter().find_map(|candidate| {
-                    let is_local = candidate
-                        .extension
-                        .as_deref()
-                        .is_none_or(|ext| ext.is_empty());
-                    if is_local {
-                        candidate.playlist_id
-                    } else {
-                        None
-                    }
-                })
-            });
-
-        let track_count = songs.len();
-        let save_result = if let Some(existing_id) = existing_local_id {
-            match db.add_to_playlist(&existing_id, &songs).await {
-                Ok(added_songs) => {
-                    record_playlist_adds(&db, &added_songs).await;
-                    Ok(format!(
-                        "Updated '{playlist_name}' in local library ({track_count} tracks)"
-                    ))
-                }
-                Err(error) => Err(error),
-            }
-        } else {
-            let local_playlist = Playlist {
-                playlist_id: None,
-                playlist_name: playlist_name.clone(),
-                playlist_desc: playlist.playlist_desc.clone(),
-                playlist_coverpath: cover_path,
-                extension: None,
-                library_item: Some(true),
-                ..Default::default()
-            };
-            match db.create_playlist_with_songs(local_playlist, &songs).await {
-                Ok(added_songs) => {
-                    record_playlist_adds(&db, &added_songs).await;
-                    Ok(format!(
-                        "Saved '{playlist_name}' ({track_count} tracks) to local library!"
-                    ))
-                }
-                Err(error) => Err(error),
-            }
-        };
-
-        match save_result {
-            Ok(message) => {
-                state_manager
-                    .get_recommendation_service()
-                    .invalidate_cache();
-                Self::invalidate_cache_for(&cache_dir);
-                Self::refresh_playlists(weak.clone(), state_manager).await;
-                crate::show_toast(&weak, message);
-            }
-            Err(error) => {
-                tracing::error!(
-                    "Failed to save playlist '{}' locally: {:?}",
-                    playlist_name,
-                    error
-                );
-                crate::show_toast(
-                    &weak,
-                    format!("Failed to save '{playlist_name}' to local library"),
-                );
-            }
-        }
     }
 
     /// Handles a selected playlist context menu action.
@@ -824,18 +463,6 @@ impl PlaylistsPageHandler {
         action: String,
     ) {
         if handle_extension_context_action(&state_manager, &action).await {
-            return;
-        }
-        if action == "save_playlist" {
-            for playlist in playlists {
-                Self::save_playlist_to_local_library(
-                    weak.clone(),
-                    state_manager.clone(),
-                    playlist,
-                    None,
-                )
-                .await;
-            }
             return;
         }
         if action != "delete_playlist" {
@@ -880,28 +507,6 @@ impl PlaylistsPageHandler {
                 tracing::error!("Failed to refresh playlists: {:?}", e);
             }
         }
-    }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn has_taste_mixes(state_manager: &StateManager) -> bool {
-        state_manager
-            .get_extension_handler()
-            .get_extension(recommendations::TASTE_EXPLORER_PACKAGE)
-            .is_ok()
-    }
-
-    /// Reloads the playlists if the user is currently looking at them.
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn refresh_if_visible(weak: &Weak<MainWindow>, state_manager: &StateManager) {
-        let weak_refresh = weak.clone();
-        let state_manager = state_manager.clone();
-        let _ = weak.upgrade_in_event_loop(move |main_window| {
-            if main_window.global::<AppProps>().get_active_page() == Pages::Playlists {
-                tokio::spawn(
-                    Self::refresh_playlists(weak_refresh, state_manager).in_current_span(),
-                );
-            }
-        });
     }
 
     /// Wires Slint callbacks for building and dispatching playlist context menu
@@ -967,39 +572,13 @@ impl PageHandler for PlaylistsPageHandler {
         self.register_context_menu_callbacks();
         let ext_handler = self.state_manager.get_extension_handler();
         let cache_dir_ext = self.state_manager.get_cache_dir();
-        let weak_ext = self.main_window.as_weak();
-        let state_manager_ext = self.state_manager.clone();
-        let had_taste_mixes = AtomicBool::new(Self::has_taste_mixes(&self.state_manager));
         ext_handler.on_extensions_updated.listen(move |()| {
             Self::invalidate_cache_for(&cache_dir_ext);
-            let has_taste_mixes = Self::has_taste_mixes(&state_manager_ext);
-            let had_taste_mixes = had_taste_mixes.swap(has_taste_mixes, Ordering::SeqCst);
-            if has_taste_mixes && !had_taste_mixes {
-                Self::refresh_if_visible(&weak_ext, &state_manager_ext);
-            }
         });
         let cache_dir_acct = self.state_manager.get_cache_dir();
         ext_handler.on_accounts_updated.listen(move |_| {
             Self::invalidate_cache_for(&cache_dir_acct);
         });
-        let cache_dir_pref = self.state_manager.get_cache_dir();
-        self.state_manager
-            .get_preference_config()
-            .on_preference_changed
-            .listen_filtered_immediate(
-                move |_| {
-                    Self::invalidate_cache_for(&cache_dir_pref);
-                },
-                vec![
-                    RECOMMENDATION_ENGINE_MODE.id.clone(),
-                    RECOMMENDATION_EXPLORATION_RATIO.id.clone(),
-                    RECOMMENDATION_VIBE.id.clone(),
-                    RECOMMENDATION_LANGUAGE_MODE.id.clone(),
-                    RECOMMENDATION_PREFERRED_LANGUAGES.id.clone(),
-                    RECOMMENDATION_PREFERRED_GENRES.id.clone(),
-                    RECOMMENDATION_ONLINE_DISCOVERY.id.clone(),
-                ],
-            );
     }
 
     /// Loads playlists from cache when fresh, otherwise fetches incrementally.
@@ -1030,10 +609,5 @@ impl PageHandler for PlaylistsPageHandler {
 
     /// Cleans up subscriptions when the page is hidden.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn on_hide(&self) {
-        self.main_window
-            .global::<PlaylistsPageProps>()
-            .set_is_loading_taste_mixes(false);
-        PlaylistListProvider::clear_models(&self.main_window);
-    }
+    fn on_hide(&self) { PlaylistListProvider::clear_models(&self.main_window); }
 }

@@ -13,6 +13,7 @@ pub(crate) mod playlist_content;
 pub(crate) mod playlists;
 pub(crate) mod queue;
 pub(crate) mod search;
+pub(crate) mod smart_playlist;
 
 #[cfg(test)]
 mod album_content_test;
@@ -44,3 +45,5 @@ mod playlists_test;
 mod queue_test;
 #[cfg(test)]
 mod search_test;
+#[cfg(test)]
+mod smart_playlist_test;

@@ -1,12 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use database::{Database, analytics::PlaybackSessionRecord};
-use preferences::{
-    PreferenceConfig,
-    context::Keyring,
-    keys::{PLAYLIST_CACHE_EXTENSION_PROVISIONED, RECOMMENDATION_EXTENSION_PROVISIONED},
-};
-use preferences_proto::moosync::types::PreferenceItem;
+use preferences::{PreferenceConfig, context::Keyring};
 use rstest::rstest;
 use songs_proto::moosync::types::{InnerSong, PlaybackSource, Playlist, Song, SongType};
 use tempdir::TempDir;
@@ -86,16 +81,6 @@ fn device_specific_preferences_are_not_synced() {
     assert!(!is_syncable_preference("cache_max_size_audio_mb"));
     assert!(is_syncable_preference("app.moosync.spotify.token"));
     assert!(is_syncable_preference("gapless_playback"));
-}
-
-#[rstest]
-#[case(&RECOMMENDATION_EXTENSION_PROVISIONED)]
-#[case(&PLAYLIST_CACHE_EXTENSION_PROVISIONED)]
-#[tracing::instrument(level = "debug", skip_all)]
-fn default_extension_flags_stay_on_this_device(#[case] flag: &PreferenceItem) {
-    let is_syncable = is_syncable_preference(flag.id.as_str());
-
-    assert!(!is_syncable);
 }
 
 #[test]

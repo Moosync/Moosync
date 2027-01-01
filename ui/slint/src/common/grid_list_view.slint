@@ -28,7 +28,6 @@ export component GridListView inherits Rectangle {
     pure callback item-title(int) -> string;
     pure callback item-cover(int) -> image;
     pure callback item_extension(int) -> string;
-    pure callback item_badge(int) -> string;
     callback item-clicked(int);
     pure callback get-context-menu-items(int) -> [ContextMenuItem];
     callback context-menu-action(int, string);
@@ -66,7 +65,6 @@ export component GridListView inherits Rectangle {
                             title: root.item-title(col.item-idx);
                             cover-img: root.item-cover(col.item-idx);
                             extension: root.item_extension(col.item-idx);
-                            badge: root.item_badge(col.item-idx);
                         }
 
                         cell_touch := TouchArea {

@@ -274,17 +274,9 @@ impl AnalyticsHook {
         }
     }
 
-    /// Commits a qualified song into the autoplay and recommendation seed
-    /// history.
+    /// Commits a qualified song into the autoplay seed history.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn commit_autoplay_seed(
-        state_manager: &StateManager,
-        player_handler: &PlayerHandler,
-        song: Song,
-    ) {
-        state_manager
-            .get_recommendation_service()
-            .record_session_song(&song);
+    fn commit_autoplay_seed(player_handler: &PlayerHandler, song: Song) {
         let exclude_ids = player_handler.player_data.queue_song_ids();
         player_handler
             .autoplay
@@ -492,13 +484,8 @@ impl AnalyticsHook {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    fn bind_player_events(
-        &self,
-        state_manager: &StateManager,
-        player_handler: &Arc<PlayerHandler>,
-    ) {
+    fn bind_player_events(&self, player_handler: &Arc<PlayerHandler>) {
         let session_lock = Arc::clone(&self.session);
-        let state_manager = state_manager.clone();
         let player_handler_events = Arc::clone(player_handler);
         player_handler
             .player_data
@@ -517,7 +504,7 @@ impl AnalyticsHook {
                 };
 
                 if let Some(song) = autoplay_seed {
-                    Self::commit_autoplay_seed(&state_manager, &player_handler_events, song);
+                    Self::commit_autoplay_seed(&player_handler_events, song);
                 }
             });
 
@@ -575,7 +562,7 @@ impl Hook for AnalyticsHook {
         self.bind_song_changes(state_manager, &player_handler);
         self.bind_song_skipped(&player_handler);
         self.bind_song_replayed(state_manager, &player_handler);
-        self.bind_player_events(state_manager, &player_handler);
+        self.bind_player_events(&player_handler);
         Ok(())
     }
 

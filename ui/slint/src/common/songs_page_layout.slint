@@ -53,17 +53,11 @@ export component SongsPageLayout inherits Rectangle {
 
     in property <[SongModel]> songs: Constants.testSongs;
     in property <SongModel> default-song: Constants.defaultSong;
-    in property <bool> default_has_cover: false;
-    in property <bool> prefer_multi_collage: false;
-    in property <bool> show_cache_button: false;
-    in property <bool> show_save_local_button: false;
     in property <string> empty_text: "";
     in-out property <[ExtensionProviderItem]> extension_providers: [];
     in property <bool> is_loading: false;
     callback provider_toggled(string, bool);
     callback load_more();
-    callback cache_songs([SongModel]);
-    callback save_locally([SongModel]);
 
     TouchArea {
         clicked => {
@@ -80,9 +74,6 @@ export component SongsPageLayout inherits Rectangle {
 
             SongDetails {
                 song: active;
-                sample_songs: song-list.display-songs;
-                show_sample_collage: root.preview-idx < 0 && song-list.display-songs.length > 0 && (!root.default_has_cover || (root.prefer_multi_collage && song-list.display-songs.length >= 2));
-                allow_fallback_collage: root.preview-idx < 0;
 
                 HorizontalLayout {
                     spacing: Theme.spacingMd;
@@ -106,34 +97,6 @@ export component SongsPageLayout inherits Rectangle {
                             AppCallbacks.song_detail_action(
                                 SongDetailAction.AddToQueue,
                                 song-list.selected-songs.length > 0 ? song-list.selected-songs : (root.active-idx >= 0 ? [root.active] : song-list.display-songs));
-                        }
-                    }
-
-                    SongActionButton {
-                        label: @tr("Smart Mix");
-                        accessible-label: @tr("Build Smart Playlist");
-                        icon: @image-url("../icons/explore.svg");
-                        clicked => {
-                            AppCallbacks.open_smart_playlist_modal_with_songs(
-                                song-list.selected-songs.length > 0 ? song-list.selected-songs : (root.active-idx >= 0 ? [root.active] : []));
-                        }
-                    }
-
-                    if root.show_cache_button: SongActionButton {
-                        label: @tr("Cache");
-                        accessible-label: @tr("Cache Playlist");
-                        icon: @image-url("../icons/cache.svg");
-                        clicked => {
-                            root.cache_songs(song-list.display-songs);
-                        }
-                    }
-
-                    if root.show_save_local_button: SongActionButton {
-                        label: @tr("Save");
-                        accessible-label: @tr("Save Playlist to Local Library");
-                        icon: @image-url("../icons/playlists.svg");
-                        clicked => {
-                            root.save_locally(song-list.display-songs);
                         }
                     }
                 }

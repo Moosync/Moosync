@@ -1,10 +1,11 @@
 use std::{
-    collections::{HashMap, HashSet},
-    sync::Mutex,
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{Arc, Mutex},
 };
 
 use songs_proto::moosync::types::{PlaybackUrl, Song};
-use tracing::debug;
+use tokio::sync::Notify;
+use tracing::{debug, error};
 use types::prelude::SongsExt;
 
 use crate::{
@@ -43,6 +44,9 @@ pub(crate) struct PrefetchHandler {
     autoplay: AutoplayHandler,
     failures: PrefetchFailureTracker,
     verified_srcs: Mutex<HashSet<String>>,
+    preload_queue: Mutex<VecDeque<Song>>,
+    preload_queued_ids: Mutex<HashSet<String>>,
+    preload_notify: Arc<Notify>,
 }
 
 impl PrefetchHandler {
@@ -53,7 +57,57 @@ impl PrefetchHandler {
             autoplay,
             failures: PrefetchFailureTracker::default(),
             verified_srcs: Mutex::new(HashSet::new()),
+            preload_queue: Mutex::new(VecDeque::new()),
+            preload_queued_ids: Mutex::new(HashSet::new()),
+            preload_notify: Arc::new(Notify::new()),
         }
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn preload_notify(&self) -> Arc<Notify> { Arc::clone(&self.preload_notify) }
+
+    /// Enqueues songs for background audio caching in the shared low-priority
+    /// preload queue without an upper limit, deduplicating by song ID.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn schedule_preload(&self, songs: Vec<Song>) {
+        if songs.is_empty() {
+            return;
+        }
+        let mut queue = self.preload_queue.lock().unwrap();
+        let mut queued_ids = self.preload_queued_ids.lock().unwrap();
+        let mut added = false;
+        for song in songs {
+            if let Some(song_id) = song.get_id().map(|id| id.into_owned()) {
+                if queued_ids.insert(song_id) {
+                    queue.push_back(song);
+                    added = true;
+                }
+            } else {
+                queue.push_back(song);
+                added = true;
+            }
+        }
+        if added {
+            self.preload_notify.notify_one();
+        }
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn pop_next_preload(&self) -> Option<Song> {
+        let song = self.preload_queue.lock().unwrap().pop_front()?;
+        if let Some(song_id) = song.get_id() {
+            self.preload_queued_ids
+                .lock()
+                .unwrap()
+                .remove(song_id.as_ref());
+        }
+        Some(song)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn clear_preload_queue(&self) {
+        self.preload_queue.lock().unwrap().clear();
+        self.preload_queued_ids.lock().unwrap().clear();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -107,6 +161,42 @@ impl PrefetchHandler {
         };
         if seen.insert(song_id) {
             combined.push(song);
+        }
+    }
+
+    /// Prefetches upcoming queue and autoplay tracks first, then drains the
+    /// lower-priority extension preload queue one song at a time while yielding
+    /// to active song resolution and newly queued upcoming tracks.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn prefetch_and_preload(&self, player: &MuxPlayer) {
+        self.prefetch_upcoming(player).await;
+
+        let resolver = player.get_resolver();
+        while !resolver.is_resolving_active() {
+            if !player.is_audio_cache_enabled() {
+                self.clear_preload_queue();
+                return;
+            }
+            let Some(song) = self.pop_next_preload() else {
+                return;
+            };
+            match player.cache_song(&song).await {
+                Ok(outcome) => {
+                    debug!(
+                        "Background preload finished for {:?}: {:?}",
+                        song.get_id(),
+                        outcome
+                    );
+                }
+                Err(err) => {
+                    error!(
+                        "Background preload failed for {:?}: {:?}",
+                        song.get_id(),
+                        err
+                    );
+                }
+            }
+            self.prefetch_upcoming(player).await;
         }
     }
 

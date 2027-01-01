@@ -32,6 +32,14 @@ message Genre {
   double genre_song_count = 3;
 }
 
+message SmartPlaylistConfig {
+  optional string mood = 1;
+  repeated string languages = 2;
+  repeated string genres = 3;
+  repeated string seed_song_ids = 4;
+  repeated string providers = 5;
+}
+
 message Playlist {
   optional string playlist_id = 1;
   string playlist_name = 2;
@@ -42,6 +50,7 @@ message Playlist {
   optional string extension = 7;
   optional string icon = 8;
   optional bool library_item = 9;
+  optional SmartPlaylistConfig smart_playlist_config = 10;
 }
 
 enum SongType {

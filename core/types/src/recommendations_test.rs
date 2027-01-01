@@ -164,36 +164,3 @@ fn test_streaming_blender_preserves_order_and_dedups_across_batches() {
     assert_eq!(second_wave.len(), 1);
     assert_eq!(second_wave[0].get_id().as_deref(), Some("b:3"));
 }
-
-#[test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_filter_ranked_preserves_order_and_applies_exclusions() {
-    let make_ranked = |id: &str, artist: &str| Song {
-        song: Some(InnerSong {
-            id: Some(id.to_string()),
-            title: Some(format!("Title {id}")),
-            ..Default::default()
-        }),
-        artists: vec![Artist {
-            artist_name: Some(artist.to_string()),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let mut blender =
-        RecommendationBlender::new(HashSet::from(["dismissed".to_string()]), HashSet::new(), 2);
-
-    let accepted = blender.filter_ranked(vec![
-        make_ranked("a1", "Artist A"),
-        make_ranked("dismissed", "Artist B"),
-        make_ranked("a2", "Artist A"),
-        make_ranked("a3", "Artist A"),
-        make_ranked("c1", "Artist C"),
-    ]);
-
-    let ids: Vec<&str> = accepted
-        .iter()
-        .filter_map(|song| song.song.as_ref()?.id.as_deref())
-        .collect();
-    assert_eq!(ids, vec!["a1", "a2", "c1"]);
-}

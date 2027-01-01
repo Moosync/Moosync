@@ -754,6 +754,11 @@ impl MuxPlayer {
         }
     }
 
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn is_audio_cache_enabled(&self) -> bool {
+        self.audio_cache.read().unwrap().is_enabled()
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_audio_cache_context(&self, context: Arc<dyn AudioCacheContext>) {
         if let Some(prev) = self.cache_status_cancel_handle.lock().unwrap().take() {

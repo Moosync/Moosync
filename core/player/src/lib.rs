@@ -1235,6 +1235,9 @@ impl PlayerHandler {
 
     /// Downloads a remote song into the audio cache. Local files are skipped.
     #[tracing::instrument(level = "debug", skip_all)]
+    pub fn schedule_preload(&self, songs: Vec<Song>) { self.prefetch.schedule_preload(songs); }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     pub async fn cache_song(&self, song: &Song) -> Result<CacheSongOutcome, PlayerError> {
         self.player.cache_song(song).await
     }
@@ -1458,11 +1461,15 @@ impl PlayerHandler {
         tokio::spawn(
             async move {
                 let mut prefetch_ticker = interval(Duration::from_secs(2));
+                let preload_notify = prefetch_worker.prefetch.preload_notify();
                 loop {
-                    prefetch_ticker.tick().await;
+                    tokio::select! {
+                        _ = prefetch_ticker.tick() => {}
+                        _ = preload_notify.notified() => {}
+                    }
                     prefetch_worker
                         .prefetch
-                        .prefetch_upcoming(&prefetch_worker.player)
+                        .prefetch_and_preload(&prefetch_worker.player)
                         .await;
                 }
             }

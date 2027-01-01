@@ -12,7 +12,7 @@ use extensions::{Extension, ExtensionGroupExt, sanitize::MAX_RECOMMENDATION_EXCL
 use extensions_proto::moosync::types::{
     ExtensionDetail, ExtensionProviderScope, RecommendationContext, RequestedRecommendationsRequest,
 };
-use futures::{StreamExt, stream};
+use futures::StreamExt;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use songs_proto::moosync::types::{PlaybackSource, Song};
 use state_manager::StateManager;
@@ -38,8 +38,6 @@ use crate::{
 pub const PROVIDER_KEY_FOR_YOU: &str = "builtin:for_you";
 /// Built-in provider key for the offline `Rediscover` Explore feed.
 pub const PROVIDER_KEY_REDISCOVER: &str = "builtin:rediscover";
-/// Built-in provider key for the on-device `Taste Explorer` Explore feed.
-pub const PROVIDER_KEY_TASTE_EXPLORER: &str = "builtin:taste_explorer";
 
 const EXPLORE_RECOMMENDATION_TIMEOUT: Duration = Duration::from_secs(12);
 const FOR_YOU_INITIAL_BLEND_WINDOW: Duration = Duration::from_millis(1500);
@@ -123,7 +121,6 @@ pub(crate) fn subtitle_for_provider(key: &str, provider_name: &str) -> String {
     match key {
         PROVIDER_KEY_FOR_YOU => "Blended picks from your music providers".to_string(),
         PROVIDER_KEY_REDISCOVER => "Favorites you haven't played in a while".to_string(),
-        PROVIDER_KEY_TASTE_EXPLORER => "Picked from your listening taste".to_string(),
         _ if !provider_name.is_empty() => format!("Recommended by {provider_name}"),
         _ => String::new(),
     }
@@ -358,21 +355,15 @@ pub(crate) fn append_recommendation(
     let (detail, songs) = item;
     let props = main_window.global::<ExplorePageProps>();
     let mut list = props.get_provider_recommendations().into_vec();
-    let is_builtin = detail.package_name == PROVIDER_KEY_TASTE_EXPLORER;
     let entry = build_provider_recommendation(
         main_window,
         state_manager,
         detail.name,
         detail.package_name,
-        is_builtin,
+        false,
         songs,
     );
-    let insert_idx = if is_builtin {
-        list.iter().take_while(|item| item.is_builtin).count()
-    } else {
-        list.len()
-    };
-    list.insert(insert_idx, entry);
+    list.push(entry);
     props.set_provider_recommendations(ModelRc::new(VecModel::from(list)));
     sync_active_feed(main_window, false);
 }
@@ -538,27 +529,6 @@ async fn fetch_extension_recommendations(
     }
 }
 
-/// Generates the built-in Taste Explorer feed from local listening history and
-/// preferences.
-#[tracing::instrument(level = "debug", skip_all)]
-async fn fetch_taste_explorer_recommendations(
-    state_manager: StateManager,
-) -> (ExtensionDetail, Result<Vec<Song>, UiError>) {
-    let songs = state_manager
-        .get_recommendation_service()
-        .get_explore_recommendations(
-            &state_manager.get_database(),
-            &state_manager.get_preference_config(),
-        )
-        .await;
-    let detail = ExtensionDetail {
-        name: "Taste Explorer".to_string(),
-        package_name: PROVIDER_KEY_TASTE_EXPLORER.to_string(),
-        ..Default::default()
-    };
-    (detail, Ok(songs))
-}
-
 /// Dispatches a blended `For You` song wave to the UI thread if still current.
 #[tracing::instrument(level = "debug", skip_all)]
 fn dispatch_for_you_wave(
@@ -613,9 +583,7 @@ fn handle_provider_result(
         return;
     }
 
-    if detail.package_name != PROVIDER_KEY_TASTE_EXPLORER {
-        tag_extension_songs(&mut filtered, Some(detail.package_name.as_str()));
-    }
+    tag_extension_songs(&mut filtered, Some(detail.package_name.as_str()));
     let late_for_you = wave_state.ingest_provider_songs(filtered.clone());
     let state_manager_ui = state_manager.clone();
     let generation_ui = Arc::clone(fetch_generation);
@@ -630,8 +598,8 @@ fn handle_provider_result(
     });
 }
 
-/// Streams Taste Explorer and recommendation extensions, flushing the initial
-/// `For You` blend wave on deadline or stream completion.
+/// Streams recommendation extensions, flushing the initial `For You` blend
+/// wave on deadline or stream completion.
 #[tracing::instrument(level = "debug", skip_all)]
 async fn stream_provider_recommendations(
     main_window_weak: &Weak<MainWindow>,
@@ -648,7 +616,7 @@ async fn stream_provider_recommendations(
     let mut wave_state =
         ForYouWaveState::new(suppression.id_set.clone(), suppression.key_set.clone());
 
-    let extension_stream = extensions.with(|extension| {
+    let mut provider_stream = extensions.with(|extension| {
         let exclude_ids = suppression.wire_exclude_ids.clone();
         let exclude_keys = suppression.wire_exclude_keys.clone();
         async move {
@@ -659,10 +627,6 @@ async fn stream_provider_recommendations(
         }
         .in_current_span()
     });
-    let taste_explorer_stream = Box::pin(stream::once(
-        fetch_taste_explorer_recommendations(state_manager.clone()).in_current_span(),
-    ));
-    let mut provider_stream = stream::select(taste_explorer_stream, extension_stream);
 
     loop {
         let next_item = if let Some(deadline) = wave_state.blend_deadline {
@@ -774,11 +738,6 @@ pub(crate) fn start_fetch(
     refresh: bool,
 ) {
     let generation = fetch_generation.fetch_add(1, Ordering::SeqCst) + 1;
-    if refresh {
-        state_manager
-            .get_recommendation_service()
-            .invalidate_cache();
-    }
     if let Some(main_window) = main_window_weak.upgrade() {
         let props = main_window.global::<ExplorePageProps>();
         props.set_provider_recommendations(ModelRc::default());

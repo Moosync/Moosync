@@ -10,8 +10,7 @@ use crate::{
     errors::ExtensionError,
     signing::{
         KeyStoreOutcome, MANIFEST_SIGNATURE_FILE, RegistryKeyStorage, SignatureStatus,
-        compute_sha256_hex, is_unsigned_extension_approved, record_approved_unsigned_extension,
-        remove_approved_unsigned_extension, store_registry_key_checked, validate_package_name,
+        compute_sha256_hex, store_registry_key_checked, validate_package_name,
         verify_package_contents,
     },
 };
@@ -274,41 +273,4 @@ fn test_registry_key_store_detects_key_change() {
 
     store.set_registry_key(url, &key2).unwrap();
     assert_eq!(store.get_registry_key(url).unwrap().unwrap(), key2);
-}
-
-#[rstest]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_unsigned_approval_persists_and_detects_tampering() {
-    let temp = TempDir::new("unsigned_approval_test").unwrap();
-    let ext_dir = temp.path().join("app.test.local");
-    fs::create_dir_all(&ext_dir).unwrap();
-    let wasm_path = ext_dir.join("main.wasm");
-    fs::write(&wasm_path, b"original wasm bytes").unwrap();
-    let manifest = ExtensionManifest {
-        moosync_extension: true,
-        package_name: "app.test.local".to_string(),
-        extension_entry: "main.wasm".to_string(),
-        version: "1.0.0".to_string(),
-        ..Default::default()
-    };
-    let manifest_path = ext_dir.join(MANIFEST_FILE);
-    fs::write(&manifest_path, manifest.encode_to_vec()).unwrap();
-
-    let before_approval =
-        is_unsigned_extension_approved(temp.path(), "app.test.local", &manifest_path);
-    record_approved_unsigned_extension(temp.path(), "app.test.local", &manifest_path).unwrap();
-    let after_approval =
-        is_unsigned_extension_approved(temp.path(), "app.test.local", &manifest_path);
-    fs::write(&wasm_path, b"tampered wasm bytes").unwrap();
-    let after_tamper =
-        is_unsigned_extension_approved(temp.path(), "app.test.local", &manifest_path);
-    fs::write(&wasm_path, b"original wasm bytes").unwrap();
-    remove_approved_unsigned_extension(temp.path(), "app.test.local");
-    let after_remove =
-        is_unsigned_extension_approved(temp.path(), "app.test.local", &manifest_path);
-
-    assert!(!before_approval);
-    assert!(after_approval);
-    assert!(!after_tamper);
-    assert!(!after_remove);
 }

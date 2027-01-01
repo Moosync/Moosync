@@ -100,7 +100,6 @@ pub trait EntitySongProvider: Clone + Send + Sync + 'static {
     type Entity: Clone + Send + Sync + 'static;
 
     fn extension_scope() -> Option<ExtensionProviderScope> { None }
-    fn auto_enable_extensions_when_unmatched() -> bool { false }
     fn get_entity(main_window: &MainWindow) -> (Self::Entity, String);
     fn get_songs(_main_window: &MainWindow) -> Vec<SongModel> { Vec::new() }
     fn set_songs(main_window: &MainWindow, model: ModelRc<SongModel>);
@@ -109,12 +108,6 @@ pub trait EntitySongProvider: Clone + Send + Sync + 'static {
     }
     fn set_extensions(_main_window: &MainWindow, _extensions: ModelRc<ExtensionProviderItem>) {}
     fn set_loading(_main_window: &MainWindow, _loading: bool) {}
-    fn update_entity_cover_if_missing(
-        _main_window: &MainWindow,
-        _state_manager: &StateManager,
-        _resolved: &Self::Entity,
-    ) {
-    }
     fn update_extensions_enabled(main_window: &MainWindow, package_name: &str, enabled: bool) {
         let extensions = Self::get_extensions(main_window).into_vec();
         let updated = update_provider_list_enabled(&extensions, package_name, enabled);
@@ -131,13 +124,6 @@ pub trait EntitySongProvider: Clone + Send + Sync + 'static {
         entity: Self::Entity,
     ) -> Result<Vec<Song>, UiError>;
 
-    async fn resolve_entity_for_extension(
-        _ext: &Extension,
-        entity: Self::Entity,
-    ) -> Result<Option<Self::Entity>, UiError> {
-        Ok(Some(entity))
-    }
-
     async fn fetch_extension_songs(
         _ext: &Extension,
         _entity: Self::Entity,
@@ -152,7 +138,6 @@ pub struct EntityContentCoordinator<P: EntitySongProvider> {
     weak: Weak<MainWindow>,
     state_manager: StateManager,
     pagination: Arc<Mutex<ExtensionPaginationManager>>,
-    resolved_entities: Arc<Mutex<HashMap<String, P::Entity>>>,
     _phantom: PhantomData<P>,
 }
 
@@ -163,7 +148,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             weak: main_window.as_weak(),
             state_manager: state_manager.clone(),
             pagination: Arc::new(Mutex::new(ExtensionPaginationManager::default())),
-            resolved_entities: Arc::new(Mutex::new(HashMap::new())),
             _phantom: PhantomData,
         }
     }
@@ -250,7 +234,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             .await;
 
         let pagination = self.pagination.clone();
-        let resolved_entities = self.resolved_entities.clone();
         let weak = self.weak.clone();
         let mut any_started = false;
         let mut stream = active_exts.with(|ext| {
@@ -266,7 +249,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             };
             let entity = entity.clone();
             let weak = weak.clone();
-            let resolved_entities = resolved_entities.clone();
             async move {
                 if !should_fetch {
                     return None;
@@ -275,19 +257,8 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                     P::set_loading(&window, true);
                 });
                 let detail = ext.get_extension_detail();
-                let resolved_entity = match P::resolve_entity_for_extension(&ext, entity).await {
-                    Ok(Some(resolved)) => {
-                        resolved_entities
-                            .lock()
-                            .unwrap()
-                            .insert(detail.package_name.clone(), resolved.clone());
-                        resolved
-                    }
-                    Ok(None) => return Some((detail, Ok((Vec::new(), None)), None)),
-                    Err(error) => return Some((detail, Err(error), None)),
-                };
-                let result = P::fetch_extension_songs(&ext, resolved_entity.clone(), None).await;
-                Some((detail, result, Some(resolved_entity)))
+                let result = P::fetch_extension_songs(&ext, entity, None).await;
+                Some((detail, result))
             }
             .in_current_span()
         });
@@ -295,7 +266,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         let state_manager = self.state_manager.clone();
 
         while let Some(item) = stream.next().await {
-            if let Some((detail, result, resolved_entity)) = item {
+            if let Some((detail, result)) = item {
                 any_started = true;
                 match result {
                     Ok((songs, next_token)) => {
@@ -303,13 +274,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                         let package_name = detail.package_name.clone();
                         let state_manager_ui = state_manager.clone();
                         let _ = weak.upgrade_in_event_loop(move |window| {
-                            if let Some(resolved) = resolved_entity.as_ref() {
-                                P::update_entity_cover_if_missing(
-                                    &window,
-                                    &state_manager_ui,
-                                    resolved,
-                                );
-                            }
                             let is_loading = {
                                 let mut guard = pagination.lock().unwrap();
                                 if !guard.contains_extension(&package_name) {
@@ -362,7 +326,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         state_manager: &StateManager,
         scope: ExtensionProviderScope,
         entity: P::Entity,
-        resolved_entities: &Arc<Mutex<HashMap<String, P::Entity>>>,
         extensions_to_fetch: &HashMap<String, Option<String>>,
     ) -> Vec<ExtensionPageBatchItem> {
         let active_exts = state_manager
@@ -372,12 +335,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
 
         let mut stream = active_exts.with(|ext| {
             let pkg = ext.get_package_name();
-            let target_entity = resolved_entities
-                .lock()
-                .unwrap()
-                .get(pkg)
-                .cloned()
-                .unwrap_or_else(|| entity.clone());
+            let target_entity = entity.clone();
             let page_token = extensions_to_fetch.get(pkg).cloned();
             async move {
                 let page_token = page_token?;
@@ -452,7 +410,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         let state_manager = self.state_manager.clone();
         let weak = self.weak.clone();
         let pagination = self.pagination.clone();
-        let resolved_entities = self.resolved_entities.clone();
 
         tokio::spawn(
             async move {
@@ -460,7 +417,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                     &state_manager,
                     scope,
                     entity,
-                    &resolved_entities,
                     &extensions_to_fetch,
                 )
                 .await;
@@ -514,7 +470,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         let state_manager = self.state_manager.clone();
         let weak = self.weak.clone();
         let pagination = self.pagination.clone();
-        let resolved_entities = self.resolved_entities.clone();
 
         tokio::spawn(
             async move {
@@ -574,7 +529,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                         &state_manager,
                         scope,
                         entity.clone(),
-                        &resolved_entities,
                         &extensions_to_fetch,
                     )
                     .await;
@@ -636,16 +590,12 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn on_show(&self) {
         self.pagination.lock().unwrap().reset();
-        self.resolved_entities.lock().unwrap().clear();
 
         let Some(main_window) = self.weak.upgrade() else {
             return;
         };
         let (entity, extension) = P::get_entity(&main_window);
-        P::set_loading(
-            &main_window,
-            !extension.is_empty() || P::auto_enable_extensions_when_unmatched(),
-        );
+        P::set_loading(&main_window, true);
 
         let state_manager = self.state_manager.clone();
         let weak = self.weak.clone();
@@ -654,13 +604,8 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         tokio::spawn(
             async move {
                 let ext_handler = state_manager.get_extension_handler();
-                let providers = fetch_scope_providers_with_fallback(
-                    &ext_handler,
-                    P::extension_scope(),
-                    &extension,
-                    P::auto_enable_extensions_when_unmatched(),
-                )
-                .await;
+                let providers =
+                    fetch_scope_providers(&ext_handler, P::extension_scope(), &extension).await;
 
                 let providers_for_ui = providers.clone();
                 let _ = weak.upgrade_in_event_loop(move |main_window| {
@@ -699,7 +644,6 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn on_hide(&self) {
         self.pagination.lock().unwrap().reset();
-        self.resolved_entities.lock().unwrap().clear();
         if let Some(main_window) = self.weak.upgrade() {
             P::clear_ui(&main_window);
         }
@@ -775,28 +719,17 @@ pub(crate) fn map_songs_to_models(
         .collect()
 }
 
-#[cfg(test)]
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn fetch_scope_providers(
     ext_handler: &ExtensionHandler,
     scope: Option<ExtensionProviderScope>,
     current_extension: &str,
 ) -> Vec<ExtensionProviderItem> {
-    fetch_scope_providers_with_fallback(ext_handler, scope, current_extension, false).await
-}
-
-#[tracing::instrument(level = "debug", skip_all)]
-pub(crate) async fn fetch_scope_providers_with_fallback(
-    ext_handler: &ExtensionHandler,
-    scope: Option<ExtensionProviderScope>,
-    current_extension: &str,
-    auto_enable_unmatched: bool,
-) -> Vec<ExtensionProviderItem> {
     let Some(scope) = scope else {
         return Vec::new();
     };
 
-    let mut providers: Vec<ExtensionProviderItem> = ext_handler
+    ext_handler
         .get_extensions_with_scope(scope)
         .await
         .with(|ext| {
@@ -813,16 +746,7 @@ pub(crate) async fn fetch_scope_providers_with_fallback(
             .in_current_span()
         })
         .collect()
-        .await;
-
-    let any_matched = providers.iter().any(|provider| provider.enabled);
-    if !any_matched && auto_enable_unmatched {
-        for provider in &mut providers {
-            provider.enabled = true;
-        }
-    }
-
-    providers
+        .await
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

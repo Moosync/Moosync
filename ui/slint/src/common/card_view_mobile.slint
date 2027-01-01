@@ -5,7 +5,6 @@ export component CardViewMobile inherits VerticalLayout {
     in property <string> title: @tr("Card Title");
     in property <image> cover-img: @image-url("");
     in property <string> extension: "";
-    in property <string> badge: "";
 
     accessible-role: button;
     accessible-label: root.title;
@@ -23,28 +22,6 @@ export component CardViewMobile inherits VerticalLayout {
             width: 100%;
             source: Utils.load_image_or_default(root.cover-img, DefaultIconType.Entity);
             image-fit: cover;
-        }
-
-        if (root.badge != ""): Rectangle {
-            x: Theme.paddingXs;
-            y: parent.height - self.height - Theme.paddingXs;
-            width: min(badge_text.preferred-width + Theme.paddingSm * 2, parent.width - Theme.paddingXs * 2);
-            height: badge_text.preferred-height + Theme.spacingXxs * 2;
-            background: rgba(12, 12, 16, 0.78);
-            border-radius: self.height / 2;
-            border-width: 1px;
-            border-color: Theme.accent.with-alpha(0.6);
-
-            badge_text := Text {
-                x: Theme.paddingSm;
-                y: Theme.spacingXxs;
-                width: parent.width - Theme.paddingSm * 2;
-                text: root.badge;
-                font-size: Theme.caption;
-                font-weight: 700;
-                color: Theme.accent;
-                overflow: elide;
-            }
         }
 
         if (root.extension != ""): Rectangle {

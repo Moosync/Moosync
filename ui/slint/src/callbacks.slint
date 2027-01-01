@@ -73,9 +73,8 @@ export global AppCallbacks {
     callback open_smart_playlist_modal_with_songs([SongModel]);
     callback filter_smart_playlist_songs(string);
     callback toggle_smart_playlist_seed_song(string);
+    callback toggle_smart_playlist_provider(string);
     callback create_smart_playlist(string, string, string, string, string);
-    callback cache_playlist_songs([SongModel]);
-    callback save_playlist_locally(PlaylistModel, [SongModel]);
     pure callback string-to-transfer(string) -> data-transfer;
     pure callback transfer-to-string(data-transfer) -> string;
     pure callback is-autoplay-transfer(string) -> bool;
@@ -183,7 +182,6 @@ export global UtilCallbacks {
     pure callback options_to_context_items([PreferenceOption]) -> [ContextMenuItem];
     in-out property <int> extension_icon_revision: 0;
     pure callback resolve_extension_icon(string) -> image;
-    pure callback playlist_badge(string) -> string;
 }
 
 export global ContextMenuCallbacks {

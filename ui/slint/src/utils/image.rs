@@ -16,6 +16,7 @@ pub use image_utils::{
     find_cached_or_local_path, find_cached_path, get_safe_name, is_usable_cover_path, resize_image,
     save_local_image_as_webp,
 };
+use sha2::{Digest, Sha256};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use tokio::{fs, task::spawn_blocking};
 use tracing::Instrument;
@@ -26,78 +27,16 @@ use super::android::get_android_context;
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 const COLLAGE_CANVAS_SIZE: u32 = 600;
 const COLLAGE_HALF_SIZE: u32 = 300;
-const MIN_HIGH_RES_URL_DIMENSION: u32 = 512;
 
-/// Rewrites low-resolution Google and YouTube thumbnail URLs to higher
-/// resolution variants when safe to do so.
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn upgrade_cover_url_for_high_res(url: &str) -> String {
-    if url.is_empty() {
-        return String::new();
-    }
-    let is_google_thumb = url.contains("lh3.googleusercontent.com")
-        || url.contains("yt3.googleusercontent.com")
-        || url.contains("yt3.ggpht.com");
-    if is_google_thumb {
-        if let Some(eq_idx) = url.rfind("=w") {
-            let suffix = &url[eq_idx + 2..];
-            if let Some(h_idx) = suffix.find("-h") {
-                let width_str = &suffix[..h_idx];
-                let after_h = &suffix[h_idx + 2..];
-                let height_len = after_h
-                    .find(|c: char| !c.is_ascii_digit())
-                    .unwrap_or(after_h.len());
-                let height_str = &after_h[..height_len];
-                if let (Ok(width), Ok(height)) =
-                    (width_str.parse::<u32>(), height_str.parse::<u32>())
-                {
-                    if width < MIN_HIGH_RES_URL_DIMENSION || height < MIN_HIGH_RES_URL_DIMENSION {
-                        let rest = &after_h[height_len..];
-                        return format!("{}=w600-h600{rest}", &url[..eq_idx]);
-                    }
-                }
-            }
-        }
-        if let Some(eq_idx) = url.rfind("=s") {
-            let suffix = &url[eq_idx + 2..];
-            let digits_len = suffix
-                .find(|c: char| !c.is_ascii_digit())
-                .unwrap_or(suffix.len());
-            let rest = &suffix[digits_len..];
-            if rest.is_empty() || rest.starts_with('-') {
-                if let Ok(size) = suffix[..digits_len].parse::<u32>() {
-                    if size < MIN_HIGH_RES_URL_DIMENSION {
-                        return format!("{}=s600{rest}", &url[..eq_idx]);
-                    }
-                }
-            }
-        }
-        return url.to_string();
-    }
-    if url.contains("i.ytimg.com/vi/") {
-        if let Some(prefix) = url.strip_suffix("/default.jpg") {
-            return format!("{prefix}/hqdefault.jpg");
-        }
-        if let Some(prefix) = url.strip_suffix("/mqdefault.jpg") {
-            return format!("{prefix}/hqdefault.jpg");
-        }
-    }
-    url.to_string()
-}
-
-/// Computes a deterministic 64-bit FNV-1a hex digest for cache filenames.
+/// Computes a deterministic SHA-256 hex digest for collage cache filenames.
 #[tracing::instrument(level = "debug", skip_all)]
 fn stable_collage_hash(urls: &[String]) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut hasher = Sha256::new();
     for url in urls {
-        for byte in url.as_bytes() {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
-        hash ^= u64::from(b'|');
-        hash = hash.wrapping_mul(0x100000001b3);
+        hasher.update(url.as_bytes());
+        hasher.update(b"|");
     }
-    format!("{hash:016x}")
+    hex::encode(hasher.finalize())
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -125,8 +64,7 @@ pub fn load_image(path: impl AsRef<Path>) -> Image {
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn find_cached_or_local_image(cover_url: &str, cache_dir: &Path) -> Option<Image> {
-    let lookup_url = upgrade_cover_url_for_high_res(cover_url);
-    find_cached_or_local_path(&lookup_url, cache_dir).and_then(|p| Image::load_from_path(&p).ok())
+    find_cached_or_local_path(cover_url, cache_dir).and_then(|p| Image::load_from_path(&p).ok())
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -137,8 +75,7 @@ where
     if url.is_empty() {
         return Image::default();
     }
-    let lookup_url = upgrade_cover_url_for_high_res(url);
-    if let Some(image) = find_cached_or_local_image(&lookup_url, cache_dir) {
+    if let Some(image) = find_cached_or_local_image(url, cache_dir) {
         return image;
     }
     let url = url.to_string();
@@ -163,18 +100,7 @@ where
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn download_image_bytes(cover_url: &str) -> Option<Vec<u8>> {
-    let upgraded = upgrade_cover_url_for_high_res(cover_url);
-    if upgraded != cover_url {
-        if let Some(bytes) = download_single_url_bytes(&upgraded).await {
-            return Some(bytes);
-        }
-    }
-    download_single_url_bytes(cover_url).await
-}
-
-#[tracing::instrument(level = "debug", skip_all)]
-async fn download_single_url_bytes(url: &str) -> Option<Vec<u8>> {
+async fn download_image_bytes(url: &str) -> Option<Vec<u8>> {
     let response = match HTTP_CLIENT.get(url).send().await {
         Ok(resp) if resp.status() == reqwest::StatusCode::OK => resp,
         Ok(resp) => {
@@ -342,17 +268,11 @@ pub async fn resolve_image_buffer(
         return None;
     }
 
-    let lookup_url = if high_res {
-        upgrade_cover_url_for_high_res(cover_url)
-    } else {
-        cover_url.to_string()
-    };
-
-    if let Some(path) = find_cached_path(&lookup_url, cache_dir, !high_res) {
+    if let Some(path) = find_cached_path(cover_url, cache_dir, !high_res) {
         return load_from_file_unresized(path).await;
     }
 
-    let safe_name = get_safe_name(&lookup_url);
+    let safe_name = get_safe_name(cover_url);
     let img_cache_dir = cache_dir.join("image_cache");
 
     #[cfg(target_os = "android")]
@@ -431,12 +351,11 @@ pub async fn resolve_image(cover_url: &str, cache_dir: &Path) -> Option<PathBuf>
         return None;
     }
 
-    let lookup_url = upgrade_cover_url_for_high_res(cover_url);
-    if let Some(path) = find_cached_path(&lookup_url, cache_dir, false) {
+    if let Some(path) = find_cached_path(cover_url, cache_dir, false) {
         return Some(path);
     }
 
-    let safe_name = get_safe_name(&lookup_url);
+    let safe_name = get_safe_name(cover_url);
     let img_cache_dir = cache_dir.join("image_cache");
 
     #[cfg(target_os = "android")]
@@ -559,9 +478,9 @@ pub async fn generate_collage_image(cover_urls: &[String], cache_dir: &Path) -> 
         if trimmed.is_empty() {
             continue;
         }
-        let upgraded = upgrade_cover_url_for_high_res(trimmed);
-        if !unique_urls.contains(&upgraded) {
-            unique_urls.push(upgraded);
+        let candidate = trimmed.to_string();
+        if !unique_urls.contains(&candidate) {
+            unique_urls.push(candidate);
             if unique_urls.len() == 4 {
                 break;
             }
@@ -602,7 +521,7 @@ pub async fn generate_collage_image(cover_urls: &[String], cache_dir: &Path) -> 
         let _ = fs::create_dir_all(&img_cache_dir).await;
     }
     let save_path = collage_path.clone();
-    let cache_root = img_cache_dir;
+    let cache_root = cache_dir.to_path_buf();
     let saved = spawn_blocking(move || {
         let decoded: Vec<DynamicImage> = resolved_paths
             .into_iter()

@@ -522,6 +522,7 @@ impl From<ExtensionProviderScope> for ProviderScope {
             ExtensionProviderScope::ProviderAccess => ProviderScope::ProviderAccess,
             ExtensionProviderScope::AccountManagement => ProviderScope::AccountManagement,
             ExtensionProviderScope::SettingsControls => ProviderScope::SettingsControls,
+            ExtensionProviderScope::SmartPlaylist => ProviderScope::SmartPlaylist,
         }
     }
 }

@@ -146,6 +146,9 @@ export component ExtensionDetailsModal inherits Modal {
         if scope == ProviderScope.settings_controls {
             return @tr("Settings Controls");
         }
+        if scope == ProviderScope.smart_playlist {
+            return @tr("Smart Playlists");
+        }
         return @tr("Unknown Scope");
     }
 

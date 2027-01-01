@@ -86,9 +86,6 @@ pub async fn save_queue(
             return;
         }
     }
-    state_manager
-        .get_recommendation_service()
-        .invalidate_cache();
     let cache_dir = state_manager.get_cache_dir();
     crate::main_content::playlists::PlaylistsPageHandler::invalidate_cache_for(&cache_dir);
 }

@@ -3,11 +3,6 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-use preferences::keys::{
-    RECOMMENDATION_ENGINE_MODE, RECOMMENDATION_EXPLORATION_RATIO, RECOMMENDATION_LANGUAGE_MODE,
-    RECOMMENDATION_ONLINE_DISCOVERY, RECOMMENDATION_PREFERRED_GENRES,
-    RECOMMENDATION_PREFERRED_LANGUAGES, RECOMMENDATION_VIBE,
-};
 use slint::{ComponentHandle, Weak};
 use state_manager::StateManager;
 use tracing::debug;
@@ -146,36 +141,6 @@ impl PageHandler for ExplorePageHandler {
                 Arc::clone(&loaded_account),
             );
         });
-
-        let weak_preference = self.main_window.as_weak();
-        let state_manager_preference = self.state_manager.clone();
-        let generation_preference = Arc::clone(&self.fetch_generation);
-        let loaded_preference = Arc::clone(&self.has_loaded);
-        self.state_manager
-            .get_preference_config()
-            .on_preference_changed
-            .listen_filtered_immediate(
-                move |_| {
-                    state_manager_preference
-                        .get_recommendation_service()
-                        .invalidate_cache();
-                    Self::invalidate_cache(
-                        weak_preference.clone(),
-                        state_manager_preference.clone(),
-                        Arc::clone(&generation_preference),
-                        Arc::clone(&loaded_preference),
-                    );
-                },
-                vec![
-                    RECOMMENDATION_ENGINE_MODE.id.clone(),
-                    RECOMMENDATION_EXPLORATION_RATIO.id.clone(),
-                    RECOMMENDATION_VIBE.id.clone(),
-                    RECOMMENDATION_LANGUAGE_MODE.id.clone(),
-                    RECOMMENDATION_PREFERRED_LANGUAGES.id.clone(),
-                    RECOMMENDATION_PREFERRED_GENRES.id.clone(),
-                    RECOMMENDATION_ONLINE_DISCOVERY.id.clone(),
-                ],
-            );
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

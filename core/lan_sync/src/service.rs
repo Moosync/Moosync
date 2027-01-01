@@ -6,7 +6,6 @@ use std::{
     collections::HashMap,
     mem,
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
@@ -69,7 +68,6 @@ pub struct LanSyncService {
     db: Arc<Database>,
     prefs: Arc<PreferenceConfig>,
     player: Arc<PlayerHandler>,
-    config_path: PathBuf,
     config: RwLock<LanSyncConfig>,
     state: Mutex<RuntimeState>,
     sync_gate: AsyncMutex<()>,
@@ -87,16 +85,13 @@ impl LanSyncService {
         db: Arc<Database>,
         prefs: Arc<PreferenceConfig>,
         player: Arc<PlayerHandler>,
-        data_dir: &Path,
     ) -> Result<Arc<Self>, LanSyncError> {
-        let config_path = LanSyncConfig::path(data_dir);
-        let config = LanSyncConfig::load_or_create(&config_path)?;
+        let config = LanSyncConfig::load_or_create(&prefs)?;
         Ok(Arc::new(Self {
             store: SyncStore::new(Arc::clone(&db), Arc::clone(&prefs)),
             db,
             prefs,
             player,
-            config_path,
             config: RwLock::new(config),
             state: Mutex::new(RuntimeState::default()),
             sync_gate: AsyncMutex::new(()),
@@ -152,7 +147,7 @@ impl LanSyncService {
     fn update_config<F: FnOnce(&mut LanSyncConfig)>(&self, change: F) -> Result<(), LanSyncError> {
         let mut config = self.config.write().unwrap();
         change(&mut config);
-        config.save(&self.config_path)
+        config.save(&self.prefs)
     }
 
     #[tracing::instrument(level = "info", skip_all)]

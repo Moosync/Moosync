@@ -6,7 +6,6 @@ use crate::StateManager;
 
 pub mod analytics;
 pub mod cover_art;
-pub mod default_extensions;
 pub mod extensions;
 pub mod lan_sync;
 pub mod mpris;
@@ -24,11 +23,7 @@ mod cover_art_integration_test;
 #[cfg(test)]
 mod cover_art_test;
 #[cfg(test)]
-mod default_extensions_test;
-#[cfg(test)]
 mod extensions_test;
-#[cfg(test)]
-mod lan_sync_test;
 #[cfg(test)]
 mod mod_test;
 #[cfg(test)]

@@ -9,14 +9,8 @@ use std::{
 
 use extensions::{ExtensionInfo, ExtensionInstallProgress, ExtensionInstallStage, SignatureStatus};
 use extensions_proto::moosync::types::ExtensionManifest;
-use preferences::keys::{
-    EXTENSION_REGISTRIES, PreferenceItemExt, RECOMMENDATION_ENGINE_MODE,
-    RECOMMENDATION_EXPLORATION_RATIO, RECOMMENDATION_LANGUAGE_MODE,
-    RECOMMENDATION_ONLINE_DISCOVERY, RECOMMENDATION_PREFERRED_GENRES,
-    RECOMMENDATION_PREFERRED_LANGUAGES, RECOMMENDATION_VIBE,
-};
+use preferences::keys::{EXTENSION_REGISTRIES, PreferenceItemExt};
 use preferences_proto::moosync::types::PreferenceItem as ProtoPreferenceItem;
-use recommendations::TASTE_EXPLORER_PACKAGE;
 use slint::{ComponentHandle, Model, ModelRc, VecModel, invoke_from_event_loop};
 use state_manager::StateManager;
 use tracing::Instrument;
@@ -31,16 +25,6 @@ use crate::{
 };
 
 pub static PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[&EXTENSION_REGISTRIES];
-
-pub static TASTE_EXPLORER_PREFERENCES: &[&LazyLock<ProtoPreferenceItem>] = &[
-    &RECOMMENDATION_ENGINE_MODE,
-    &RECOMMENDATION_EXPLORATION_RATIO,
-    &RECOMMENDATION_VIBE,
-    &RECOMMENDATION_LANGUAGE_MODE,
-    &RECOMMENDATION_PREFERRED_LANGUAGES,
-    &RECOMMENDATION_PREFERRED_GENRES,
-    &RECOMMENDATION_ONLINE_DISCOVERY,
-];
 
 #[derive(Clone)]
 pub(crate) struct PendingExtensionPrompt {
@@ -635,11 +619,6 @@ impl ExtensionsPageHandler {
                         p.id = format!("ext:{}:{}", ext.package_name, p.id);
                         config.load(&p)
                     })
-                    .collect()
-            } else if ext.package_name == TASTE_EXPLORER_PACKAGE {
-                TASTE_EXPLORER_PREFERENCES
-                    .iter()
-                    .map(|pref| config.load(pref))
                     .collect()
             } else {
                 continue;

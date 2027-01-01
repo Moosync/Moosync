@@ -73,6 +73,9 @@ pub(crate) fn open_in_memory_stream_with_mode(
 pub struct NoopAudioCacheContext;
 
 impl AudioCacheContext for NoopAudioCacheContext {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_enabled(&self) -> bool { false }
+
     #[tracing::instrument(level = "debug", skip_all)]
     fn register_key(&self, _url: &str, _cache_key: &str) {}
 
@@ -391,9 +394,7 @@ impl AudioCacheContext for DiskAudioCacheContext {
         let safe_name = hash_key(cache_key);
         for ext in ["part", "meta"] {
             let path = audio_dir.join(format!("{safe_name}.{ext}"));
-            if let Err(err) = std::fs::remove_file(&path)
-                && err.kind() != ErrorKind::NotFound
-            {
+            if let Err(err) = self.cache_manager.remove_file(&path) {
                 tracing::warn!("Failed to remove stale cache file {:?}: {:?}", path, err);
             }
         }

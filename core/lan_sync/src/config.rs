@@ -1,19 +1,24 @@
-use std::{
-    env::consts::OS,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::env::consts::OS;
 
-use serde::{Deserialize, Serialize};
+use preferences::PreferenceConfig;
+use preferences_proto::moosync::types::{
+    PreferenceItem, PreferenceValue, preference_value::Value as RawPreferenceValue,
+};
 use uuid::Uuid;
 
 use crate::error::LanSyncError;
 
 pub const DEFAULT_CONFLICT_WINDOW_SECS: u64 = 120;
 
-/// Device-local settings for LAN sync. Stored in its own file (not in
-/// preferences) because none of it may ever be synced to other devices.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+const KEY_DEVICE_ID: &str = "lan_sync.device_id";
+const KEY_DEVICE_NAME: &str = "lan_sync.device_name";
+const KEY_ENABLED: &str = "lan_sync.enabled";
+const KEY_AUTO_SYNC: &str = "lan_sync.auto_sync";
+const KEY_CONFLICT_WINDOW_SECS: &str = "lan_sync.conflict_window_secs";
+
+/// Device-local settings for LAN sync stored in `PreferenceConfig` under
+/// `lan_sync.*` keys (which are excluded from peer synchronization).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanSyncConfig {
     pub device_id: String,
     pub device_name: String,
@@ -39,6 +44,46 @@ fn default_device_name(device_id: &str) -> String {
     format!("Moosync {platform} ({suffix})")
 }
 
+#[tracing::instrument(level = "trace", skip_all)]
+fn read_string_pref(prefs: &PreferenceConfig, key: &str) -> Option<String> {
+    match prefs.get(key)?.value?.value? {
+        RawPreferenceValue::StringValue(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn read_bool_pref(prefs: &PreferenceConfig, key: &str) -> Option<bool> {
+    match prefs.get(key)?.value?.value? {
+        RawPreferenceValue::BoolValue(value) => Some(value),
+        _ => None,
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn read_u64_pref(prefs: &PreferenceConfig, key: &str) -> Option<u64> {
+    match prefs.get(key)?.value?.value? {
+        RawPreferenceValue::NumberValue(value) if value.is_finite() && value >= 0.0 => {
+            Some(value as u64)
+        }
+        _ => None,
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn save_pref(
+    prefs: &PreferenceConfig,
+    key: &str,
+    value: RawPreferenceValue,
+) -> Result<(), LanSyncError> {
+    prefs.save(PreferenceItem {
+        id: key.to_string(),
+        value: Some(PreferenceValue { value: Some(value) }),
+        ..Default::default()
+    })?;
+    Ok(())
+}
+
 impl LanSyncConfig {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new_random() -> Self {
@@ -53,27 +98,50 @@ impl LanSyncConfig {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn path(data_dir: &Path) -> PathBuf { data_dir.join("lan_sync").join("config.json") }
-
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn load_or_create(path: &Path) -> Result<Self, LanSyncError> {
-        if path.exists() {
-            let bytes = fs::read(path)?;
-            return Ok(serde_json::from_slice(&bytes)?);
-        }
-        let config = Self::new_random();
-        config.save(path)?;
-        Ok(config)
+    pub fn load_or_create(prefs: &PreferenceConfig) -> Result<Self, LanSyncError> {
+        let Some(device_id) = read_string_pref(prefs, KEY_DEVICE_ID) else {
+            let config = Self::new_random();
+            config.save(prefs)?;
+            return Ok(config);
+        };
+        let device_name =
+            read_string_pref(prefs, KEY_DEVICE_NAME).unwrap_or_else(|| default_device_name(&device_id));
+        let enabled = read_bool_pref(prefs, KEY_ENABLED).unwrap_or(false);
+        let auto_sync = read_bool_pref(prefs, KEY_AUTO_SYNC).unwrap_or(true);
+        let conflict_window_secs =
+            read_u64_pref(prefs, KEY_CONFLICT_WINDOW_SECS).unwrap_or(DEFAULT_CONFLICT_WINDOW_SECS);
+        Ok(Self {
+            device_id,
+            device_name,
+            enabled,
+            auto_sync,
+            conflict_window_secs,
+        })
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn save(&self, path: &Path) -> Result<(), LanSyncError> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        fs::rename(&tmp, path)?;
+    pub fn save(&self, prefs: &PreferenceConfig) -> Result<(), LanSyncError> {
+        save_pref(
+            prefs,
+            KEY_DEVICE_ID,
+            RawPreferenceValue::StringValue(self.device_id.clone()),
+        )?;
+        save_pref(
+            prefs,
+            KEY_DEVICE_NAME,
+            RawPreferenceValue::StringValue(self.device_name.clone()),
+        )?;
+        save_pref(prefs, KEY_ENABLED, RawPreferenceValue::BoolValue(self.enabled))?;
+        save_pref(
+            prefs,
+            KEY_AUTO_SYNC,
+            RawPreferenceValue::BoolValue(self.auto_sync),
+        )?;
+        save_pref(
+            prefs,
+            KEY_CONFLICT_WINDOW_SECS,
+            RawPreferenceValue::NumberValue(self.conflict_window_secs as f32),
+        )?;
         Ok(())
     }
 

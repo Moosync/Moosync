@@ -1,6 +1,7 @@
 use std::{
     collections::HashSet,
     error::Error,
+    io::{Cursor, Read, Result as IoResult, Seek, SeekFrom},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -14,10 +15,15 @@ use extensions_proto::moosync::types::{
 };
 use songs_proto::moosync::types::{InnerSong, PlaybackUrl, Song};
 use tokio::sync::{Notify, mpsc::UnboundedSender};
-use types::{prelude::SongsExt, subscription::SubscriberList};
+use types::{
+    player::{AudioCacheContext, CachedStream},
+    prelude::SongsExt,
+    subscription::SubscriberList,
+};
 
 use crate::{
     autoplay::AutoplayHandler,
+    cache::NoopAudioCacheContext,
     context::{AudioPlayerContext, DummyAudioPlayerContext, DummyPersistContext},
     error::PlayerError,
     mux_player::MuxPlayer,
@@ -475,5 +481,101 @@ async fn test_prefetch_upcoming_caches_verified_can_play_across_ticks() {
     prefetch.prefetch_upcoming(&player).await;
 
     assert_eq!(counting_player.can_play_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(resolver.calls.load(Ordering::SeqCst), 0);
+}
+
+struct MockCachedStream {
+    inner: Cursor<Vec<u8>>,
+}
+
+impl Read for MockCachedStream {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn read(&mut self, buf: &mut [u8]) -> IoResult<usize> { self.inner.read(buf) }
+}
+
+impl Seek for MockCachedStream {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn seek(&mut self, pos: SeekFrom) -> IoResult<u64> { self.inner.seek(pos) }
+}
+
+impl CachedStream for MockCachedStream {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn total_size(&self) -> Option<u64> { Some(self.inner.get_ref().len() as u64) }
+}
+
+struct RecordingPreloadCache {
+    opened_urls: Mutex<Vec<String>>,
+}
+
+impl RecordingPreloadCache {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new() -> Self {
+        Self {
+            opened_urls: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl AudioCacheContext for RecordingPreloadCache {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn register_key(&self, _url: &str, _cache_key: &str) {}
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn open_stream(
+        &self,
+        url: &str,
+        _decryption_key: Option<&str>,
+    ) -> IoResult<Box<dyn CachedStream>> {
+        self.opened_urls.lock().unwrap().push(url.to_string());
+        Ok(Box::new(MockCachedStream {
+            inner: Cursor::new(vec![1, 2, 3, 4]),
+        }))
+    }
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_and_preload_prioritizes_upcoming_and_deduplicates_preload() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let current = make_song("curr", "youtube");
+    let upcoming = make_song("up_1", "youtube");
+    state.clear_and_set(vec![current, upcoming]);
+    let prefetch = PrefetchHandler::new(state, AutoplayHandler::new());
+    let resolver = Arc::new(MockPrefetchResolver::new(&[]));
+    let cache = Arc::new(RecordingPreloadCache::new());
+    let player = make_player(resolver.clone());
+    player.set_audio_cache_context(cache.clone());
+    let p1 = make_song("p1", "youtube");
+    let p2 = make_song("p2", "youtube");
+
+    prefetch.schedule_preload(vec![p1.clone(), p2, p1]);
+    prefetch.prefetch_and_preload(&player).await;
+
+    assert_eq!(
+        *resolver.order.lock().unwrap(),
+        vec!["up_1", "p1", "p2"]
+    );
+    assert_eq!(
+        *cache.opened_urls.lock().unwrap(),
+        vec![
+            "https://example.com/p1.mp3".to_string(),
+            "https://example.com/p2.mp3".to_string()
+        ]
+    );
+}
+
+#[tokio::test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_prefetch_and_preload_skips_when_audio_cache_disabled() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let prefetch = PrefetchHandler::new(state, AutoplayHandler::new());
+    let resolver = Arc::new(MockPrefetchResolver::new(&[]));
+    let player = make_player(resolver.clone());
+    player.set_audio_cache_context(Arc::new(NoopAudioCacheContext));
+    let p1 = make_song("p1", "youtube");
+
+    prefetch.schedule_preload(vec![p1]);
+    prefetch.prefetch_and_preload(&player).await;
+
     assert_eq!(resolver.calls.load(Ordering::SeqCst), 0);
 }

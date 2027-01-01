@@ -1,4 +1,5 @@
-use songs_proto::moosync::types::{PlaybackSource, Playlist};
+use prost::Message;
+use songs_proto::moosync::types::{PlaybackSource, Playlist, SmartPlaylistConfig};
 use sqlx::Row;
 use tracing::{debug, info};
 use types::recommendations::{
@@ -360,7 +361,8 @@ impl SyncRepository {
     pub async fn get_playlist(&self, playlist_id: &str) -> Result<Option<Playlist>, DatabaseError> {
         let row = sqlx::query(
             "SELECT playlist_id, playlist_name, playlist_coverpath, playlist_song_count,
-                    playlist_desc, playlist_path, extension, icon, library_item
+                    playlist_desc, playlist_path, extension, icon, library_item,
+                    smart_playlist_config
              FROM playlists WHERE playlist_id = ?1",
         )
         .bind(playlist_id)
@@ -370,6 +372,7 @@ impl SyncRepository {
         Ok(row.map(|row| {
             let library_item: i64 = row.get("library_item");
             let song_count: i64 = row.get("playlist_song_count");
+            let smart_bytes: Option<Vec<u8>> = row.get("smart_playlist_config");
             Playlist {
                 playlist_id: row.get("playlist_id"),
                 playlist_name: row.get("playlist_name"),
@@ -380,6 +383,8 @@ impl SyncRepository {
                 extension: row.get("extension"),
                 icon: row.get("icon"),
                 library_item: Some(library_item != 0),
+                smart_playlist_config: smart_bytes
+                    .and_then(|bytes| SmartPlaylistConfig::decode(bytes.as_slice()).ok()),
             }
         }))
     }
@@ -434,18 +439,24 @@ impl SyncRepository {
             .await
             .map_err(DatabaseError::Transaction)?;
 
+        let smart_config = playlist
+            .smart_playlist_config
+            .as_ref()
+            .map(Message::encode_to_vec);
         sqlx::query(
             "INSERT INTO playlists (
                 playlist_id, playlist_name, playlist_coverpath, playlist_song_count,
-                playlist_desc, playlist_path, extension, icon, library_item
-             ) VALUES (?1, ?2, ?3, 0, ?4, NULL, ?5, ?6, COALESCE(?7, 1))
+                playlist_desc, playlist_path, extension, icon, library_item,
+                smart_playlist_config
+             ) VALUES (?1, ?2, ?3, 0, ?4, NULL, ?5, ?6, COALESCE(?7, 1), ?8)
              ON CONFLICT(playlist_id) DO UPDATE SET
                 playlist_name = excluded.playlist_name,
                 playlist_coverpath = excluded.playlist_coverpath,
                 playlist_desc = excluded.playlist_desc,
                 extension = excluded.extension,
                 icon = excluded.icon,
-                library_item = excluded.library_item",
+                library_item = excluded.library_item,
+                smart_playlist_config = excluded.smart_playlist_config",
         )
         .bind(playlist_id)
         .bind(&playlist.playlist_name)
@@ -454,6 +465,7 @@ impl SyncRepository {
         .bind(&playlist.extension)
         .bind(&playlist.icon)
         .bind(playlist.library_item)
+        .bind(smart_config)
         .execute(&mut *tx)
         .await
         .map_err(DatabaseError::Query)?;

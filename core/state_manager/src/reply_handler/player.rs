@@ -8,7 +8,8 @@ use extensions_proto::moosync::types::{
     NextSongResponse, NotifyPlayerEventRequest, NotifyPlayerEventResponse, PauseRequest,
     PauseResponse, PlayPauseRequest, PlayPauseResponse, PlayQueueIndexRequest,
     PlayQueueIndexResponse, PlayRequest, PlayResponse, PlaySongRequest, PlaySongResponse,
-    PlayerState, PrevSongRequest, PrevSongResponse, RemoveFromQueueRequest,
+    PlayerState, PreloadSongsRequest, PreloadSongsResponse, PrevSongRequest, PrevSongResponse,
+    RemoveFromQueueRequest,
     RemoveFromQueueResponse, SeekRequest, SeekResponse, SetRepeatRequest, SetRepeatResponse,
     SetVolumeRequest, SetVolumeResponse, ShuffleQueueRequest, ShuffleQueueResponse, StopRequest,
     StopResponse,
@@ -409,4 +410,18 @@ pub(super) fn play_queue_index(
         .runtime
         .block_on(async move { player_handler.play_index(index).await }.in_current_span());
     Ok(PlayQueueIndexResponse {})
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn preload_songs(
+    handler: &StateReplyHandler,
+    package_name: &str,
+    request: PreloadSongsRequest,
+) -> Result<PreloadSongsResponse, ExtensionError> {
+    handler.require_scope(package_name, ExtensionProviderScope::PlayerControls)?;
+    handler
+        .state_manager
+        .get_player_handler()
+        .schedule_preload(request.songs);
+    Ok(PreloadSongsResponse {})
 }

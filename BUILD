@@ -246,7 +246,6 @@ test_suite(
         "//core/player:player_test",
         "//core/plugin_macro:plugin_macro_test",
         "//core/preferences:preferences_test",
-        "//core/recommendations:recommendations_test",
         "//core/state_manager:state_manager_test",
         "//core/theme_macro:theme_macro_test",
         "//core/themes:themes_test",

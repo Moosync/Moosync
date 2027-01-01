@@ -54,8 +54,6 @@ const DEVICE_SPECIFIC_KEYS: &[&str] = &[
     "tracy_profiling",
     "disable_audio_cache",
     "active_theme_id",
-    "recommendation_extension_provisioned",
-    "playlist_cache_extension_provisioned",
 ];
 const DEVICE_SPECIFIC_PREFIXES: &[&str] = &["lan_sync.", "log_", "cache_max_size_"];
 

@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     fs,
     path::PathBuf,
-    slice::from_ref,
+    slice::{from_mut, from_ref},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -12,14 +12,15 @@ use prost::Message;
 use rstest::rstest;
 use songs_proto::moosync::types::{
     Album, AnalyticsQueryOptions, AnalyticsSortBy, Artist, Genre, GetSongOptions, InnerSong,
-    LyricLine, Lyrics, PlaybackSource, PlaybackUrl, Playlist, SearchableSong, Song, SongType,
+    LyricLine, Lyrics, PlaybackSource, PlaybackUrl, Playlist, SearchableSong, SmartPlaylistConfig,
+    Song, SongType,
 };
 use sqlx::SqlitePool;
 use tempdir::TempDir;
 use tracing_test::traced_test;
 use uuid::Uuid;
 
-use crate::{PlaybackSessionRecord, database::Database, models::LibraryCounts};
+use crate::{PlaybackSessionRecord, database::Database};
 
 struct TestDbContext {
     pub _temp_dir: TempDir,
@@ -3147,43 +3148,102 @@ async fn test_create_playlist_with_remote_songs_populates_entities_idempotently(
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
-async fn test_library_counts_follow_plays_songs_and_playlists() {
+async fn test_smart_playlist_config_roundtrip() {
     let context = db_context().await;
-    let songs = vec![
-        create_test_song("A", "/a.mp3"),
-        create_test_song("B", "/b.mp3"),
-    ];
-    let songs = context.db.insert_songs(songs).await.unwrap();
+    let config = SmartPlaylistConfig {
+        mood: "focus".to_string(),
+        languages: vec!["en".to_string(), "hi".to_string()],
+        genres: vec!["lo-fi".to_string()],
+        seed_song_ids: vec!["seed_1".to_string(), "seed_2".to_string()],
+        providers: vec!["app.moosync.taste_explorer".to_string()],
+    };
     let playlist = Playlist {
-        playlist_name: "Saved".to_string(),
+        playlist_name: "Focus Smart Mix".to_string(),
+        smart_playlist_config: Some(config.clone()),
         ..Default::default()
     };
-    assert_ok!(
-        context
-            .db
-            .create_playlist_with_songs(playlist, &songs[..1])
-            .await
-    );
-    let play = PlaybackSessionRecord {
-        song: &songs[0],
-        started_at: 1_000,
-        listened_seconds: 60.0,
-        completed: true,
-        skipped: false,
-        source: PlaybackSource::Manual,
-        session_id: None,
-        replayed: false,
+
+    let id = context.db.create_playlist(playlist).await.unwrap();
+    let fetched = context
+        .db
+        .get_playlists(
+            Playlist {
+                playlist_id: Some(id.clone()),
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
+    let bridge_songs = context.db.get_playlist_songs(&id).await.unwrap();
+
+    assert_eq!(fetched.len(), 1);
+    assert_eq!(fetched[0].smart_playlist_config, Some(config));
+    assert!(bridge_songs.is_empty());
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_smart_playlist_hidden_seed_songs_excluded_from_all_songs() {
+    let context = db_context().await;
+    let local_song = create_test_song("Local Track", "/music/local.mp3");
+    let inserted_local = context.db.insert_songs(vec![local_song]).await.unwrap();
+    let mut remote_seed = Song {
+        song: Some(InnerSong {
+            id: Some("spotify:track:seed1".to_string()),
+            title: Some("Remote Seed".to_string()),
+            r#type: SongType::Url as i32,
+            extension: Some("app.moosync.spotify".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Seed Artist".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
     };
-    assert_ok!(context.db.record_playback_session(play).await);
 
-    let counts = context.db.get_library_counts().await.unwrap();
+    context
+        .db
+        .ensure_songs_exist_hidden(from_mut(&mut remote_seed))
+        .await
+        .unwrap();
+    let visible_all_songs = context
+        .db
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong {
+                show_in_library: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let hydrated = context
+        .db
+        .get_songs_by_ids(&[
+            "spotify:track:seed1".to_string(),
+            inserted_local[0].song.as_ref().unwrap().id.clone().unwrap(),
+        ])
+        .await
+        .unwrap();
 
+    assert_eq!(visible_all_songs.len(), 1);
     assert_eq!(
-        counts,
-        LibraryCounts {
-            plays: 1,
-            songs: 2,
-            playlist_songs: 1
-        }
+        visible_all_songs[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.title.as_deref()),
+        Some("Local Track")
+    );
+    assert_eq!(hydrated.len(), 2);
+    assert_eq!(
+        hydrated[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("spotify:track:seed1")
+    );
+    assert_eq!(
+        hydrated[0].artists[0].artist_name.as_deref(),
+        Some("Seed Artist")
     );
 }

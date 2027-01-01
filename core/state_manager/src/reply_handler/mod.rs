@@ -24,7 +24,8 @@ use extensions_proto::{
         OpenClientFdResponse, PauseRequest, PauseResponse, PerformAccountLogoutRequest,
         PerformAccountLogoutResponse, PlayPauseRequest, PlayPauseResponse, PlayQueueIndexRequest,
         PlayQueueIndexResponse, PlayRequest, PlayResponse, PlaySongRequest, PlaySongResponse,
-        PrevSongRequest, PrevSongResponse, ReadProcessStdoutRequest, ReadProcessStdoutResponse,
+        PreloadSongsRequest, PreloadSongsResponse, PrevSongRequest, PrevSongResponse,
+        ReadProcessStdoutRequest, ReadProcessStdoutResponse,
         ReadSockRequest, ReadSockResponse, RemoveFromPlaylistRequest, RemoveFromPlaylistResponse,
         RemoveFromQueueRequest, RemoveFromQueueResponse, RenamePlaylistRequest,
         RenamePlaylistResponse, ResetSettingRequest, ResetSettingResponse, SearchProvidersRequest,
@@ -382,6 +383,7 @@ impl ReplyHandler for StateReplyHandler {
         player::move_queue_item(MoveQueueItemRequest) -> MoveQueueItemResponse;
         player::clear_queue(ClearQueueRequest) -> ClearQueueResponse;
         player::play_queue_index(PlayQueueIndexRequest) -> PlayQueueIndexResponse;
+        player::preload_songs(PreloadSongsRequest) -> PreloadSongsResponse;
 
         // Library controls
         library::delete_playlist(DeletePlaylistRequest) -> DeletePlaylistResponse;

@@ -1,14 +1,9 @@
 import { PlaylistModel } from "../types/song_view.slint";
 import { GridPageLayoutMobile } from "../common/grid_page_layout_mobile.slint";
 import { PillButton } from "../common/pill_button_mobile.slint";
-import { Spinner } from "../common/spinner_mobile.slint";
 import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
 import { Pages, Theme } from "../constants_mobile.slint";
-import {
-    AppCallbacks,
-    ContextMenuCallbacks,
-    UtilCallbacks,
-} from "../callbacks.slint";
+import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
 import { AppProps } from "../app_props.slint";
 import { PlaylistsPageProps } from "playlists_props.slint";
 
@@ -53,48 +48,6 @@ export component PlaylistsPageMobile inherits Rectangle {
             }
         }
 
-        if PlaylistsPageProps.is_loading_taste_mixes || (PlaylistsPageProps.is_loading && PlaylistsPageProps.playlists.length == 0): HorizontalLayout {
-            padding-left: Theme.paddingMd;
-            padding-right: Theme.paddingMd;
-
-            Rectangle {
-                height: 42px;
-                horizontal-stretch: 1;
-                background: Theme.accent.transparentize(0.88);
-                border-radius: Theme.borderRadiusLg;
-                border-width: Theme.borderWidth;
-                border-color: Theme.accent.transparentize(0.6);
-
-                HorizontalLayout {
-                    padding-left: Theme.paddingMd;
-                    padding-right: Theme.paddingMd;
-                    spacing: Theme.spacingSm;
-                    alignment: start;
-
-                    VerticalLayout {
-                        alignment: center;
-
-                        Spinner {
-                            width: Theme.iconSizeMd;
-                            height: Theme.iconSizeMd;
-                            accent_color: Theme.accent;
-                            active: true;
-                        }
-                    }
-
-                    Text {
-                        text: @tr("Taste Explorer is personalizing your Taste Mixes…");
-                        color: Theme.textPrimary;
-                        font-size: Theme.caption;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                }
-            }
-        }
-
         GridPageLayoutMobile {
             vertical-stretch: 1;
             total_items: PlaylistsPageProps.playlists.length;
@@ -103,7 +56,6 @@ export component PlaylistsPageMobile inherits Rectangle {
             item_title(idx) => { PlaylistsPageProps.playlists[idx].title }
             item_cover(idx) => { PlaylistsPageProps.playlists[idx].coverPath }
             item_extension(idx) => { PlaylistsPageProps.playlists[idx].extension }
-            item_badge(idx) => { UtilCallbacks.playlist_badge(PlaylistsPageProps.playlists[idx].id) }
             item_clicked(idx) => {
                 PlaylistsPageProps.selected-playlist = PlaylistsPageProps.playlists[idx];
                 AppProps.active_page = Pages.PlaylistContent;

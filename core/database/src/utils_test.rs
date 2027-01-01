@@ -209,8 +209,8 @@ async fn test_map_genre_row() {
 async fn test_map_playlist_row() {
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     sqlx::raw_sql(
-        "CREATE TABLE playlists (playlist_id TEXT, playlist_name TEXT, playlist_coverpath TEXT, playlist_song_count INTEGER, playlist_desc TEXT, playlist_path TEXT, extension TEXT, icon TEXT, library_item INTEGER);
-         INSERT INTO playlists VALUES ('pl1', 'Roadtrip', '/pl/cov.jpg', 15, 'Best songs', '/path/to/pl', 'm3u', 'music-note', 1);",
+        "CREATE TABLE playlists (playlist_id TEXT, playlist_name TEXT, playlist_coverpath TEXT, playlist_song_count INTEGER, playlist_desc TEXT, playlist_path TEXT, extension TEXT, icon TEXT, library_item INTEGER, smart_playlist_config BLOB);
+         INSERT INTO playlists VALUES ('pl1', 'Roadtrip', '/pl/cov.jpg', 15, 'Best songs', '/path/to/pl', 'm3u', 'music-note', 1, NULL);",
     )
     .execute(&pool)
     .await

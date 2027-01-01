@@ -12,7 +12,6 @@ export component GridPageLayout inherits Rectangle {
     pure callback item_title(int) -> string;
     pure callback item_cover(int) -> image;
     pure callback item_extension(int) -> string;
-    pure callback item_badge(int) -> string;
     callback item_clicked(int);
     pure callback get_context_menu_items(int) -> [ContextMenuItem];
     callback context_menu_action(int, string);
@@ -66,9 +65,6 @@ export component GridPageLayout inherits Rectangle {
             }
             item_extension(idx) => {
                 root.item_extension(idx)
-            }
-            item_badge(idx) => {
-                root.item_badge(idx)
             }
             item-clicked(idx) => {
                 root.item_clicked(idx);

@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use extensions_proto::moosync::types::ExtensionDetail;
 use rstest::rstest;
 use slint::{ComponentHandle, Model};
 use songs_proto::moosync::types::{Artist, InnerSong, Song};
@@ -9,8 +8,7 @@ use tracing_test::traced_test;
 use crate::{
     ExplorePageProps, MainWindow,
     main_content::explore_feed::{
-        ForYouWaveState, PROVIDER_KEY_FOR_YOU, PROVIDER_KEY_REDISCOVER,
-        PROVIDER_KEY_TASTE_EXPLORER, append_for_you_songs, append_recommendation,
+        ForYouWaveState, PROVIDER_KEY_FOR_YOU, PROVIDER_KEY_REDISCOVER, append_for_you_songs,
         is_song_suppressed, set_rediscover_feed, subtitle_for_provider, sync_active_feed,
         tag_extension_songs,
     },
@@ -27,11 +25,6 @@ use crate::{
     PROVIDER_KEY_REDISCOVER,
     "Rediscover",
     "Favorites you haven't played in a while"
-)]
-#[case(
-    PROVIDER_KEY_TASTE_EXPLORER,
-    "Taste Explorer",
-    "Picked from your listening taste"
 )]
 #[case("ext.spotify", "Spotify", "Recommended by Spotify")]
 #[case("ext.unknown", "", "")]
@@ -269,56 +262,5 @@ async fn test_sync_active_feed_respects_fallback_flag_and_inserts_for_you_first(
     assert_eq!(
         tabs.row_data(1).unwrap().provider_extension.as_str(),
         PROVIDER_KEY_REDISCOVER
-    );
-}
-
-#[rstest]
-#[tokio::test]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-async fn test_taste_explorer_feed_stays_ahead_of_extension_feeds(
-    main_window: MainWindow,
-    state_manager_fixture: TestSlintSmContext,
-) {
-    let TestSlintSmContext {
-        sm: state_manager, ..
-    } = state_manager_fixture;
-    let make_item = |name: &str, key: &str| {
-        let detail = ExtensionDetail {
-            name: name.to_string(),
-            package_name: key.to_string(),
-            ..Default::default()
-        };
-        let song = Song {
-            song: Some(InnerSong {
-                id: Some(format!("{name}:1")),
-                title: Some(format!("{name} Track")),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        (detail, vec![song])
-    };
-
-    append_recommendation(&main_window, &state_manager, make_item("Ext", "ext.a"));
-    append_recommendation(
-        &main_window,
-        &state_manager,
-        make_item("Taste Explorer", PROVIDER_KEY_TASTE_EXPLORER),
-    );
-
-    let tabs = main_window
-        .global::<ExplorePageProps>()
-        .get_provider_recommendations();
-    let first = tabs.row_data(0).unwrap();
-    assert_eq!(
-        first.provider_extension.as_str(),
-        PROVIDER_KEY_TASTE_EXPLORER
-    );
-    assert!(first.is_builtin);
-    assert!(first.songs.row_data(0).unwrap().extension.is_empty());
-    assert_eq!(
-        tabs.row_data(1).unwrap().provider_extension.as_str(),
-        "ext.a"
     );
 }

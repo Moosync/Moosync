@@ -176,16 +176,6 @@ impl RecommendationBlender {
         accepted
     }
 
-    /// Returns newly accepted songs from an already ranked batch, preserving
-    /// its order.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn filter_ranked(&mut self, batch: Vec<Song>) -> Vec<Song> {
-        batch
-            .into_iter()
-            .filter(|song| self.try_accept(song))
-            .collect()
-    }
-
     /// Shuffles each provider batch, randomizes provider order, and
     /// round-robin interleaves accepted songs.
     #[tracing::instrument(level = "debug", skip_all)]

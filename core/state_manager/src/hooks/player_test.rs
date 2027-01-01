@@ -504,59 +504,6 @@ async fn test_player_hook_coalesces_extensions_updated_without_pausing_playing(
 }
 
 #[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_extract_youtube_video_id_from_html_prefers_video_renderer() {
-    let html = r#"
-        {"videoId":"short"}
-        {"videoId":"fallback123"}
-        {"videoRenderer":{"videoId":"IdByOJh71Ik","title":{}}}
-    "#;
-
-    let result = super::player::extract_youtube_video_id_from_html(html);
-
-    assert_eq!(result.as_deref(), Some("IdByOJh71Ik"));
-}
-
-#[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_extract_youtube_video_id_from_html_falls_back_to_plain_video_id() {
-    let html = r#"{"other":"value","videoId":"bad"}{"videoId":"R-dXS5TI_dQ"}"#;
-
-    let result = super::player::extract_youtube_video_id_from_html(html);
-
-    assert_eq!(result.as_deref(), Some("R-dXS5TI_dQ"));
-}
-
-#[rstest]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_build_youtube_lookup_song_sets_youtube_metadata() {
-    let song = Song {
-        song: Some(InnerSong {
-            id: Some("spotify_free:track:abc".to_string()),
-            title: Some("Kun Faya Kun".to_string()),
-            r#type: SongType::Url.into(),
-            extension: Some("app.moosync.spotify_free".to_string()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-
-    let lookup = super::player::build_youtube_lookup_song(&song, "IdByOJh71Ik");
-    let inner = lookup.song.unwrap();
-
-    assert_eq!(inner.id.as_deref(), Some("IdByOJh71Ik"));
-    assert_eq!(
-        inner.url.as_deref(),
-        Some("https://www.youtube.com/watch?v=IdByOJh71Ik")
-    );
-    assert_eq!(inner.extension, None);
-    assert_eq!(inner.r#type, SongType::Url as i32);
-}
-
-#[rstest]
 #[case(
     "https://lic.allowed.com/wv",
     Some("https://cert.allowed.com/cert"),

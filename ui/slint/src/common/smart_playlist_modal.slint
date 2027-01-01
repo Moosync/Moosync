@@ -6,84 +6,12 @@ import { Modal, ModalSize } from "modal.slint";
 import { IconButton } from "icon_button.slint";
 import { PillButton } from "pill_button.slint";
 import { Spinner } from "spinner.slint";
-import {
-    SmartPlaylistSeedItem,
-    SmartPlaylistState,
-} from "smart_playlist_modal_props.slint";
+import { TextInputGroup } from "../settings/text_input.slint";
+import { SmartPlaylistState } from "smart_playlist_modal_props.slint";
 
-component MoodPill inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected: false;
-    callback clicked();
-
-    height: Theme.sizeXl;
-    width: mood_text.preferred-width + Theme.paddingLg * 2;
-    border-radius: Theme.borderRadiusFull;
-    background: root.selected ? Theme.accent : (touch.has-hover ? Theme.secondary.brighter(0.15) : Theme.secondary);
-    border-width: Theme.borderWidth;
-    border-color: root.selected ? Theme.accent : Theme.divider;
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-
-    mood_text := Text {
-        text: root.label;
-        color: root.selected ? Theme.textInverse : Theme.textPrimary;
-        font-size: Theme.caption;
-        font-weight: root.selected ? 600 : 400;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-component LabeledField inherits VerticalLayout {
-    in property <string> label;
-    in property <string> placeholder;
-    in-out property <string> value;
-    callback accepted();
-
-    spacing: Theme.spacingXxs;
-
-    Text {
-        text: root.label;
-        color: Theme.textSecondary;
-        font-size: Theme.caption;
-    }
-
-    Rectangle {
-        height: Theme.size3Xl;
-        background: Theme.secondary;
-        border-radius: Theme.borderRadiusSm;
-        border-width: Theme.borderWidth;
-        border-color: field_input.has-focus ? Theme.accent : Theme.divider;
-        clip: true;
-
-        if (root.value == ""): Text {
-            x: Theme.paddingMd;
-            width: parent.width - Theme.paddingMd * 2;
-            height: parent.height;
-            text: root.placeholder;
-            color: Theme.textSecondary.with-alpha(0.65);
-            font-size: Theme.body;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-
-        field_input := TextInput {
-            x: Theme.paddingMd;
-            width: parent.width - Theme.paddingMd * 2;
-            height: parent.height;
-            text <=> root.value;
-            color: Theme.textPrimary;
-            font-size: Theme.body;
-            selection-background-color: Theme.accent.transparentize(Theme.percent75);
-            vertical-alignment: center;
-            single-line: true;
-            accepted => { root.accepted(); }
-        }
-    }
+struct MoodOption {
+    id: string,
+    label: string,
 }
 
 export component SmartPlaylistModal inherits Modal {
@@ -92,13 +20,22 @@ export component SmartPlaylistModal inherits Modal {
     in-out property <string> languages: "";
     in-out property <string> music_type: "";
 
+    property <[MoodOption]> mood_options: [
+        { id: "auto", label: @tr("Auto") },
+        { id: "upbeat", label: @tr("Upbeat") },
+        { id: "balanced", label: @tr("Balanced") },
+        { id: "lowkey", label: @tr("Lowkey") },
+        { id: "focus", label: @tr("Focus") },
+    ];
+    property <bool> can_submit: !SmartPlaylistState.is_generating && SmartPlaylistState.selected_provider_count > 0;
+
     modalSize: ModalSize.Lg;
     custom_width: Math.min(580px, Math.max(320px, WindowInfo.window-width - 64px));
-    custom_height: Math.min(620px, Math.max(360px, WindowInfo.window-height - 64px));
+    custom_height: Math.min(640px, Math.max(380px, WindowInfo.window-height - 64px));
     modal_border_radius: Theme.borderRadiusXl;
 
     function submit() {
-        if (SmartPlaylistState.is_generating) {
+        if (!root.can_submit) {
             return;
         }
         AppCallbacks.create_smart_playlist(
@@ -131,7 +68,7 @@ export component SmartPlaylistModal inherits Modal {
 
         VerticalLayout {
             padding: Theme.paddingXl;
-            spacing: Theme.spacingMd;
+            spacing: Theme.spacingSm;
 
             Text {
                 text: @tr("Create Smart Playlist");
@@ -140,11 +77,10 @@ export component SmartPlaylistModal inherits Modal {
                 font-weight: 600;
             }
 
-            LabeledField {
-                label: @tr("Playlist Name (optional)");
+            TextInputGroup {
+                title: @tr("Playlist Name (optional)");
                 placeholder: @tr("e.g. Late Night Punjabi Lo-Fi");
                 value <=> root.playlist_name;
-                accepted => { root.submit(); }
             }
 
             VerticalLayout {
@@ -160,34 +96,12 @@ export component SmartPlaylistModal inherits Modal {
                     spacing: Theme.spacingXs;
                     alignment: start;
 
-                    MoodPill {
-                        label: @tr("Auto");
-                        selected: root.selected_mood == "auto";
-                        clicked => { root.selected_mood = "auto"; }
-                    }
-
-                    MoodPill {
-                        label: @tr("Upbeat");
-                        selected: root.selected_mood == "upbeat";
-                        clicked => { root.selected_mood = "upbeat"; }
-                    }
-
-                    MoodPill {
-                        label: @tr("Balanced");
-                        selected: root.selected_mood == "balanced";
-                        clicked => { root.selected_mood = "balanced"; }
-                    }
-
-                    MoodPill {
-                        label: @tr("Lowkey");
-                        selected: root.selected_mood == "lowkey";
-                        clicked => { root.selected_mood = "lowkey"; }
-                    }
-
-                    MoodPill {
-                        label: @tr("Focus");
-                        selected: root.selected_mood == "focus";
-                        clicked => { root.selected_mood = "focus"; }
+                    for mood in root.mood_options: PillButton {
+                        text: mood.label;
+                        is_neutral: root.selected_mood != mood.id;
+                        clicked => {
+                            root.selected_mood = mood.id;
+                        }
                     }
                 }
             }
@@ -195,20 +109,47 @@ export component SmartPlaylistModal inherits Modal {
             HorizontalLayout {
                 spacing: Theme.spacingMd;
 
-                LabeledField {
+                TextInputGroup {
                     horizontal-stretch: 1;
-                    label: @tr("Language(s)");
+                    title: @tr("Language(s)");
                     placeholder: @tr("e.g. en, hi, pa, es");
                     value <=> root.languages;
-                    accepted => { root.submit(); }
                 }
 
-                LabeledField {
+                TextInputGroup {
                     horizontal-stretch: 1;
-                    label: @tr("Type of Music / Genres");
+                    title: @tr("Type of Music / Genres");
                     placeholder: @tr("e.g. synthwave, indie, lo-fi");
                     value <=> root.music_type;
-                    accepted => { root.submit(); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: Theme.spacingXxs;
+
+                Text {
+                    text: @tr("Providers");
+                    color: Theme.textSecondary;
+                    font-size: Theme.caption;
+                }
+
+                if (SmartPlaylistState.providers.length == 0): Text {
+                    text: @tr("Install a Smart Playlist extension to create smart playlists");
+                    color: Theme.textSecondary;
+                    font-size: Theme.caption;
+                }
+
+                if (SmartPlaylistState.providers.length > 0): HorizontalLayout {
+                    spacing: Theme.spacingXs;
+                    alignment: start;
+
+                    for provider in SmartPlaylistState.providers: PillButton {
+                        text: provider.name;
+                        is_neutral: !provider.enabled;
+                        clicked => {
+                            AppCallbacks.toggle_smart_playlist_provider(provider.id);
+                        }
+                    }
                 }
             }
 
@@ -232,44 +173,18 @@ export component SmartPlaylistModal inherits Modal {
                     }
                 }
 
-                Rectangle {
-                    height: Theme.size3Xl;
-                    background: Theme.secondary;
-                    border-radius: Theme.borderRadiusSm;
-                    border-width: Theme.borderWidth;
-                    border-color: song_filter_input.has-focus ? Theme.accent : Theme.divider;
-                    clip: true;
-
-                    if (SmartPlaylistState.song_filter == ""): Text {
-                        x: Theme.paddingMd;
-                        width: parent.width - Theme.paddingMd * 2;
-                        height: parent.height;
-                        text: @tr("Search songs or artists in your library...");
-                        color: Theme.textSecondary.with-alpha(0.65);
-                        font-size: Theme.body;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-
-                    song_filter_input := TextInput {
-                        x: Theme.paddingMd;
-                        width: parent.width - Theme.paddingMd * 2;
-                        height: parent.height;
-                        text <=> SmartPlaylistState.song_filter;
-                        color: Theme.textPrimary;
-                        font-size: Theme.body;
-                        selection-background-color: Theme.accent.transparentize(Theme.percent75);
-                        vertical-alignment: center;
-                        single-line: true;
-                        edited => {
-                            AppCallbacks.filter_smart_playlist_songs(self.text);
-                        }
+                TextInputGroup {
+                    title: "";
+                    placeholder: @tr("Search songs or artists in your library...");
+                    value <=> SmartPlaylistState.song_filter;
+                    edited(text) => {
+                        AppCallbacks.filter_smart_playlist_songs(text);
                     }
                 }
 
                 Rectangle {
                     vertical-stretch: 1;
-                    min-height: 110px;
+                    min-height: 96px;
                     background: Theme.secondary;
                     border-radius: Theme.borderRadiusSm;
                     border-width: Theme.borderWidth;
@@ -280,15 +195,11 @@ export component SmartPlaylistModal inherits Modal {
                         alignment: center;
                         spacing: Theme.spacingSm;
 
-                        VerticalLayout {
-                            alignment: center;
-
-                            Spinner {
-                                width: Theme.iconSizeSm;
-                                height: Theme.iconSizeSm;
-                                accent_color: Theme.accent;
-                                active: true;
-                            }
+                        Spinner {
+                            width: Theme.iconSizeSm;
+                            height: Theme.iconSizeSm;
+                            accent_color: Theme.accent;
+                            active: true;
                         }
 
                         Text {
@@ -309,7 +220,7 @@ export component SmartPlaylistModal inherits Modal {
 
                     if (!SmartPlaylistState.is_loading_songs && SmartPlaylistState.library_songs.length > 0): ListView {
                         for item in SmartPlaylistState.library_songs: Rectangle {
-                            height: 44px;
+                            height: 40px;
                             background: item.selected ? Theme.accent.transparentize(Theme.percent83) : (row_touch.has-hover ? Theme.primary.brighter(0.15) : transparent);
 
                             row_touch := TouchArea {
@@ -325,32 +236,17 @@ export component SmartPlaylistModal inherits Modal {
                                 spacing: Theme.spacingSm;
                                 alignment: start;
 
-                                VerticalLayout {
-                                    alignment: center;
-
-                                    Rectangle {
-                                        width: 18px;
-                                        height: 18px;
-                                        border-radius: Theme.borderRadiusSm;
-                                        background: item.selected ? Theme.accent : transparent;
-                                        border-width: Theme.borderWidth;
-                                        border-color: item.selected ? Theme.accent : Theme.textSecondary;
-
-                                        if (item.selected): Text {
-                                            text: "✓";
-                                            color: Theme.textInverse;
-                                            font-size: Theme.caption;
-                                            font-weight: 700;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
+                                Text {
+                                    text: item.selected ? "✓" : "○";
+                                    color: item.selected ? Theme.accent : Theme.textSecondary;
+                                    font-size: Theme.body;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
                                 }
 
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     alignment: center;
-                                    spacing: 1px;
 
                                     Text {
                                         text: item.title;
@@ -369,42 +265,6 @@ export component SmartPlaylistModal inherits Modal {
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            if (SmartPlaylistState.is_generating): Rectangle {
-                height: 44px;
-                background: Theme.accent.transparentize(0.88);
-                border-radius: Theme.borderRadiusMd;
-                border-width: Theme.borderWidth;
-                border-color: Theme.accent.transparentize(0.55);
-
-                HorizontalLayout {
-                    padding-left: Theme.paddingMd;
-                    padding-right: Theme.paddingMd;
-                    spacing: Theme.spacingSm;
-                    alignment: start;
-
-                    VerticalLayout {
-                        alignment: center;
-
-                        Spinner {
-                            width: Theme.iconSizeMd;
-                            height: Theme.iconSizeMd;
-                            accent_color: Theme.accent;
-                            active: true;
-                        }
-                    }
-
-                    Text {
-                        text: SmartPlaylistState.generation_status != "" ? SmartPlaylistState.generation_status : @tr("Curating personalized tracks with Taste Explorer...");
-                        color: Theme.textPrimary;
-                        font-size: Theme.caption;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
                     }
                 }
             }
@@ -432,8 +292,8 @@ export component SmartPlaylistModal inherits Modal {
                 PillButton {
                     text: @tr("Create Playlist");
                     is_loading: SmartPlaylistState.is_generating;
-                    loading_label: @tr("Personalizing...");
-                    enabled: !SmartPlaylistState.is_generating;
+                    loading_label: @tr("Saving...");
+                    enabled: root.can_submit;
                     clicked => {
                         root.submit();
                     }

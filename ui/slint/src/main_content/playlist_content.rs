@@ -1,8 +1,16 @@
-use extensions::Extension;
-use extensions_proto::moosync::types::{ExtensionProviderScope, RequestedPlaylistSongsRequest};
+use std::{collections::HashSet, time::Duration};
+
+use extensions::{Extension, ExtensionGroupExt};
+use extensions_proto::moosync::types::{
+    ExtensionProviderScope, RequestedPlaylistSongsRequest, RequestedSmartPlaylistRequest,
+};
+use futures::StreamExt;
 use slint::{ComponentHandle, ModelRc};
-use songs_proto::moosync::types::{GetSongOptions, Playlist, Song};
-use state_manager::{StateManager, playlist_cache};
+use songs_proto::moosync::types::{GetSongOptions, Playlist, SmartPlaylistConfig, Song};
+use state_manager::StateManager;
+use tokio::time::timeout;
+use tracing::{Instrument, error, warn};
+use types::prelude::SongsExt;
 
 use crate::{
     AppCallbacks, ExtensionProviderItem, MainWindow, PlaylistContentPageProps, PlaylistsPageProps,
@@ -14,6 +22,90 @@ use crate::{
         load_or_fetch_image,
     },
 };
+
+const SMART_PLAYLIST_FETCH_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn fetch_smart_playlist_songs(
+    state_manager: &StateManager,
+    name: String,
+    config: SmartPlaylistConfig,
+) -> Vec<Song> {
+    if config.providers.is_empty() {
+        return Vec::new();
+    }
+
+    let database = state_manager.get_database();
+    let seed_songs = match database.get_songs_by_ids(&config.seed_song_ids).await {
+        Ok(songs) => songs,
+        Err(err) => {
+            error!(
+                "Failed to hydrate seed songs for smart playlist '{}': {:?}",
+                name, err
+            );
+            Vec::new()
+        }
+    };
+
+    let selected_providers: HashSet<String> = config.providers.iter().cloned().collect();
+    let request = RequestedSmartPlaylistRequest {
+        name,
+        config: Some(config),
+        seed_songs,
+    };
+
+    let extensions = state_manager
+        .get_extension_handler()
+        .get_extensions_with_scope(ExtensionProviderScope::SmartPlaylist)
+        .await;
+    let mut stream = extensions.with(|ext| {
+        let pkg = ext.get_package_name().to_string();
+        let should_call = selected_providers.contains(&pkg);
+        let req = request.clone();
+        async move {
+            if !should_call {
+                return None;
+            }
+            let result = timeout(SMART_PLAYLIST_FETCH_TIMEOUT, ext.get_smart_playlist(req)).await;
+            Some((pkg, result))
+        }
+        .in_current_span()
+    });
+
+    let mut songs = Vec::new();
+    let mut seen_ids = HashSet::new();
+    while let Some(item) = stream.next().await {
+        if let Some((pkg, result)) = item {
+            match result {
+                Ok(Ok(resp)) => {
+                    for song in resp.songs {
+                        let keep = match song.get_id() {
+                            Some(id) if !id.is_empty() => seen_ids.insert(id.into_owned()),
+                            _ => true,
+                        };
+                        if keep {
+                            songs.push(song);
+                        }
+                    }
+                }
+                Ok(Err(err)) => {
+                    error!(
+                        "Failed to generate smart playlist tracks from extension '{}': {:?}",
+                        pkg, err
+                    );
+                }
+                Err(_) => {
+                    warn!(
+                        "Timed out waiting for smart playlist tracks from extension '{}'",
+                        pkg
+                    );
+                }
+            }
+        }
+    }
+
+    songs
+}
 
 #[derive(Clone)]
 pub struct PlaylistSongProvider;
@@ -78,18 +170,43 @@ impl EntitySongProvider for PlaylistSongProvider {
         state_manager: &StateManager,
         playlist: Playlist,
     ) -> Result<Vec<Song>, UiError> {
-        if recommendations::is_taste_mix_playlist_id(playlist.playlist_id.as_deref()) {
-            let id = playlist.playlist_id.unwrap_or_default();
-            return Ok(state_manager
-                .get_recommendation_service()
-                .get_taste_mix_songs(
-                    &state_manager.get_database(),
-                    &state_manager.get_preference_config(),
-                    &id,
-                )
-                .await);
-        }
         let database = state_manager.get_database();
+        if let Some(playlist_id) = playlist
+            .playlist_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+        {
+            match database
+                .get_playlists(
+                    Playlist {
+                        playlist_id: Some(playlist_id.to_string()),
+                        ..Default::default()
+                    },
+                    true,
+                )
+                .await
+            {
+                Ok(mut rows) => {
+                    if let Some(db_playlist) = rows.pop()
+                        && let Some(config) = db_playlist.smart_playlist_config
+                    {
+                        return Ok(fetch_smart_playlist_songs(
+                            state_manager,
+                            db_playlist.playlist_name,
+                            config,
+                        )
+                        .await);
+                    }
+                }
+                Err(err) => {
+                    error!(
+                        "Failed to load playlist metadata for '{}': {:?}",
+                        playlist_id, err
+                    );
+                }
+            }
+        }
+
         let options = GetSongOptions {
             playlist: Some(playlist),
             ..Default::default()
@@ -171,23 +288,6 @@ impl PlaylistContentPageHandler {
 impl PageHandler for PlaylistContentPageHandler {
     #[tracing::instrument(level = "debug", skip_all)]
     fn initialize(&self) {
-        self.main_window
-            .global::<PlaylistContentPageProps>()
-            .set_can_cache_playlist(playlist_cache::is_available(&self.state_manager));
-        let weak = self.main_window.as_weak();
-        let state_manager = self.state_manager.clone();
-        self.state_manager
-            .get_extension_handler()
-            .on_extensions_updated
-            .listen(move |()| {
-                let is_available = playlist_cache::is_available(&state_manager);
-                let _ = weak.upgrade_in_event_loop(move |main_window| {
-                    main_window
-                        .global::<PlaylistContentPageProps>()
-                        .set_can_cache_playlist(is_available);
-                });
-            });
-
         let coordinator = self.coordinator.clone();
         crate::slint_cb!(
             self.main_window.global::<AppCallbacks>(),

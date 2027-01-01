@@ -7,7 +7,6 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 use super::{
     find_cached_low_path, find_cached_or_local_image, find_cached_or_local_path,
     generate_collage_image, load_image, load_or_fetch_image, resolve_image, resolve_image_buffer,
-    upgrade_cover_url_for_high_res,
 };
 
 #[fixture]
@@ -279,31 +278,6 @@ async fn test_load_or_fetch_image_empty_and_local(temp_dir_fixture: TempDir) {
         |_| {},
     );
     assert_eq!(loaded.size().width, 2);
-}
-
-#[rstest]
-#[case(
-    "https://yt3.googleusercontent.com/abc=w120-h120-l90-rj",
-    "https://yt3.googleusercontent.com/abc=w600-h600-l90-rj"
-)]
-#[case(
-    "https://lh3.googleusercontent.com/xyz=s96-c",
-    "https://lh3.googleusercontent.com/xyz=s600-c"
-)]
-#[case(
-    "https://i.ytimg.com/vi/abc123/mqdefault.jpg",
-    "https://i.ytimg.com/vi/abc123/hqdefault.jpg"
-)]
-#[case(
-    "https://resources.tidal.com/images/abc/1280x1280.jpg",
-    "https://resources.tidal.com/images/abc/1280x1280.jpg"
-)]
-#[traced_test]
-#[tracing::instrument(level = "debug", skip_all)]
-fn test_upgrade_cover_url_for_high_res(#[case] input: &str, #[case] expected: &str) {
-    let upgraded = upgrade_cover_url_for_high_res(input);
-
-    assert_eq!(upgraded, expected);
 }
 
 #[rstest]

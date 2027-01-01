@@ -15,7 +15,7 @@ use extensions_proto::moosync::types::{
 use futures::StreamExt;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use songs_proto::moosync::types::{
-    Album, Artist, Genre, GetSongOptions, PlaybackSource, Playlist, Song,
+    Album, Artist, Genre, GetSongOptions, PlaybackSource, Playlist, Song, SongType,
 };
 use state_manager::StateManager;
 use tracing::{Instrument, error};
@@ -33,8 +33,10 @@ use crate::{
     ArtistContentPageProps, ArtistModel, ArtistsPageProps, ContextMenuItem, ContextMenuItems,
     ContextSubMenuItem, ExtensionProviderItem, GenreModel, MainWindow, Pages,
     PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, SavePlaylistState, SongModel,
-    main_content::explore_feed::remove_matching_songs,
+    main_content::{explore_feed::remove_matching_songs, playlists::PlaylistsPageHandler},
 };
+
+pub const ACTION_ADD_TO_LIBRARY: &str = "add_to_library";
 
 pub const ACTION_ADD_TO_PLAYLIST_NEW: &str = "add_to_playlist:__new__";
 pub const PREFIX_ADD_TO_PLAYLIST: &str = "add_to_playlist:";
@@ -54,7 +56,6 @@ pub const ACTION_PLAY_NOW: &str = "play_now";
 pub const ACTION_PLAY_NEXT: &str = "play_next";
 pub const ACTION_CLEAR_QUEUE_AND_PLAY: &str = "clear_queue_and_play";
 pub const ACTION_ADD_TO_QUEUE: &str = "add_to_queue";
-pub const ACTION_START_SONG_RADIO: &str = "start_song_radio";
 pub const ACTION_CREATE_SMART_PLAYLIST: &str = "create_smart_playlist";
 
 /// Maps the currently active UI page to its analytics `PlaybackSource`.
@@ -500,6 +501,31 @@ pub fn build_playlist_context_menu_items(
     model_rc
 }
 
+/// Returns `true` when `song` represents a non-local / remote track.
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn is_remote_song(song: &Song) -> bool {
+    song.song.as_ref().is_some_and(|inner| {
+        let has_local_path = inner
+            .path
+            .as_deref()
+            .is_some_and(|path| !path.trim().is_empty());
+        let has_extension = inner
+            .extension
+            .as_deref()
+            .is_some_and(|ext| !ext.trim().is_empty());
+        !has_local_path && (inner.r#type != SongType::Local as i32 || has_extension)
+    })
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn has_remote_song_model(song_models: &ModelRc<SongModel>) -> bool {
+    (0..song_models.row_count()).any(|idx| {
+        song_models
+            .row_data(idx)
+            .is_some_and(|model| is_remote_song(&Song::from(model)))
+    })
+}
+
 /// Builds the context menu item model for songs in library or content views.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn build_song_context_menu_items(
@@ -509,8 +535,15 @@ pub fn build_song_context_menu_items(
 ) -> ModelRc<ContextMenuItem> {
     let menu_items = main_window.global::<ContextMenuItems>();
     let mut all_items = menu_items.invoke_get_all_songs_items().into_vec();
+    let active_page = main_window.global::<AppProps>().get_active_page();
 
-    match main_window.global::<AppProps>().get_active_page() {
+    if active_page != Pages::AllSongs && has_remote_song_model(song_models) {
+        let title = menu_items.invoke_get_add_to_library_title();
+        let icon = menu_items.invoke_get_plus_icon();
+        all_items.push(make_context_menu_item(ACTION_ADD_TO_LIBRARY, title, icon));
+    }
+
+    match active_page {
         Pages::PlaylistContent => {
             let title = menu_items.invoke_get_remove_from_playlist_title();
             let icon = menu_items.invoke_get_remove_icon();
@@ -632,9 +665,6 @@ async fn handle_not_interested(
         }
     }
 
-    state_manager
-        .get_recommendation_service()
-        .invalidate_cache();
     let player_handler = state_manager.get_player_handler();
     let removed = player_handler
         .autoplay
@@ -707,6 +737,118 @@ async fn handle_remove_from_playlist(
         let model = make_lazy_song_model(&window, &state_manager, songs_view);
         window.global::<PlaylistContentPageProps>().set_songs(model);
     });
+}
+
+/// Permanently adds remote songs to the local library, and when triggered from
+/// a playlist view also persists the playlist (if remote/missing) and links the
+/// added songs to it.
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_add_to_library(
+    weak: Weak<MainWindow>,
+    state_manager: &StateManager,
+    songs: &[Song],
+) {
+    let remote_songs: Vec<Song> = songs
+        .iter()
+        .filter(|song| is_remote_song(song))
+        .cloned()
+        .collect();
+    if remote_songs.is_empty() {
+        return;
+    }
+
+    let database = state_manager.get_database();
+    let inserted = match database.insert_songs(remote_songs).await {
+        Ok(songs) => songs,
+        Err(err) => {
+            error!("Failed to insert remote songs into library: {:?}", err);
+            return;
+        }
+    };
+
+    let active_playlist = weak.upgrade().and_then(|window| {
+        if window.global::<AppProps>().get_active_page() != Pages::PlaylistContent {
+            return None;
+        }
+        let selected = window
+            .global::<PlaylistsPageProps>()
+            .get_selected_playlist();
+        let playlist = Playlist::from(selected);
+        let has_identity = playlist
+            .playlist_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
+            || !playlist.playlist_name.trim().is_empty();
+        has_identity.then_some(playlist)
+    });
+
+    if let Some(playlist) = active_playlist {
+        let playlist_id = match playlist
+            .playlist_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+        {
+            Some(id) => {
+                let exists = match database
+                    .get_playlists(
+                        Playlist {
+                            playlist_id: Some(id.to_string()),
+                            ..Default::default()
+                        },
+                        true,
+                    )
+                    .await
+                {
+                    Ok(rows) => !rows.is_empty(),
+                    Err(err) => {
+                        error!("Failed to check existing playlist '{}': {:?}", id, err);
+                        false
+                    }
+                };
+                if exists {
+                    Some(id.to_string())
+                } else {
+                    match database.create_playlist(playlist).await {
+                        Ok(created_id) => Some(created_id),
+                        Err(err) => {
+                            error!("Failed to persist playlist '{}': {:?}", id, err);
+                            None
+                        }
+                    }
+                }
+            }
+            None => match database.create_playlist(playlist).await {
+                Ok(created_id) => Some(created_id),
+                Err(err) => {
+                    error!("Failed to persist playlist for added songs: {:?}", err);
+                    None
+                }
+            },
+        };
+
+        if let Some(pid) = playlist_id {
+            match database.add_to_playlist(&pid, &inserted).await {
+                Ok(added_songs) => {
+                    record_playlist_adds(&database, &added_songs).await;
+                }
+                Err(err) => {
+                    error!(
+                        "Failed to link library songs to playlist '{}': {:?}",
+                        pid, err
+                    );
+                }
+            }
+            PlaylistsPageHandler::invalidate_cache_for(&state_manager.get_cache_dir());
+        }
+    }
+
+    let count = inserted.len();
+    let message = if count == 1 {
+        "Added 1 song to library".to_string()
+    } else {
+        format!("Added {count} songs to library")
+    };
+    crate::show_toast(&weak, message);
 }
 
 /// Adds the selected songs to the specified playlist and records playlist-add
@@ -1057,18 +1199,8 @@ pub async fn execute_song_context_action_with_origin(
         ACTION_PLAY_NOW | ACTION_PLAY_NEXT | ACTION_CLEAR_QUEUE_AND_PLAY | ACTION_ADD_TO_QUEUE => {
             handle_playback_action(&weak, &state_manager, songs, action, origin).await;
         }
-        ACTION_START_SONG_RADIO => {
-            if let Some(seed_song) = songs.into_iter().next() {
-                let title = seed_song
-                    .get_title()
-                    .map(|value| value.into_owned())
-                    .unwrap_or_else(|| "track".to_string());
-                crate::show_toast(&weak, format!("Starting Song Radio for \"{title}\"..."));
-                let player = state_manager.get_player_handler();
-                player
-                    .clear_and_play_with_origin(vec![seed_song], PlaybackSource::Manual)
-                    .await;
-            }
+        ACTION_ADD_TO_LIBRARY => {
+            handle_add_to_library(weak, &state_manager, &songs).await;
         }
         ACTION_CREATE_SMART_PLAYLIST => {
             let _ = weak.upgrade_in_event_loop(move |window| {

@@ -43,6 +43,7 @@ rust_library(
         "//core/preferences",
         "//core/types",
         "//core/types/protos:player_rs",
+        "//core/types/protos:preferences_rs",
         "//core/types/protos:songs_rs",
         "@crates//:base64",
         "@crates//:blake3",

@@ -1,3 +1,5 @@
+import { ExtensionProviderItem } from "../types/extension_view.slint";
+
 export struct SmartPlaylistSeedItem {
     id: string,
     title: string,
@@ -14,4 +16,6 @@ export global SmartPlaylistState {
     in-out property <int> selected_count: 0;
     in-out property <string> song_filter: "";
     in-out property <bool> is_loading_songs: false;
+    in-out property <[ExtensionProviderItem]> providers: [];
+    in-out property <int> selected_provider_count: 0;
 }

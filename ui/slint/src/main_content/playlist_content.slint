@@ -1,89 +1,29 @@
 import { SongsPageLayout } from "../common/songs_page_layout.slint";
-import { Spinner } from "../common/spinner.slint";
 import { SongModel, PlaylistModel } from "../types/song_view.slint";
 import { ExtensionProviderItem } from "../types/extension_view.slint";
-import { Constants, Theme } from "../constants.slint";
-import { AppCallbacks, UtilCallbacks } from "../callbacks.slint";
+import { Constants } from "../constants.slint";
+import { AppCallbacks } from "../callbacks.slint";
 import { PlaylistsPageProps } from "playlists_props.slint";
 import { PlaylistContentPageProps } from "playlist_content_props.slint";
 
 export component PlaylistContent inherits Rectangle {
-    VerticalLayout {
-        width: 100%;
-        height: 100%;
-        spacing: Theme.spacingSm;
-
-        if PlaylistContentPageProps.is_loading && UtilCallbacks.playlist_badge(PlaylistsPageProps.selected-playlist.id) != "": HorizontalLayout {
-            padding-left: Theme.paddingMd;
-            padding-right: Theme.paddingMd;
-            padding-top: Theme.paddingXs;
-
-            Rectangle {
-                height: 44px;
-                horizontal-stretch: 1;
-                background: Theme.accent.transparentize(0.88);
-                border-radius: Theme.borderRadiusLg;
-                border-width: Theme.borderWidth;
-                border-color: Theme.accent.transparentize(0.6);
-
-                HorizontalLayout {
-                    padding-left: Theme.paddingLg;
-                    padding-right: Theme.paddingLg;
-                    spacing: Theme.spacingSm;
-                    alignment: start;
-
-                    VerticalLayout {
-                        alignment: center;
-
-                        Spinner {
-                            width: Theme.iconSizeMd;
-                            height: Theme.iconSizeMd;
-                            accent_color: Theme.accent;
-                            active: true;
-                        }
-                    }
-
-                    Text {
-                        text: @tr("Taste Explorer is curating tracks tailored to your listening profile…");
-                        color: Theme.textPrimary;
-                        font-size: Theme.body;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                }
-            }
+    SongsPageLayout {
+        songs <=> PlaylistContentPageProps.songs;
+        extension_providers <=> PlaylistContentPageProps.extension_providers;
+        is_loading: PlaylistContentPageProps.is_loading;
+        provider_toggled(id, enabled) => {
+            AppCallbacks.toggle_playlist_content_extension(id, enabled);
         }
-
-        SongsPageLayout {
-            vertical-stretch: 1;
-            songs <=> PlaylistContentPageProps.songs;
-            extension_providers <=> PlaylistContentPageProps.extension_providers;
-            is_loading: PlaylistContentPageProps.is_loading;
-            provider_toggled(id, enabled) => {
-                AppCallbacks.toggle_playlist_content_extension(id, enabled);
-            }
-            load_more => {
-                AppCallbacks.load_more_playlist_content();
-            }
-            default-song: {
-                id: "",
-                title: PlaylistsPageProps.selected-playlist.title,
-                coverPathHigh: PlaylistsPageProps.selected-playlist.coverPath,
-                coverPathLow: PlaylistsPageProps.selected-playlist.coverPath,
-                coverPathUrlHigh: PlaylistsPageProps.selected-playlist.coverPathUrl,
-            };
-            default_has_cover: PlaylistsPageProps.selected-playlist.coverPath.width > 0;
-            empty_text: @tr("No playable music tracks found in this playlist");
-            show_cache_button: PlaylistContentPageProps.can_cache_playlist;
-            cache_songs(songs) => {
-                AppCallbacks.cache_playlist_songs(songs);
-            }
-            show_save_local_button: true;
-            save_locally(songs) => {
-                AppCallbacks.save_playlist_locally(PlaylistsPageProps.selected-playlist, songs);
-            }
+        load_more => {
+            AppCallbacks.load_more_playlist_content();
         }
+        default-song: {
+            id: "",
+            title: PlaylistsPageProps.selected-playlist.title,
+            coverPathHigh: PlaylistsPageProps.selected-playlist.coverPath,
+            coverPathLow: PlaylistsPageProps.selected-playlist.coverPath,
+            coverPathUrlHigh: PlaylistsPageProps.selected-playlist.coverPathUrl,
+        };
+        empty_text: @tr("No playable music tracks found in this playlist");
     }
 }

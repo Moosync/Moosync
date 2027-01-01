@@ -17,12 +17,14 @@ use types::{
     plugin::{Plugin, PluginContext},
     subscription::SubscriberList,
 };
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use whoami;
 
 #[cfg(target_os = "android")]
 use crate::context::AndroidKeyringContext;
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "ios")]
+use crate::context::IosKeyringContext;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::context::KeyringContext;
 use crate::{context::Keyring, error::PreferencesError};
 
@@ -50,11 +52,13 @@ impl PreferenceConfig {
         data_dir: PathBuf,
         #[cfg(target_os = "android")] android_context: types::android::AndroidJNIContext,
     ) -> Result<Self, PreferencesError> {
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let context: Box<dyn Keyring> = {
             let username = whoami::username().unwrap_or_else(|_| "moosync_user".to_string());
             Box::new(KeyringContext::new("moosync", &username).map_err(PreferencesError::Keyring)?)
         };
+        #[cfg(target_os = "ios")]
+        let context: Box<dyn Keyring> = Box::new(IosKeyringContext);
         #[cfg(target_os = "android")]
         let context: Box<dyn Keyring> = Box::new(AndroidKeyringContext::new(android_context));
 
@@ -125,7 +129,8 @@ impl PreferenceConfig {
         })
     }
 
-    /// Encrypts plaintext using the keyring-backed key and returns the nonce alongside ciphertext.
+    /// Encrypts plaintext using the keyring-backed key and returns the nonce
+    /// alongside ciphertext.
     #[tracing::instrument(level = "debug", skip_all)]
     fn encrypt_with_nonce(&self, plaintext: &[u8]) -> Result<(Nonce, Vec<u8>), PreferencesError> {
         let secret = self.secret.lock().unwrap();
@@ -151,7 +156,8 @@ impl PreferenceConfig {
             .map_err(PreferencesError::Decryption)
     }
 
-    /// Encrypts arbitrary bytes with a random 12-byte nonce prefix (`[nonce || ciphertext]`).
+    /// Encrypts arbitrary bytes with a random 12-byte nonce prefix (`[nonce ||
+    /// ciphertext]`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn encrypt_bytes(&self, plaintext: &[u8]) -> Result<Vec<u8>, PreferencesError> {
         let (nonce, ciphertext) = self.encrypt_with_nonce(plaintext)?;
@@ -168,8 +174,8 @@ impl PreferenceConfig {
             return Err(PreferencesError::InvalidEncryptedPayload);
         }
         let (nonce_bytes, ciphertext) = payload.split_at(12);
-        let nonce = Nonce::try_from(nonce_bytes)
-            .map_err(|_| PreferencesError::InvalidEncryptedPayload)?;
+        let nonce =
+            Nonce::try_from(nonce_bytes).map_err(|_| PreferencesError::InvalidEncryptedPayload)?;
         self.decrypt_with_nonce(&nonce, ciphertext)
     }
 
@@ -240,7 +246,95 @@ impl PreferenceConfig {
     }
 }
 
+/// A preference value as it travels between devices. Secure values carry the
+/// decrypted protobuf payload so the receiving device can re-encrypt it with
+/// its own keyring secret.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncPreferenceValue {
+    pub secure: bool,
+    pub bytes: Vec<u8>,
+}
+
 impl PreferenceConfig {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn keys(&self) -> Vec<String> { self.memcache.read().unwrap().keys().cloned().collect() }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn decrypt_secure_string(&self, data: &str) -> Option<Vec<u8>> {
+        let (nonce_hex, ciphertext_hex) = data.split_once(':')?;
+        let nonce_bytes = hex::decode(nonce_hex).ok()?;
+        if nonce_bytes.len() != 12 {
+            return None;
+        }
+        let nonce = Nonce::try_from(&nonce_bytes[..]).ok()?;
+        let ciphertext = hex::decode(ciphertext_hex).ok()?;
+        let secret = self.secret.lock().unwrap();
+        let cipher = ChaCha20Poly1305::new(&secret);
+        cipher.decrypt(&nonce, ciphertext.as_slice()).ok()
+    }
+
+    /// Reads a stored preference for syncing. Encrypted values are detected by
+    /// successfully authenticating them with this device's secret, which
+    /// cannot happen by accident for plain values.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn read_for_sync(&self, key: &str) -> Option<SyncPreferenceValue> {
+        let item = self.get(key)?;
+        let value = item.value?;
+        if let Some(preference_value::Value::StringValue(data)) = &value.value
+            && let Some(plain) = self.decrypt_secure_string(data)
+        {
+            return Some(SyncPreferenceValue {
+                secure: true,
+                bytes: plain,
+            });
+        }
+        Some(SyncPreferenceValue {
+            secure: false,
+            bytes: value.encode_to_vec(),
+        })
+    }
+
+    /// Stores a preference received from another device (or removes it when
+    /// `value` is None). Secure values are encrypted with this device's secret.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn write_from_sync(
+        &self,
+        key: &str,
+        value: Option<SyncPreferenceValue>,
+    ) -> Result<(), PreferencesError> {
+        let Some(value) = value else {
+            return self.remove(&PreferenceItem {
+                id: key.to_string(),
+                ..Default::default()
+            });
+        };
+
+        let stored = if value.secure {
+            let secret = self.secret.lock().unwrap();
+            let cipher = ChaCha20Poly1305::new(&secret);
+            let nonce = Nonce::generate();
+            let encrypted = cipher
+                .encrypt(&nonce, value.bytes.as_slice())
+                .map_err(PreferencesError::Encryption)?;
+            PreferenceValue {
+                value: Some(preference_value::Value::StringValue(format!(
+                    "{}:{}",
+                    hex::encode(nonce),
+                    hex::encode(encrypted)
+                ))),
+            }
+        } else {
+            PreferenceValue::decode(value.bytes.as_slice())?
+        };
+
+        let mut item = self.get(key).unwrap_or_else(|| PreferenceItem {
+            id: key.to_string(),
+            ..Default::default()
+        });
+        item.value = Some(stored);
+        self.save(item)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn load(&self, item: &PreferenceItem) -> PreferenceItem {
         let prefs = self.memcache.read().unwrap();

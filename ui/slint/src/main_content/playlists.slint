@@ -1,10 +1,10 @@
 import { GridPageLayout } from "../common/grid_page_layout.slint";
 import { ContextMenu } from "../common/context_menu.slint";
+import { PillButton } from "../common/pill_button.slint";
 import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
-import { Constants, Pages } from "../constants.slint";
-import { ContextMenuCallbacks } from "../callbacks.slint";
+import { Constants, Pages, Theme } from "../constants.slint";
+import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
 import { AppProps } from "../app_props.slint";
-
 import { PlaylistsPageProps } from "playlists_props.slint";
 
 export component PlaylistsPage inherits Rectangle {
@@ -16,12 +16,21 @@ export component PlaylistsPage inherits Rectangle {
                 icon: @image-url("../icons/plus.svg"),
                 has_sub_menu: false,
                 sub_items: [],
+            },
+            {
+                action_id: "smart_playlist",
+                title: @tr("Create Smart Playlist"),
+                icon: @image-url("../icons/explore.svg"),
+                has_sub_menu: false,
+                sub_items: [],
             }
         ];
         selected(action_id) => {
             if (action_id == Constants.action_new_playlist) {
                 SavePlaylistState.songs = [];
                 SavePlaylistState.show_modal = true;
+            } else if (action_id == "smart_playlist") {
+                AppCallbacks.open_smart_playlist_modal();
             }
         }
     }
@@ -49,6 +58,23 @@ export component PlaylistsPage inherits Rectangle {
         }
         context_menu_action(idx, action_id) => {
             ContextMenuCallbacks.playlist_action([PlaylistsPageProps.playlists[idx]], action_id)
+        }
+
+        HorizontalLayout {
+            padding-right: Theme.paddingXl;
+            alignment: end;
+
+            VerticalLayout {
+                alignment: center;
+
+                PillButton {
+                    text: @tr("Smart Playlist");
+                    icon: @image-url("../icons/explore.svg");
+                    clicked => {
+                        AppCallbacks.open_smart_playlist_modal();
+                    }
+                }
+            }
         }
     }
 }

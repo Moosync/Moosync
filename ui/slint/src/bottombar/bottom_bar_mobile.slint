@@ -5,6 +5,7 @@ import { AppCallbacks, BottomBarCallbacks } from "../callbacks.slint";
 import { IconButton } from "../common/icon_button_mobile.slint";
 import { Spinner } from "../common/spinner_mobile.slint";
 import { TrackInfoMobile } from "track_info_mobile.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
 
 export component BottomBarMobile inherits Rectangle {
 
@@ -37,6 +38,20 @@ export component BottomBarMobile inherits Rectangle {
 
         TrackInfoMobile {
             horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            IconButton {
+                accessible-label: @tr("Devices");
+                icon_source: @image-url("../icons/lan_sync.svg");
+                icon_size: Theme.iconSizeLg;
+                active: LanSyncState.has_online_peers;
+                clicked => {
+                    LanSyncState.show_devices_modal = true;
+                }
+            }
         }
 
         VerticalLayout {

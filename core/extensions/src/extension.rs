@@ -31,7 +31,8 @@ use extensions_proto::moosync::types::{
     RequestedPlaylistContextMenuResponse, RequestedPlaylistSongsRequest,
     RequestedPlaylistSongsResponse, RequestedPlaylistsRequest, RequestedPlaylistsResponse,
     RequestedRecommendationsRequest, RequestedRecommendationsResponse,
-    RequestedSearchResultRequest, RequestedSearchResultResponse, RequestedSongContextMenuRequest,
+    RequestedSearchResultRequest, RequestedSearchResultResponse, RequestedSmartPlaylistRequest,
+    RequestedSmartPlaylistResponse, RequestedSongContextMenuRequest,
     RequestedSongContextMenuResponse, RequestedSongFromIdRequest, RequestedSongFromIdResponse,
     ScrobbleRequest, ScrobbleResponse, SeekedRequest, SeekedResponse, SongAddedRequest,
     SongAddedResponse, SongChangedRequest, SongChangedResponse, SongQueueChangedRequest,
@@ -781,6 +782,12 @@ impl Extension {
         RequestedRecommendations,
         RequestedRecommendationsRequest,
         RequestedRecommendationsResponse
+    );
+    delegate_command!(
+        get_smart_playlist,
+        RequestedSmartPlaylist,
+        RequestedSmartPlaylistRequest,
+        RequestedSmartPlaylistResponse
     );
     delegate_command!(
         get_lyrics,

@@ -9,12 +9,14 @@ use preferences::keys::{
 use preferences_proto::moosync::types::{
     PreferenceItem as ProtoPreferenceItem, PreferenceType, PreferenceValue,
 };
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use rfd::FileDialog;
 use slint::{ComponentHandle, Model};
 use state_manager::StateManager;
 use tracing::Instrument;
 
+#[cfg(target_os = "ios")]
+use crate::ios::with_main_window;
 use crate::{
     AppCallbacks, MainWindow,
     pages::PageHandler,
@@ -24,14 +26,14 @@ use crate::{
     },
     utils::autostart::update_auto_startup,
 };
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use crate::{PreferenceChange, SettingsState};
 #[cfg(target_os = "android")]
-use crate::{
-    PreferenceChange, SettingsState, android_bridge::with_main_window,
-    utils::android::get_android_context,
-};
+use crate::{android_bridge::with_main_window, utils::android::get_android_context};
 
 pub mod cache;
 pub mod extensions;
+pub mod lan_sync;
 pub mod logs;
 pub mod paths;
 pub mod system;
@@ -43,6 +45,8 @@ mod cache_test;
 #[cfg(test)]
 mod extensions_test;
 #[cfg(test)]
+mod lan_sync_test;
+#[cfg(test)]
 mod logs_test;
 #[cfg(test)]
 mod paths_test;
@@ -53,7 +57,7 @@ mod themes_test;
 #[cfg(test)]
 mod utils_test;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn select_directory() -> String {
     if let Some(path) = FileDialog::new().pick_folder() {
@@ -64,7 +68,7 @@ fn select_directory() -> String {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn select_file(filter: String) -> String {
     let filter_items: Vec<&str> = filter.split(',').collect();
@@ -99,7 +103,21 @@ fn select_file(filter: String) -> String {
     String::new()
 }
 
-#[cfg(target_os = "android")]
+#[cfg(target_os = "ios")]
+#[tracing::instrument(level = "debug", skip_all)]
+fn select_directory() -> String {
+    ios_bridge::documents::pick_folder(on_directory_picked);
+    String::new()
+}
+
+#[cfg(target_os = "ios")]
+#[tracing::instrument(level = "debug", skip_all)]
+fn select_file(filter: String) -> String {
+    ios_bridge::documents::pick_file(&filter, on_file_picked);
+    String::new()
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn dispatch_picked_path(path: String) {
     if path.is_empty() {
@@ -126,14 +144,14 @@ fn dispatch_picked_path(path: String) {
     });
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn on_directory_picked(path: String) {
     tracing::info!("on_directory_picked: {}", path);
     dispatch_picked_path(path);
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn on_file_picked(path: String) {
     tracing::info!("on_file_picked: {}", path);

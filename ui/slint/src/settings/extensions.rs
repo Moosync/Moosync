@@ -606,22 +606,23 @@ impl ExtensionsPageHandler {
 
         let mut loaded_ext_groups = Vec::new();
         for ext in installed {
-            if ext.preferences.is_empty() {
-                continue;
-            }
-
             let display_name = if !ext.name.is_empty() {
                 ext.name.clone()
             } else {
                 ext.package_name.clone()
             };
 
-            let mut group_items = Vec::new();
-            for mut p in ext.preferences {
-                p.id = format!("ext:{}:{}", ext.package_name, p.id);
-                let loaded = config.load(&p);
-                group_items.push(loaded);
-            }
+            let group_items: Vec<ProtoPreferenceItem> = if !ext.preferences.is_empty() {
+                ext.preferences
+                    .into_iter()
+                    .map(|mut p| {
+                        p.id = format!("ext:{}:{}", ext.package_name, p.id);
+                        config.load(&p)
+                    })
+                    .collect()
+            } else {
+                continue;
+            };
             loaded_ext_groups.push((ext.package_name, display_name, group_items));
         }
 

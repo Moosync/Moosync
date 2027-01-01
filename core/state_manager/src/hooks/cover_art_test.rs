@@ -19,7 +19,10 @@ use wiremock::{
 
 use crate::{
     StateManager,
-    hooks::{Hook, cover_art::CoverArtHook},
+    hooks::{
+        Hook,
+        cover_art::{CoverArtHook, CoverEntity},
+    },
 };
 
 struct TestSmContext {
@@ -200,8 +203,8 @@ async fn test_resolve_song_cover_skips_when_cover_exists(sm_context: TestSmConte
         song: Some(InnerSong {
             id: Some("song_with_cover_123".to_string()),
             title: Some("Song With Cover".to_string()),
-            song_cover_path_high: Some("/path/to/existing_high.png".to_string()),
-            song_cover_path_low: Some("/path/to/existing_low.png".to_string()),
+            song_cover_path_high: Some("https://example.com/existing_high.png".to_string()),
+            song_cover_path_low: Some("https://example.com/existing_low.png".to_string()),
             ..Default::default()
         }),
         ..Default::default()
@@ -245,8 +248,8 @@ async fn test_resolve_album_cover_skips_when_cover_exists(sm_context: TestSmCont
     let album = Album {
         album_id: Some("album_123".to_string()),
         album_name: Some("Test Album".to_string()),
-        album_coverpath_high: Some("/path/to/high.png".to_string()),
-        album_coverpath_low: Some("/path/to/low.png".to_string()),
+        album_coverpath_high: Some("https://example.com/high.png".to_string()),
+        album_coverpath_low: Some("https://example.com/low.png".to_string()),
         ..Default::default()
     };
 
@@ -266,7 +269,7 @@ async fn test_resolve_artist_cover_skips_when_cover_exists(sm_context: TestSmCon
     let artist = Artist {
         artist_id: Some("artist_123".to_string()),
         artist_name: Some("Test Artist".to_string()),
-        artist_coverpath: Some("/path/to/high.png".to_string()),
+        artist_coverpath: Some("https://example.com/high.png".to_string()),
         ..Default::default()
     };
 
@@ -288,4 +291,33 @@ async fn test_resolve_all_missing_skips_when_no_extensions(sm_context: TestSmCon
 
     let in_flight = hook.in_flight.lock().await;
     assert!(in_flight.is_empty());
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_cover_entity_has_cover_checks_usable_path() {
+    let missing = CoverEntity::Artist(Artist {
+        artist_id: Some("artist_missing".to_string()),
+        artist_coverpath: Some("/nonexistent/moosync/image_cache/artist.webp".to_string()),
+        ..Default::default()
+    });
+    assert!(!missing.has_cover());
+
+    let remote = CoverEntity::Artist(Artist {
+        artist_id: Some("artist_remote".to_string()),
+        artist_coverpath: Some("https://example.com/artist.jpg".to_string()),
+        ..Default::default()
+    });
+    assert!(remote.has_cover());
+
+    let temp_dir = TempDir::new("moosync_cover_entity_exists").unwrap();
+    let local_file = temp_dir.path().join("artist.webp");
+    std::fs::write(&local_file, b"img").unwrap();
+    let existing = CoverEntity::Artist(Artist {
+        artist_id: Some("artist_local".to_string()),
+        artist_coverpath: Some(local_file.to_string_lossy().to_string()),
+        ..Default::default()
+    });
+    assert!(existing.has_cover());
 }

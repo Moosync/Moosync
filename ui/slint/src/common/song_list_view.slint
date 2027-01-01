@@ -25,6 +25,7 @@ export component SongListView inherits Rectangle {
     callback provider_toggled(string, bool);
     callback load_more();
     in-out property <int> active-idx: -1;
+    in-out property <int> hovered-idx: -1;
     in-out property <[int]> selected-indices: [];
     property <int> anchor-idx: 0;
     property <SongModel> context_menu_song;
@@ -33,6 +34,7 @@ export component SongListView inherits Rectangle {
     out property <bool> is_scrollable: list_view.content-height > list_view.height;
 
     changed display-songs => {
+        root.hovered-idx = -1;
         if (!root.is_scrollable) {
             root.load_more();
         }
@@ -172,6 +174,14 @@ export component SongListView inherits Rectangle {
                                 song: row_song;
                                 border-width: (is_selected || root.active-idx == index || self.has-hover) ? Theme.borderWidth * 2 : 0px;
                                 border-color: (is_selected || root.active-idx == index) ? Theme.accent : Theme.accent.darker(0.2);
+
+                                changed has-hover => {
+                                    if (self.has-hover) {
+                                        root.hovered-idx = index;
+                                    } else if (root.hovered-idx == index) {
+                                        root.hovered-idx = -1;
+                                    }
+                                }
 
                                 open_context_menu(gx, gy) => {
                                     root.context_menu_song = row_song;

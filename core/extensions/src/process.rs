@@ -589,6 +589,12 @@ impl ExtensionProcessManager {
         &self,
         req: SpawnProcessRequest,
     ) -> Result<SpawnProcessResponse, ExtensionError> {
+        if cfg!(target_os = "ios") {
+            return Err(ExtensionError::ProcessFailedToSpawn(
+                "iOS does not allow apps to run other programs".to_string(),
+            ));
+        }
+
         let binary_path = self.resolve_path(&req.path)?;
         self.verify_binary_hash(&binary_path, &req.path)?;
 

@@ -22,6 +22,7 @@ pub(crate) const AUTOPLAY_SEED_MIN_SECONDS: f64 = 15.0;
 pub(crate) const AUTOPLAY_SEED_RATIO_THRESHOLD: f64 = 0.30;
 pub(crate) const REPLAY_SEEK_TARGET_SECONDS: u64 = 5;
 pub(crate) const REPLAY_MIN_LISTENED_SECONDS: f64 = 30.0;
+pub(crate) const REPLAY_SPLIT_MIN_SECONDS: f64 = 5.0;
 pub(crate) const SESSION_GAP_SECONDS: i64 = 30 * 60;
 
 /// Tracks restart-safe listening session IDs across playback transitions.
@@ -70,6 +71,7 @@ pub(crate) struct AnalyticsSession {
     pub listened_since_last_replay: f64,
     pub last_resumed_at: Option<Instant>,
     pub ended: bool,
+    pub force_skipped: bool,
     pub source: PlaybackSource,
     pub session_id: Option<i64>,
     pub replayed: bool,
@@ -96,6 +98,7 @@ impl AnalyticsSession {
             listened_since_last_replay: 0.0,
             last_resumed_at: if is_playing { Some(now) } else { None },
             ended: false,
+            force_skipped: false,
             source,
             session_id,
             replayed,
@@ -176,6 +179,34 @@ impl AnalyticsSession {
         None
     }
 
+    /// Marks the session as skipped by the user regardless of listen time.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn mark_skipped(&mut self) { self.force_skipped = true; }
+
+    /// Restarts the session for an explicit replay of the same song, returning
+    /// the finished listen when it was long enough to record on its own.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn split_for_replay(
+        &mut self,
+        is_playing: bool,
+        now: Instant,
+        now_ts: i64,
+    ) -> Option<Self> {
+        self.pause(now);
+        let finished = (self.ended || self.accumulated_play_time >= REPLAY_SPLIT_MIN_SECONDS)
+            .then(|| self.clone());
+        *self = Self::new_with_context(
+            self.song.clone(),
+            now_ts,
+            is_playing,
+            now,
+            self.source,
+            self.session_id,
+            true,
+        );
+        finished
+    }
+
     /// Updates cached song metadata in place if the updated song has the same
     /// ID.
     #[tracing::instrument(level = "trace", skip_all)]
@@ -200,6 +231,9 @@ impl AnalyticsSession {
     pub(crate) fn finalize(&mut self, now: Instant) -> (f64, bool, bool) {
         self.pause(now);
         let listened = self.accumulated_play_time;
+        if self.force_skipped {
+            return (listened, false, true);
+        }
         let duration = self.song_duration_secs();
 
         let completed = self.ended
@@ -240,7 +274,7 @@ impl AnalyticsHook {
         }
     }
 
-    /// Commits a qualified song into autoplay seed history.
+    /// Commits a qualified song into the autoplay seed history.
     #[tracing::instrument(level = "debug", skip_all)]
     fn commit_autoplay_seed(player_handler: &PlayerHandler, song: Song) {
         let exclude_ids = player_handler.player_data.queue_song_ids();
@@ -267,7 +301,8 @@ impl AnalyticsHook {
                 prev_session.song.get_id().is_some()
                     && prev_session.song.get_id() == song.get_id()
                     && (prev_session.effective_play_time(now) >= MIN_RECORD_SECONDS
-                        || prev_session.ended)
+                        || prev_session.ended
+                        || prev_session.replayed)
             });
             let session_id = tracker_lock.lock().unwrap().next_for_timestamp(now_ts);
             *guard = Some(AnalyticsSession::new_with_context(
@@ -320,7 +355,7 @@ impl AnalyticsHook {
         context_label: &str,
     ) {
         let (listened, completed, skipped) = session.finalize(now);
-        if listened < MIN_RECORD_SECONDS && !session.ended {
+        if listened < MIN_RECORD_SECONDS && !session.ended && !session.force_skipped {
             return;
         }
         let database = state_manager.get_database();
@@ -389,6 +424,62 @@ impl AnalyticsHook {
                 if let Some(session) = guard.as_mut() {
                     session.update_song_metadata(updated_song);
                 }
+            });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_song_skipped(&self, player_handler: &Arc<PlayerHandler>) {
+        let session_lock = Arc::clone(&self.session);
+        player_handler.player_data.on_song_skipped.listen(move |_| {
+            if let Some(session) = session_lock.lock().unwrap().as_mut() {
+                session.mark_skipped();
+            }
+        });
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn bind_song_replayed(
+        &self,
+        state_manager: &StateManager,
+        player_handler: &Arc<PlayerHandler>,
+    ) {
+        let session_lock = Arc::clone(&self.session);
+        let state_manager = state_manager.clone();
+        let player_handler_clone = Arc::clone(player_handler);
+        player_handler
+            .player_data
+            .on_song_replayed
+            .listen(move |replayed_song| {
+                let now = Instant::now();
+                let is_playing = player_handler_clone.player_data.is_playing();
+                let finished = {
+                    let mut guard = session_lock.lock().unwrap();
+                    let Some(session) = guard.as_mut() else {
+                        return;
+                    };
+                    if session.song.get_id().is_none()
+                        || session.song.get_id() != replayed_song.get_id()
+                    {
+                        return;
+                    }
+                    session.split_for_replay(is_playing, now, current_unix_timestamp())
+                };
+                let Some(finished_session) = finished else {
+                    return;
+                };
+                let state_manager = state_manager.clone();
+                tokio::spawn(
+                    async move {
+                        Self::persist_playback_session(
+                            &state_manager,
+                            finished_session,
+                            now,
+                            "record replayed playback session",
+                        )
+                        .await;
+                    }
+                    .in_current_span(),
+                );
             });
     }
 
@@ -469,6 +560,8 @@ impl Hook for AnalyticsHook {
         }
 
         self.bind_song_changes(state_manager, &player_handler);
+        self.bind_song_skipped(&player_handler);
+        self.bind_song_replayed(state_manager, &player_handler);
         self.bind_player_events(&player_handler);
         Ok(())
     }

@@ -29,6 +29,7 @@ rust_library(
         "src/hooks/cover_art_test.rs",
         "src/hooks/extensions.rs",
         "src/hooks/extensions_test.rs",
+        "src/hooks/lan_sync.rs",
         "src/hooks/mod.rs",
         "src/hooks/mod_test.rs",
         "src/hooks/mpris.rs",
@@ -78,6 +79,7 @@ rust_library(
         "//core/database",
         "//core/extensions",
         "//core/file_scanner",
+        "//core/lan_sync",
         "//core/preferences",
         "//core/types/protos:extensions_rs",
         "//core/types/protos:player_rs",
@@ -110,6 +112,7 @@ rust_library(
         "@platforms//os:android": [
             "@crates//:jni",
         ],
+        "@platforms//os:ios": ["//core/ios_bridge"],
         "//conditions:default": [],
     }),
 )

@@ -12,6 +12,7 @@ import {
     ColorPickerModalMobile,
 } from "../common/color_picker_modal_mobile.slint";
 import { CachePageMobile } from "cache_mobile.slint";
+import { LanSyncPageMobile } from "lan_sync_mobile.slint";
 import { LogsPageMobile } from "logs_mobile.slint";
 import { AppCallbacks } from "../callbacks.slint";
 import { SaveThemeModalMobile } from "../common/save_theme_modal_mobile.slint";
@@ -105,6 +106,7 @@ export component SettingsMobile inherits Rectangle {
                         root.active_page == SettingsPages.System ? @tr("System") :
                         root.active_page == SettingsPages.Extensions ? @tr("Extensions") :
                         root.active_page == SettingsPages.Themes ? @tr("Themes") :
+                        root.active_page == SettingsPages.LanSync ? @tr("LAN Sync") :
                         root.active_page == SettingsPages.Cache ? @tr("Cache") :
                         @tr("Logs");
                     font-size: Theme.modelTitle;
@@ -117,50 +119,119 @@ export component SettingsMobile inherits Rectangle {
         }
 
         // Body Content
-        Rectangle {
+        settings_edge_swipe := SwipeGestureHandler {
+            property <length> edge_swipe_dx: 0px;
+            property <bool> edge_swipe_active: false;
+
             vertical-stretch: 1;
-            clip: true;
+            handle-swipe-right: true;
+            handle-swipe-left: false;
+            handle-swipe-up: false;
+            handle-swipe-down: false;
 
-            SettingsPageWrapperMobile {
-                active-page <=> root.active_page;
-                page-type: SettingsPages.Paths;
-
-                PathsPageMobile { }
+            moved => {
+                if (!self.swiping) {
+                    return;
+                }
+                let dx = self.current-position.x - self.pressed-position.x;
+                let dy = self.current-position.y - self.pressed-position.y;
+                if (!self.edge_swipe_active) {
+                    if (self.pressed-position.x > 28px || dx <= 0px || dx <= Math.abs(dy) * 1.2) {
+                        self.cancel();
+                        return;
+                    }
+                    self.edge_swipe_active = true;
+                }
+                self.edge_swipe_dx = Math.max(0px, Math.min(dx, 88px));
             }
 
-            SettingsPageWrapperMobile {
-                active-page <=> root.active_page;
-                page-type: SettingsPages.System;
-
-                SystemPageMobile { }
+            swiped => {
+                if (self.edge_swipe_active && (self.current-position.x - self.pressed-position.x) >= 48px) {
+                    root.close();
+                }
+                self.edge_swipe_active = false;
+                self.edge_swipe_dx = 0px;
             }
 
-            SettingsPageWrapperMobile {
-                active-page <=> root.active_page;
-                page-type: SettingsPages.Extensions;
-
-                ExtensionsPageMobile { }
+            cancelled => {
+                self.edge_swipe_active = false;
+                self.edge_swipe_dx = 0px;
             }
 
-            SettingsPageWrapperMobile {
-                active-page <=> root.active_page;
-                page-type: SettingsPages.Themes;
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                clip: true;
 
-                ThemesPageMobile { }
-            }
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.Paths;
 
-            SettingsPageWrapperMobile {
-                active-page <=> root.active_page;
-                page-type: SettingsPages.Cache;
+                    PathsPageMobile { }
+                }
 
-                CachePageMobile { }
-            }
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.System;
 
-            SettingsPageWrapperMobile {
-                active-page <=> root.active_page;
-                page-type: SettingsPages.Logs;
+                    SystemPageMobile { }
+                }
 
-                LogsPageMobile { }
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.Extensions;
+
+                    ExtensionsPageMobile { }
+                }
+
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.Themes;
+
+                    ThemesPageMobile { }
+                }
+
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.LanSync;
+
+                    LanSyncPageMobile { }
+                }
+
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.Cache;
+
+                    CachePageMobile { }
+                }
+
+                SettingsPageWrapperMobile {
+                    active-page <=> root.active_page;
+                    page-type: SettingsPages.Logs;
+
+                    LogsPageMobile { }
+                }
+
+                if settings_edge_swipe.edge_swipe_dx > 8px: Rectangle {
+                    x: Math.min(16px, settings_edge_swipe.edge_swipe_dx * 0.45 - 24px);
+                    y: (parent.height - self.height) / 2;
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: settings_edge_swipe.edge_swipe_dx >= 48px ? Theme.accent : Theme.secondary.with-alpha(0.92);
+                    border-width: Theme.borderWidth;
+                    border-color: Theme.textPrimary.with-alpha(0.2);
+                    opacity: Math.min(1.0, settings_edge_swipe.edge_swipe_dx / 48px);
+
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.iconSizeMd;
+                        height: Theme.iconSizeMd;
+                        source: @image-url("../icons/nav_button.svg");
+                        colorize: Theme.textPrimary;
+                    }
+                }
             }
         }
 
@@ -219,6 +290,16 @@ export component SettingsMobile inherits Rectangle {
                     active: root.active_page == SettingsPages.Themes;
                     clicked => {
                         root.active_page = SettingsPages.Themes;
+                    }
+                }
+
+                SidebarButtonMobile {
+                    text: @tr("Sync");
+                    icon: @image-url("../icons/lan_sync.svg");
+                    accessible-label: @tr("LAN Sync Settings");
+                    active: root.active_page == SettingsPages.LanSync;
+                    clicked => {
+                        root.active_page = SettingsPages.LanSync;
                     }
                 }
 

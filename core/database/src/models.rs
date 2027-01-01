@@ -1,5 +1,7 @@
 use prost::Message;
-use songs_proto::moosync::types::{Album, Artist, Genre, InnerSong, PlaybackUrl, Playlist};
+use songs_proto::moosync::types::{
+    Album, Artist, Genre, InnerSong, PlaybackUrl, Playlist, SmartPlaylistConfig,
+};
 
 use crate::utils::{db_ms_to_proto, song_type_from_str};
 
@@ -84,6 +86,7 @@ pub struct DbPlaylistRow {
     pub extension: Option<String>,
     pub icon: Option<String>,
     pub library_item: Option<bool>,
+    pub smart_playlist_config: Option<Vec<u8>>,
 }
 
 impl From<DbPlaylistRow> for Playlist {
@@ -99,6 +102,9 @@ impl From<DbPlaylistRow> for Playlist {
             extension: row.extension,
             icon: row.icon,
             library_item: row.library_item,
+            smart_playlist_config: row
+                .smart_playlist_config
+                .and_then(|bytes| SmartPlaylistConfig::decode(bytes.as_slice()).ok()),
         }
     }
 }

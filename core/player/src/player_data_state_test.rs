@@ -255,3 +255,64 @@ fn test_playback_sources_stay_synced_across_queue_mutations() {
     assert_eq!(state.queue_len(), 1);
     assert_eq!(state.current_playback_source(), PlaybackSource::Autoplay);
 }
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_queue_edited_fires_only_for_user_edits() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let edit_count = Arc::new(AtomicUsize::new(0));
+    let edit_count_clone = Arc::clone(&edit_count);
+    state.on_queue_edited.listen(move |()| {
+        edit_count_clone.fetch_add(1, Ordering::SeqCst);
+    });
+
+    state.clear_and_set(vec![make_song("s1")]);
+    state.append_songs(vec![make_song("s2")]);
+    state.remove_at_index(1);
+    assert_eq!(edit_count.load(Ordering::SeqCst), 3);
+
+    state.promote_next_song_with_origin(make_song("s3"), PlaybackSource::Autoplay);
+    state.reorder(1, 0);
+    assert_eq!(edit_count.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_seed_songs_skip_passed_and_autoplay_tracks() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let seed_ids = || -> Vec<String> {
+        state
+            .autoplay_seed_songs()
+            .into_iter()
+            .filter_map(|song| song.song.and_then(|inner| inner.id))
+            .collect()
+    };
+
+    state.clear_and_set(vec![make_song("s1"), make_song("s2")]);
+    assert_eq!(seed_ids(), vec!["s1", "s2"]);
+
+    state.promote_next_song_with_origin(make_song("auto"), PlaybackSource::Autoplay);
+    assert_eq!(seed_ids(), vec!["s2"]);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_autoplay_seed_songs_falls_back_to_active_autoplay_when_no_upcoming() {
+    let state = PlayerDataState::new(Box::new(DummyPersistContext {}));
+    let seed_ids = || -> Vec<String> {
+        state
+            .autoplay_seed_songs()
+            .into_iter()
+            .filter_map(|song| song.song.and_then(|inner| inner.id))
+            .collect()
+    };
+
+    assert!(seed_ids().is_empty());
+
+    state.clear_and_set(vec![make_song("s1"), make_song("s2")]);
+    state.promote_next_song_with_origin(make_song("auto"), PlaybackSource::Autoplay);
+    assert_eq!(seed_ids(), vec!["s2"]);
+
+    state.remove_at_index(2);
+    assert_eq!(seed_ids(), vec!["auto"]);
+}

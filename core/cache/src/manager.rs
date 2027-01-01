@@ -4,7 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
     fmt::Display,
     fs::{self, File, OpenOptions},
-    io::Error as IoError,
+    io::{Error as IoError, ErrorKind},
     path::{Path, PathBuf},
     process,
     sync::Arc,
@@ -92,7 +92,8 @@ impl CacheManager {
         }
     }
 
-    /// Creates a cache manager with explicit metadata backend and crypto provider.
+    /// Creates a cache manager with explicit metadata backend and crypto
+    /// provider.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn with_crypto(
         cache_dir: PathBuf,
@@ -106,7 +107,8 @@ impl CacheManager {
         }
     }
 
-    /// Encrypts `plaintext` and atomically writes it to `path` with owner-only permissions.
+    /// Encrypts `plaintext` and atomically writes it to `path` with owner-only
+    /// permissions.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_secure(
         &self,
@@ -115,7 +117,10 @@ impl CacheManager {
         path: &Path,
         plaintext: &[u8],
     ) -> Result<(), CacheError> {
-        let crypto = self.crypto.as_ref().ok_or(CacheError::CryptoNotInitialized)?;
+        let crypto = self
+            .crypto
+            .as_ref()
+            .ok_or(CacheError::CryptoNotInitialized)?;
         let ciphertext = crypto.encrypt(plaintext)?;
         self.write_with(category, owner, path, |target| {
             let tmp_name = format!(
@@ -144,25 +149,53 @@ impl CacheManager {
         })
     }
 
-    /// Reads and decrypts a file written by [`CacheManager::write_secure`], or `Ok(None)` if absent.
+    /// Reads and decrypts a file written by [`CacheManager::write_secure`], or
+    /// `Ok(None)` if absent.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn read_secure(&self, path: &Path) -> Result<Option<Vec<u8>>, CacheError> {
         if !path.exists() {
             return Ok(None);
         }
-        let crypto = self.crypto.as_ref().ok_or(CacheError::CryptoNotInitialized)?;
+        let crypto = self
+            .crypto
+            .as_ref()
+            .ok_or(CacheError::CryptoNotInitialized)?;
         let ciphertext = fs::read(path)?;
         crypto.decrypt(&ciphertext).map(Some)
     }
 
-    /// Removes a secure cache file if it exists on disk.
+    /// Removes a cache file from disk (if present) and deletes its `disk_cache`
+    /// database record so no stale DB entry remains.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn remove_secure(&self, path: &Path) -> Result<(), CacheError> {
-        if path.exists() {
-            fs::remove_file(path)?;
+    pub fn remove_file(&self, path: &Path) -> Result<(), CacheError> {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(CacheError::Io(err)),
+        }
+        let path_str = path.to_string_lossy().to_string();
+        if let Some(backend) = self.backend.clone()
+            && Handle::try_current().is_ok()
+        {
+            tokio::spawn(
+                async move {
+                    if let Err(err) = backend
+                        .remove_disk_cache(DiskCacheFilter::Path(path_str))
+                        .await
+                    {
+                        tracing::error!("Failed to remove disk cache entry: {:?}", err);
+                    }
+                }
+                .in_current_span(),
+            );
         }
         Ok(())
     }
+
+    /// Removes a secure cache file from disk and clears its `disk_cache`
+    /// record.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn remove_secure(&self, path: &Path) -> Result<(), CacheError> { self.remove_file(path) }
 
     #[tracing::instrument(level = "debug", skip_all)]
     fn require_backend(&self) -> Result<Arc<dyn CacheBackend>, CacheError> {

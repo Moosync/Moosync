@@ -5,8 +5,8 @@ use tracing_test::traced_test;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
 use super::{
-    find_cached_low_path, find_cached_or_local_image, find_cached_or_local_path, load_image,
-    load_or_fetch_image, resolve_image, resolve_image_buffer,
+    find_cached_low_path, find_cached_or_local_image, find_cached_or_local_path,
+    generate_collage_image, load_image, load_or_fetch_image, resolve_image, resolve_image_buffer,
 };
 
 #[fixture]
@@ -278,4 +278,34 @@ async fn test_load_or_fetch_image_empty_and_local(temp_dir_fixture: TempDir) {
         |_| {},
     );
     assert_eq!(loaded.size().width, 2);
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_generate_collage_image_two_and_four_tiles(temp_dir_fixture: TempDir) {
+    let colors = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 0, 255],
+    ];
+    let mut paths = Vec::new();
+    for (idx, color) in colors.iter().enumerate() {
+        let path = temp_dir_fixture.path().join(format!("tile_{idx}.png"));
+        let img = image::RgbaImage::from_pixel(40, 40, image::Rgba(*color));
+        img.save(&path).unwrap();
+        paths.push(path.to_string_lossy().to_string());
+    }
+
+    let two_tile = generate_collage_image(&paths[..2], temp_dir_fixture.path()).await;
+    let four_tile = generate_collage_image(&paths, temp_dir_fixture.path()).await;
+
+    assert_some!(two_tile.as_ref());
+    assert_some!(four_tile.as_ref());
+    let two_img = image::open(two_tile.unwrap()).unwrap();
+    let four_img = image::open(four_tile.unwrap()).unwrap();
+    assert_eq!((two_img.width(), two_img.height()), (600, 600));
+    assert_eq!((four_img.width(), four_img.height()), (600, 600));
 }

@@ -1,0 +1,156 @@
+import { Theme } from "../constants_mobile.slint";
+import { ScrollView } from "std-widgets.slint";
+import { PillButton } from "pill_button_mobile.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
+
+// Asks which version to keep for items changed on both devices at about the
+// same time. Closing it without choosing cancels the sync; nothing changes.
+export component LanSyncConflictModalMobile inherits Rectangle {
+    callback close();
+
+    width: 100%;
+    height: 100%;
+    background: Theme.modalBackdrop;
+
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+    }
+
+    close => {
+        LanSyncState.cancel_conflicts();
+    }
+
+    Rectangle {
+        x: Theme.paddingLg;
+        width: parent.width - Theme.paddingLg * 2;
+        height: min(parent.height - Theme.paddingLg * 4, 560px);
+        y: (parent.height - self.height) / 2;
+        background: Theme.secondary;
+        border-radius: Theme.borderRadiusXl;
+        border-width: Theme.borderWidth;
+        border-color: Theme.divider;
+
+        TouchArea { }
+
+        VerticalLayout {
+            padding: Theme.paddingLg;
+            spacing: Theme.spacingMd;
+
+            Text {
+                text: @tr("Changed on both devices");
+                font-size: Theme.modelTitle;
+                font-weight: 700;
+                color: Theme.textPrimary;
+            }
+
+            Text {
+                text: @tr("These items were changed here and on {} at about the same time. Choose which version to keep.", LanSyncState.conflict_peer);
+                font-size: Theme.body;
+                color: Theme.textSecondary;
+                wrap: word-wrap;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+
+                VerticalLayout {
+                    width: parent.visible-width;
+                    spacing: Theme.spacingSm;
+
+                    for item[index] in LanSyncState.conflicts: Rectangle {
+                        background: Theme.primary;
+                        border-radius: Theme.borderRadiusMd;
+
+                        HorizontalLayout {
+                            padding: Theme.paddingMd;
+                            spacing: Theme.spacingSm;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: Theme.spacingXs;
+                                alignment: center;
+
+                                Text {
+                                    text: item.label;
+                                    font-size: Theme.body;
+                                    font-weight: 600;
+                                    color: Theme.textPrimary;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: @tr("This device: {} · Other: {}", item.local_text, item.remote_text);
+                                    font-size: Theme.caption;
+                                    color: Theme.textSecondary;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                PillButton {
+                                    text: @tr("Mine");
+                                    filled: !item.keep_remote;
+                                    clicked => {
+                                        LanSyncState.set_conflict_choice(index, false);
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                PillButton {
+                                    text: @tr("Theirs");
+                                    filled: item.keep_remote;
+                                    clicked => {
+                                        LanSyncState.set_conflict_choice(index, true);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: Theme.spacingSm;
+
+                PillButton {
+                    text: @tr("Cancel sync");
+                    filled: false;
+                    clicked => {
+                        LanSyncState.cancel_conflicts();
+                    }
+                }
+
+                PillButton {
+                    text: @tr("Keep all mine");
+                    is_neutral: true;
+                    clicked => {
+                        LanSyncState.keep_all(false);
+                    }
+                }
+
+                PillButton {
+                    text: @tr("Keep all theirs");
+                    is_neutral: true;
+                    clicked => {
+                        LanSyncState.keep_all(true);
+                    }
+                }
+
+                PillButton {
+                    text: @tr("Apply");
+                    clicked => {
+                        LanSyncState.resolve_conflicts();
+                    }
+                }
+            }
+        }
+    }
+}

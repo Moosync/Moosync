@@ -7,6 +7,7 @@ use crate::StateManager;
 pub mod analytics;
 pub mod cover_art;
 pub mod extensions;
+pub mod lan_sync;
 pub mod mpris;
 pub mod oauth;
 pub mod player;

@@ -17,6 +17,10 @@ export component GridPageLayout inherits Rectangle {
     callback context_menu_action(int, string);
 
     VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
         spacing: Theme.spacingXxl;
         alignment: start;
 
@@ -31,6 +35,8 @@ export component GridPageLayout inherits Rectangle {
                 color: Theme.textPrimary;
                 vertical-alignment: center;
             }
+
+            @children
         }
 
         if (!root.is_loading && root.total_items == 0 && root.empty_text != ""): Rectangle {

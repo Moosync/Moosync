@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     fs,
     path::PathBuf,
-    slice::from_ref,
+    slice::{from_mut, from_ref},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -12,7 +12,8 @@ use prost::Message;
 use rstest::rstest;
 use songs_proto::moosync::types::{
     Album, AnalyticsQueryOptions, AnalyticsSortBy, Artist, Genre, GetSongOptions, InnerSong,
-    LyricLine, Lyrics, PlaybackSource, PlaybackUrl, Playlist, SearchableSong, Song, SongType,
+    LyricLine, Lyrics, PlaybackSource, PlaybackUrl, Playlist, SearchableSong, SmartPlaylistConfig,
+    Song, SongType,
 };
 use sqlx::SqlitePool;
 use tempdir::TempDir;
@@ -3077,5 +3078,172 @@ async fn test_top_artists_and_genres_deterministic_tie_break() {
             .map(|g| g.genre_name.as_str())
             .collect::<Vec<_>>(),
         vec!["Jazz", "Rock"]
+    );
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_create_playlist_with_remote_songs_populates_entities_idempotently() {
+    let TestDbContext { _temp_dir, db } = db_context().await;
+    let remote_song = Song {
+        song: Some(InnerSong {
+            id: Some("spotify_free:track:abc123".to_string()),
+            title: Some("Remote Track".to_string()),
+            r#type: SongType::Url as i32,
+            song_cover_path_high: Some("https://img.example/cover.jpg".to_string()),
+            song_cover_path_low: Some("https://img.example/cover.jpg".to_string()),
+            ..Default::default()
+        }),
+        album: Some(Album {
+            album_name: Some("Remote Album".to_string()),
+            album_coverpath_high: Some("https://img.example/cover.jpg".to_string()),
+            album_coverpath_low: Some("https://img.example/cover.jpg".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Remote Artist".to_string()),
+            artist_coverpath: Some("https://img.example/cover.jpg".to_string()),
+            ..Default::default()
+        }],
+        genre: vec![Genre {
+            genre_name: Some("Pop".to_string()),
+            ..Default::default()
+        }],
+    };
+    let playlist_one = Playlist {
+        playlist_name: "Saved One".to_string(),
+        ..Default::default()
+    };
+    let playlist_two = Playlist {
+        playlist_name: "Saved Two".to_string(),
+        ..Default::default()
+    };
+
+    assert_ok!(
+        db.create_playlist_with_songs(playlist_one, std::slice::from_ref(&remote_song))
+            .await
+    );
+    assert_ok!(
+        db.create_playlist_with_songs(playlist_two, std::slice::from_ref(&remote_song))
+            .await
+    );
+
+    let albums = db.get_albums(Album::default(), false).await.unwrap();
+    let artists = db.get_artists(Artist::default(), false).await.unwrap();
+    let genres = db.get_genres(Genre::default(), false).await.unwrap();
+    let songs = db
+        .get_songs_by_options(GetSongOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(songs.len(), 1);
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[0].album_name.as_deref(), Some("Remote Album"));
+    assert_eq!(artists.len(), 1);
+    assert_eq!(artists[0].artist_name.as_deref(), Some("Remote Artist"));
+    assert_eq!(genres.len(), 1);
+    assert_eq!(genres[0].genre_name.as_deref(), Some("Pop"));
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_smart_playlist_config_roundtrip() {
+    let context = db_context().await;
+    let config = SmartPlaylistConfig {
+        mood: "focus".to_string(),
+        languages: vec!["en".to_string(), "hi".to_string()],
+        genres: vec!["lo-fi".to_string()],
+        seed_song_ids: vec!["seed_1".to_string(), "seed_2".to_string()],
+        providers: vec!["app.moosync.taste_explorer".to_string()],
+    };
+    let playlist = Playlist {
+        playlist_name: "Focus Smart Mix".to_string(),
+        smart_playlist_config: Some(config.clone()),
+        ..Default::default()
+    };
+
+    let id = context.db.create_playlist(playlist).await.unwrap();
+    let fetched = context
+        .db
+        .get_playlists(
+            Playlist {
+                playlist_id: Some(id.clone()),
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
+    let bridge_songs = context.db.get_playlist_songs(&id).await.unwrap();
+
+    assert_eq!(fetched.len(), 1);
+    assert_eq!(fetched[0].smart_playlist_config, Some(config));
+    assert!(bridge_songs.is_empty());
+}
+
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_smart_playlist_hidden_seed_songs_excluded_from_all_songs() {
+    let context = db_context().await;
+    let local_song = create_test_song("Local Track", "/music/local.mp3");
+    let inserted_local = context.db.insert_songs(vec![local_song]).await.unwrap();
+    let mut remote_seed = Song {
+        song: Some(InnerSong {
+            id: Some("spotify:track:seed1".to_string()),
+            title: Some("Remote Seed".to_string()),
+            r#type: SongType::Url as i32,
+            extension: Some("app.moosync.spotify".to_string()),
+            ..Default::default()
+        }),
+        artists: vec![Artist {
+            artist_name: Some("Seed Artist".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    context
+        .db
+        .ensure_songs_exist_hidden(from_mut(&mut remote_seed))
+        .await
+        .unwrap();
+    let visible_all_songs = context
+        .db
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong {
+                show_in_library: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let hydrated = context
+        .db
+        .get_songs_by_ids(&[
+            "spotify:track:seed1".to_string(),
+            inserted_local[0].song.as_ref().unwrap().id.clone().unwrap(),
+        ])
+        .await
+        .unwrap();
+
+    assert_eq!(visible_all_songs.len(), 1);
+    assert_eq!(
+        visible_all_songs[0]
+            .song
+            .as_ref()
+            .and_then(|s| s.title.as_deref()),
+        Some("Local Track")
+    );
+    assert_eq!(hydrated.len(), 2);
+    assert_eq!(
+        hydrated[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("spotify:track:seed1")
+    );
+    assert_eq!(
+        hydrated[0].artists[0].artist_name.as_deref(),
+        Some("Seed Artist")
     );
 }

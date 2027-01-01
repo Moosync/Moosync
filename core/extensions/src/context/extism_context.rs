@@ -25,6 +25,8 @@ use extism::{
 use extism_convert::Prost;
 use tokio::sync::oneshot;
 use tracing::Span;
+#[cfg(any(target_os = "ios", test))]
+use wasmtime::Config;
 
 use crate::{
     cache::ExtensionMemoryCache,
@@ -152,6 +154,34 @@ impl Drop for CompileSlotGuard {
         *count = count.saturating_sub(1);
         COMPILE_CONDVAR.notify_one();
     }
+}
+
+/// iOS forbids generating native code at runtime, so extensions run in
+/// Wasmtime's Pulley interpreter. Its bounds checks are explicit because apps
+/// get too little address space to reserve 4 GiB with guard pages per memory,
+/// and 64-bit Wasmtime also defaults to 2 GiB growth reservations for linear
+/// memories and GC heaps.
+#[cfg(any(target_os = "ios", test))]
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn interpreter_config() -> Result<Config, ExtensionError> {
+    const MEMORY_GROWTH_RESERVATION_BYTES: u64 = 16 * 1024 * 1024;
+    const GC_HEAP_INITIAL_SIZE_BYTES: u64 = 1024 * 1024;
+    const GC_HEAP_GROWTH_RESERVATION_BYTES: u64 = 16 * 1024 * 1024;
+
+    let mut config = Config::new();
+    config
+        .target("pulley64")
+        .map_err(|err| ExtensionError::Extism(ExtismError::msg(err.to_string())))?;
+    config
+        .signals_based_traps(false)
+        .memory_reservation(0)
+        .memory_reservation_for_growth(MEMORY_GROWTH_RESERVATION_BYTES)
+        .memory_guard_size(0)
+        .gc_heap_initial_size(GC_HEAP_INITIAL_SIZE_BYTES)
+        .gc_heap_reservation(0)
+        .gc_heap_reservation_for_growth(GC_HEAP_GROWTH_RESERVATION_BYTES)
+        .gc_heap_guard_size(0);
+    Ok(config)
 }
 
 struct ManagedPlugin {
@@ -689,6 +719,9 @@ files-total-size-soft-limit = "1Gi"
                             user_data,
                             send_main_command,
                         );
+
+                    #[cfg(target_os = "ios")]
+                    let plugin_builder = plugin_builder.with_wasmtime_config(interpreter_config()?);
 
                     let compile_result = CompiledPlugin::new(plugin_builder);
                     drop(compile_slot);

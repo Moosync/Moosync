@@ -1,12 +1,16 @@
+use std::collections::HashSet;
+
 use assertables::assert_ok;
 use rstest::rstest;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use songs_proto::moosync::types::Playlist;
+use songs_proto::moosync::types::{InnerSong, Playlist, Song};
 use tracing_test::traced_test;
 
 use crate::{
     ContextMenuCallbacks, MainWindow, PlaylistModel, PlaylistsPageProps,
-    main_content::playlists::{PlaylistListProvider, PlaylistsPageHandler},
+    main_content::playlists::{
+        PlaylistListProvider, PlaylistsPageHandler, append_unique_playlists, extract_song_covers,
+    },
     pages::PageHandler,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
     utils::EntityListProvider,
@@ -174,7 +178,10 @@ async fn test_playlists_page_handler_delete_action(
     PlaylistsPageHandler::handle_playlist_action(
         main_window.as_weak(),
         state_manager.clone(),
-        vec![id.clone()],
+        vec![Playlist {
+            playlist_id: Some(id.clone()),
+            ..Default::default()
+        }],
         "delete_playlist".into(),
     )
     .await;
@@ -212,4 +219,86 @@ async fn test_playlists_page_handler_on_show_and_hide_loading(
 
     handler.on_hide();
     assert!(!main_window.global::<PlaylistsPageProps>().get_is_loading());
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_extract_song_covers_deduplicates_and_caps() {
+    let songs = vec![
+        Song {
+            song: Some(InnerSong {
+                song_cover_path_high: Some("https://example.com/1.jpg".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        Song {
+            song: Some(InnerSong {
+                song_cover_path_high: Some("https://example.com/1.jpg".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        Song {
+            song: Some(InnerSong {
+                song_cover_path_low: Some("https://example.com/2.jpg".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        Song {
+            song: Some(InnerSong {
+                song_cover_path_high: Some("https://example.com/3.jpg".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    ];
+
+    let covers = extract_song_covers(&songs, 2);
+
+    assert_eq!(
+        covers,
+        vec![
+            "https://example.com/1.jpg".to_string(),
+            "https://example.com/2.jpg".to_string(),
+        ]
+    );
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_append_unique_playlists_deduplicates_by_id() {
+    let mut target = Vec::new();
+    let mut seen = HashSet::new();
+    let first = vec![Playlist {
+        playlist_id: Some("pl_1".to_string()),
+        playlist_name: "Local Copy".to_string(),
+        ..Default::default()
+    }];
+    let second = vec![
+        Playlist {
+            playlist_id: Some("pl_1".to_string()),
+            playlist_name: "Remote Duplicate".to_string(),
+            extension: Some("ext.a".to_string()),
+            ..Default::default()
+        },
+        Playlist {
+            playlist_id: Some("pl_2".to_string()),
+            playlist_name: "Remote Unique".to_string(),
+            extension: Some("ext.a".to_string()),
+            ..Default::default()
+        },
+    ];
+
+    let added_first = append_unique_playlists(&mut target, &mut seen, first);
+    let added_second = append_unique_playlists(&mut target, &mut seen, second);
+
+    assert_eq!(added_first.len(), 1);
+    assert_eq!(added_second.len(), 1);
+    assert_eq!(target.len(), 2);
+    assert_eq!(target[0].playlist_name, "Local Copy");
+    assert_eq!(target[1].playlist_name, "Remote Unique");
 }

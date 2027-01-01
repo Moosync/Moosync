@@ -22,6 +22,7 @@ rust_library(
         "@crates//:tracing-subscriber",
     ] + select({
         "@platforms//os:android": [],
+        "@platforms//os:ios": [],
         "//conditions:default": [
             "@crates//:tracing-tracy",
         ],

@@ -1,0 +1,13 @@
+--- a/build_support/features.rs	2026-12-29 22:49:34
++++ b/build_support/features.rs	2026-12-29 22:49:34
+@@ -41,7 +41,9 @@
+         if cfg!(feature = "vulkan") {
+             features += feature::VULKAN;
+         }
+-        if cfg!(feature = "metal") {
++        // Bazel builds this script for the host, so `cfg!` misses features that only the target
++        // enables. The environment always describes the target.
++        if std::env::var_os("CARGO_FEATURE_METAL").is_some() {
+             features += feature::METAL;
+         }
+         if cfg!(feature = "d3d") {

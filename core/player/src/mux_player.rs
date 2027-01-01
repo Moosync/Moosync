@@ -114,6 +114,51 @@ pub struct FallbackLoadResult {
     pub details: ResolvedSongDetails,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheSongOutcome {
+    Cached,
+    AlreadyCached,
+    SkippedLocal,
+}
+
+/// How a song's source should be resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResolveMode {
+    /// Immediate playback, reusing valid URLs and cached audio.
+    Play,
+    /// Background prefetch, reusing valid URLs and cached audio.
+    Prefetch,
+    /// Immediate playback that discards resolved URLs and cached audio.
+    Fresh,
+}
+
+impl ResolveMode {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_prefetch(self) -> bool { self == ResolveMode::Prefetch }
+}
+
+/// Returns the song's local file source, ignoring any remote playback URL.
+#[tracing::instrument(level = "debug", skip_all)]
+fn get_local_src(song: &Song) -> Option<(ValidSrc<'static>, ResolvedSongDetails)> {
+    match get_valid_src(song) {
+        Ok(src @ ValidSrc::Path(_)) => Some((src.into_owned(), ResolvedSongDetails::default())),
+        _ => None,
+    }
+}
+
+/// Drops cached audio stored for `src`.
+#[tracing::instrument(level = "debug", skip_all)]
+fn invalidate_cached_src(audio_cache: &dyn AudioCacheContext, src: &ValidSrc<'_>) {
+    let ValidSrc::Url { url, cache_key, .. } = src else {
+        return;
+    };
+    let key = cache_key
+        .as_deref()
+        .filter(|key| !key.is_empty())
+        .unwrap_or(url.as_ref());
+    audio_cache.invalidate_key(key);
+}
+
 enum ResolutionAction<'a> {
     SelectOnly,
     Load(&'a mut TransitionState),
@@ -709,6 +754,11 @@ impl MuxPlayer {
         }
     }
 
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn is_audio_cache_enabled(&self) -> bool {
+        self.audio_cache.read().unwrap().is_enabled()
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_audio_cache_context(&self, context: Arc<dyn AudioCacheContext>) {
         if let Some(prev) = self.cache_status_cancel_handle.lock().unwrap().take() {
@@ -790,16 +840,20 @@ impl MuxPlayer {
         &self,
         song: &Song,
         action: &mut ResolutionAction<'_>,
-        is_prefetch: bool,
+        mode: ResolveMode,
     ) -> Result<ResolvedTarget, PlayerError> {
         let current_idx = self.active_idx_for_action(action);
         let mut tried = HashSet::new();
         let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
         let song_id = song.song.as_ref().and_then(|s| s.id.as_deref());
 
-        if let Some((src, details)) =
-            self.existing_src_with_widevine_cache(song, audio_cache.as_ref())
-        {
+        let existing_src = match mode {
+            ResolveMode::Fresh => get_local_src(song),
+            ResolveMode::Play | ResolveMode::Prefetch => {
+                self.existing_src_with_widevine_cache(song, audio_cache.as_ref())
+            }
+        };
+        if let Some((src, details)) = existing_src {
             let url_extension = match src {
                 ValidSrc::Url { .. } => song.song.as_ref().and_then(|s| s.extension.clone()),
                 ValidSrc::Path(_) => None,
@@ -821,13 +875,16 @@ impl MuxPlayer {
             }
         }
 
-        if let Ok(response) = self.source_resolver.resolve(song, is_prefetch).await {
+        if let Ok(response) = self.source_resolver.resolve(song, mode.is_prefetch()).await {
             if let Some(id) = song_id
                 && response.widevine.is_some()
             {
                 audio_cache.store_prefetched_widevine(id, &response);
             }
             let (details, src) = details_from_response(response);
+            if mode == ResolveMode::Fresh {
+                invalidate_cached_src(audio_cache.as_ref(), &src);
+            }
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
@@ -845,9 +902,13 @@ impl MuxPlayer {
             }
         }
 
-        let offline_src = get_cached_expired_src(song, audio_cache.as_ref())
-            .map(ValidSrc::into_owned)
-            .or_else(|| song_id.and_then(|id| audio_cache.load_offline_widevine_src(id)));
+        let offline_src = (mode != ResolveMode::Fresh)
+            .then(|| {
+                get_cached_expired_src(song, audio_cache.as_ref())
+                    .map(ValidSrc::into_owned)
+                    .or_else(|| song_id.and_then(|id| audio_cache.load_offline_widevine_src(id)))
+            })
+            .flatten();
         if let Some(src) = offline_src {
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
@@ -905,7 +966,7 @@ impl MuxPlayer {
             &mut blacklist,
             candidate_src.as_ref(),
             &mut tried,
-            is_prefetch,
+            mode,
         )
         .await
     }
@@ -917,7 +978,22 @@ impl MuxPlayer {
     ) -> Result<ResolvedSongDetails, PlayerError> {
         let mut transition = self.transition.lock().await;
         let mut action = ResolutionAction::Load(&mut transition);
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, false)).await?;
+        let resolved =
+            Box::pin(self.resolve_song_pipeline(song, &mut action, ResolveMode::Play)).await?;
+        self.record_playback_source(resolved.url_extension.as_deref());
+        Ok(resolved.details)
+    }
+
+    /// Loads `song` while ignoring previously resolved URLs and cached audio.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn load_song_fresh_with_details(
+        &self,
+        song: &Song,
+    ) -> Result<ResolvedSongDetails, PlayerError> {
+        let mut transition = self.transition.lock().await;
+        let mut action = ResolutionAction::Load(&mut transition);
+        let resolved =
+            Box::pin(self.resolve_song_pipeline(song, &mut action, ResolveMode::Fresh)).await?;
         self.record_playback_source(resolved.url_extension.as_deref());
         Ok(resolved.details)
     }
@@ -929,7 +1005,7 @@ impl MuxPlayer {
         song: &Song,
         blacklist: &mut HashSet<String>,
         tried: &mut HashSet<(String, String, bool)>,
-        is_prefetch: bool,
+        mode: ResolveMode,
     ) -> Result<Option<ResolvedTarget>, PlayerError> {
         let current_idx = self.active_idx_for_action(action);
         let audio_cache = Arc::clone(&self.audio_cache.read().unwrap());
@@ -938,7 +1014,7 @@ impl MuxPlayer {
             let excluded: Vec<String> = blacklist.iter().cloned().collect();
             let Ok(resolved) = self
                 .source_resolver
-                .resolve_fallback_excluding(song, is_prefetch, &excluded)
+                .resolve_fallback_excluding(song, mode.is_prefetch(), &excluded)
                 .await
             else {
                 return Ok(None);
@@ -949,6 +1025,9 @@ impl MuxPlayer {
                 audio_cache.store_prefetched_widevine(id, &resolved.response);
             }
             let (details, src) = details_from_response(resolved.response);
+            if mode == ResolveMode::Fresh {
+                invalidate_cached_src(audio_cache.as_ref(), &src);
+            }
             let candidates =
                 self.ordered_candidate_players(current_idx, PlayerCandidateFilter::Any);
             if let Some((idx, player)) = self
@@ -1015,10 +1094,10 @@ impl MuxPlayer {
         blacklist: &mut HashSet<String>,
         candidate_src: Option<&ValidSrc<'_>>,
         tried: &mut HashSet<(String, String, bool)>,
-        is_prefetch: bool,
+        mode: ResolveMode,
     ) -> Result<ResolvedTarget, PlayerError> {
         if let Some(resolved) = self
-            .try_fallback_url_resolvers(action, song, blacklist, tried, is_prefetch)
+            .try_fallback_url_resolvers(action, song, blacklist, tried, mode)
             .await?
         {
             return Ok(resolved);
@@ -1061,7 +1140,7 @@ impl MuxPlayer {
             blacklist,
             candidate_src.as_ref(),
             &mut tried,
-            false,
+            ResolveMode::Play,
         ))
         .await?;
         self.record_playback_source(resolved.url_extension.as_deref());
@@ -1116,7 +1195,8 @@ impl MuxPlayer {
         song: &Song,
     ) -> Result<ResolvedSongDetails, PlayerError> {
         let mut action = ResolutionAction::SelectOnly;
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, true)).await?;
+        let resolved =
+            Box::pin(self.resolve_song_pipeline(song, &mut action, ResolveMode::Prefetch)).await?;
         Ok(resolved.details)
     }
 
@@ -1124,10 +1204,10 @@ impl MuxPlayer {
     async fn resolve_song_target(
         &self,
         song: &Song,
-        is_prefetch: bool,
+        mode: ResolveMode,
     ) -> Result<(usize, Arc<dyn AudioPlayerContext>, ValidSrc<'static>), PlayerError> {
         let mut action = ResolutionAction::SelectOnly;
-        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, is_prefetch)).await?;
+        let resolved = Box::pin(self.resolve_song_pipeline(song, &mut action, mode)).await?;
         Ok((resolved.idx, resolved.player, resolved.src))
     }
 
@@ -1135,7 +1215,9 @@ impl MuxPlayer {
     /// consume it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn prefetch_next_song(&self, song: &Song) -> Result<bool, PlayerError> {
-        let (target_idx, target_player, src) = self.resolve_song_target(song, true).await?;
+        let (target_idx, target_player, src) = self
+            .resolve_song_target(song, ResolveMode::Prefetch)
+            .await?;
         let current_idx = self.active_idx.load(Ordering::Acquire);
         if target_idx != current_idx {
             return Ok(false);
@@ -1241,7 +1323,8 @@ impl MuxPlayer {
         duration: Duration,
     ) -> Result<bool, PlayerError> {
         let mut transition = self.transition.lock().await;
-        let (target_idx, target_player, src) = self.resolve_song_target(song, false).await?;
+        let (target_idx, target_player, src) =
+            self.resolve_song_target(song, ResolveMode::Play).await?;
         let transitioned = if target_idx == transition.active.idx {
             self.crossfade_same_player(&mut transition, &target_player, src.clone(), duration)
                 .await?
@@ -1260,6 +1343,103 @@ impl MuxPlayer {
             self.record_cache_status_for_src(&src);
         }
         Ok(transitioned)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn is_song_id_cached(song: &Song, audio_cache: &dyn AudioCacheContext) -> bool {
+        let Some(inner) = song.song.as_ref() else {
+            return false;
+        };
+        let Some(song_id) = inner.id.as_deref().filter(|id| !id.is_empty()) else {
+            return false;
+        };
+        if audio_cache.is_completely_cached("", Some(song_id), None) {
+            return true;
+        }
+        if let Some(ext) = inner.extension.as_deref().filter(|ext| !ext.is_empty())
+            && let Some(stripped) = song_id.strip_prefix(&format!("{ext}:"))
+            && !stripped.is_empty()
+            && audio_cache.is_completely_cached("", Some(stripped), None)
+        {
+            return true;
+        }
+        false
+    }
+
+    /// Downloads and commits a remote song's entire audio stream into the disk
+    /// cache. Local files are skipped cleanly.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn cache_song(&self, song: &Song) -> Result<CacheSongOutcome, PlayerError> {
+        let resolved_src = match get_valid_src(song) {
+            Ok(ValidSrc::Path(_)) => return Ok(CacheSongOutcome::SkippedLocal),
+            Ok(src) => src.into_owned(),
+            Err(_) => {
+                let cache = Arc::clone(&*self.audio_cache.read().unwrap());
+                if Self::is_song_id_cached(song, cache.as_ref()) {
+                    return Ok(CacheSongOutcome::AlreadyCached);
+                }
+                if let Some(cached_src) = get_cached_expired_src(song, cache.as_ref()) {
+                    cached_src.into_owned()
+                } else {
+                    let resp = match self.source_resolver.resolve(song, true).await {
+                        Ok(resp) if !resp.url.is_empty() => resp,
+                        _ => {
+                            self.source_resolver
+                                .resolve_fallback_excluding(song, true, &[])
+                                .await?
+                                .response
+                        }
+                    };
+                    if resp.url.is_empty() {
+                        return Err(PlayerError::NoSrcFound(Box::new(song.clone())));
+                    }
+                    let (_, src) = details_from_response(resp);
+                    src
+                }
+            }
+        };
+
+        let is_widevine = resolved_src.widevine().is_some();
+        let (url, decryption_key, cache_key) = match resolved_src {
+            ValidSrc::Path(_) => return Ok(CacheSongOutcome::SkippedLocal),
+            ValidSrc::Url {
+                url,
+                decryption_key,
+                cache_key,
+                ..
+            } => (url, decryption_key, cache_key),
+        };
+
+        let cache = Arc::clone(&*self.audio_cache.read().unwrap());
+        if let Some(cache_key) = cache_key.as_deref()
+            && !cache_key.is_empty()
+        {
+            cache.register_key(url.as_ref(), cache_key);
+        }
+        if cache.is_completely_cached(
+            url.as_ref(),
+            cache_key.as_deref(),
+            decryption_key.as_deref(),
+        ) {
+            return Ok(CacheSongOutcome::AlreadyCached);
+        }
+
+        let url_owned = url.into_owned();
+        let decryption_owned = decryption_key.clone();
+        tokio::task::spawn_blocking(move || -> Result<(), std::io::Error> {
+            let mut stream = if is_widevine {
+                cache.open_widevine_stream(&url_owned)?
+            } else {
+                cache.open_stream(&url_owned, decryption_owned.as_deref())?
+            };
+            std::io::copy(&mut stream, &mut std::io::sink())?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| PlayerError::PlaybackUrlResolutionFailed(error.to_string()))?
+        .map_err(|error| PlayerError::PlaybackUrlResolutionFailed(error.to_string()))?;
+
+        Ok(CacheSongOutcome::Cached)
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

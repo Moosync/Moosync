@@ -1,9 +1,13 @@
+#![recursion_limit = "256"]
+
 // Manually find the generated files since bazel doesn't set vars for slint
 // slint::include_modules!();
 include!(concat!(env!("OUT_DIR"), "/app.rs"));
 
 #[cfg(target_os = "android")]
 use std::sync::OnceLock;
+#[cfg(not(target_os = "ios"))]
+use std::thread::available_parallelism;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -13,7 +17,6 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    thread::available_parallelism,
     time::Duration,
 };
 
@@ -21,16 +24,23 @@ use extensions_proto::moosync::types::{
     PlayerEvent as PlayerEventMessage, player_event::Event as PlayerEvent,
 };
 use player_proto::moosync::types::RepeatMode;
-#[cfg(not(target_os = "android"))]
-use preferences::keys::{MINIMIZE_TO_TRAY, PreferenceItemExt};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use preferences::keys::MINIMIZE_TO_TRAY;
+use preferences::keys::PreferenceItemExt;
 use slint::{Image, Model, ModelRc, VecModel};
-use songs_proto::moosync::types::{PlaybackSource, Song};
+use songs_proto::moosync::types::{PlaybackSource, Playlist, Song};
 use state_manager::StateManager;
+#[cfg(not(target_os = "ios"))]
 use tokio::runtime::Builder;
 #[cfg(target_os = "android")]
 use tokio::runtime::Runtime;
-use tracing::{Instrument, debug, trace};
-use types::{debounce::DebounceHandle, prelude::format_duration};
+#[cfg(not(target_os = "ios"))]
+use tracing::debug;
+use tracing::{Instrument, trace};
+use types::{
+    debounce::DebounceHandle,
+    prelude::{SongsExt, format_duration},
+};
 
 #[cfg(target_os = "android")]
 use crate::utils::android::get_android_context;
@@ -38,7 +48,7 @@ use crate::{
     pages::{NavigationManager, PageLifecycleManager},
     utils::{
         find_cached_or_local_image, load_image, load_or_fetch_image, playback_source_for_page,
-        resolve_image, update_lazy_model_item,
+        record_playlist_adds, resolve_image, update_lazy_model_item,
     },
 };
 
@@ -48,6 +58,8 @@ mod accounts_test;
 #[cfg(target_os = "android")]
 mod android_bridge;
 pub mod error;
+#[cfg(target_os = "ios")]
+mod ios;
 mod main_content;
 mod pages;
 pub mod settings;
@@ -69,9 +81,11 @@ mod widevine_test;
 #[cfg(test)]
 mod window_info_test;
 
+#[cfg(target_os = "ios")]
+pub use ios::run;
 pub use window_info::{WINDOW_EVENTS, WindowEvents};
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn run() {
     let threads = available_parallelism()
@@ -126,7 +140,7 @@ pub fn run() {
     );
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_signal_handlers() {
     tokio::spawn(
@@ -238,6 +252,46 @@ pub fn run() {
     slint::run_event_loop().unwrap();
 }
 
+static TOAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Shows a temporary toast banner near the bottom of the window for 2.5
+/// seconds. Calling it again replaces the message and resets the timer.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn show_toast(main_window_weak: &slint::Weak<MainWindow>, message: String) {
+    let generation = TOAST_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let weak_show = main_window_weak.clone();
+    let _ = weak_show.upgrade_in_event_loop(move |window| {
+        let toast = window.global::<ToastState>();
+        toast.set_message(message.into());
+        toast.set_visible(true);
+    });
+
+    let weak_hide = main_window_weak.clone();
+    tokio::spawn(
+        async move {
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            if TOAST_GENERATION.load(Ordering::SeqCst) == generation {
+                let _ = weak_hide.upgrade_in_event_loop(move |window| {
+                    window.global::<ToastState>().set_visible(false);
+                });
+            }
+        }
+        .in_current_span(),
+    );
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+fn format_queue_toast_message(songs: &[Song], verb: &str) -> String {
+    if songs.len() == 1 {
+        let title = songs[0].get_title().unwrap_or_default();
+        if title.is_empty() {
+            return format!("{verb} 1 song to queue");
+        }
+        return format!("{verb} \"{title}\" to queue");
+    }
+    format!("{verb} {} songs to queue", songs.len())
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_resize(main_window: &MainWindow) {
     let window = main_window.window();
@@ -296,7 +350,80 @@ fn setup_window_controls(main_window: &MainWindow) {
     );
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "macos")]
+#[tracing::instrument(level = "debug", skip_all)]
+fn activate_macos_app() {
+    use std::ffi::{c_char, c_void};
+
+    type ObjId = *mut c_void;
+    type Sel = *mut c_void;
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> ObjId;
+        fn sel_registerName(name: *const c_char) -> Sel;
+        fn objc_msgSend();
+    }
+
+    unsafe {
+        let msg_id: unsafe extern "C" fn(ObjId, Sel) -> ObjId =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_void_bool: unsafe extern "C" fn(ObjId, Sel, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_void_id: unsafe extern "C" fn(ObjId, Sel, ObjId) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_bool: unsafe extern "C" fn(ObjId, Sel) -> bool =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_usize: unsafe extern "C" fn(ObjId, Sel) -> usize =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_id_usize: unsafe extern "C" fn(ObjId, Sel, usize) -> ObjId =
+            std::mem::transmute(objc_msgSend as *const ());
+
+        let ns_app_class = objc_getClass(b"NSApplication\0".as_ptr().cast::<c_char>());
+        if ns_app_class.is_null() {
+            return;
+        }
+        let shared_app_sel = sel_registerName(b"sharedApplication\0".as_ptr().cast::<c_char>());
+        let app = msg_id(ns_app_class, shared_app_sel);
+        if app.is_null() {
+            return;
+        }
+
+        let activate_sel =
+            sel_registerName(b"activateIgnoringOtherApps:\0".as_ptr().cast::<c_char>());
+        msg_void_bool(app, activate_sel, true);
+
+        let windows_sel = sel_registerName(b"windows\0".as_ptr().cast::<c_char>());
+        let windows = msg_id(app, windows_sel);
+        if windows.is_null() {
+            return;
+        }
+
+        let count_sel = sel_registerName(b"count\0".as_ptr().cast::<c_char>());
+        let obj_at_sel = sel_registerName(b"objectAtIndex:\0".as_ptr().cast::<c_char>());
+        let can_main_sel = sel_registerName(b"canBecomeMainWindow\0".as_ptr().cast::<c_char>());
+        let is_mini_sel = sel_registerName(b"isMiniaturized\0".as_ptr().cast::<c_char>());
+        let demini_sel = sel_registerName(b"deminiaturize:\0".as_ptr().cast::<c_char>());
+        let front_sel = sel_registerName(b"makeKeyAndOrderFront:\0".as_ptr().cast::<c_char>());
+
+        let count = msg_usize(windows, count_sel);
+        for index in 0..count {
+            let win = msg_id_usize(windows, obj_at_sel, index);
+            if win.is_null() {
+                continue;
+            }
+            if !msg_bool(win, can_main_sel) {
+                continue;
+            }
+            if msg_bool(win, is_mini_sel) {
+                msg_void_id(win, demini_sel, std::ptr::null_mut());
+            }
+            msg_void_id(win, front_sel, std::ptr::null_mut());
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tracing::instrument(level = "debug", skip_all)]
 fn setup_tray(main_window: &MainWindow, state_manager: &StateManager) -> Option<AppTray> {
     let tray = match AppTray::new() {
@@ -309,8 +436,14 @@ fn setup_tray(main_window: &MainWindow, state_manager: &StateManager) -> Option<
 
     let mw_weak = main_window.as_weak();
     tray.on_show_window(move || {
+        tracing::debug!("Tray show_window activated");
         if let Some(mw) = mw_weak.upgrade() {
-            let _ = mw.show();
+            mw.window().set_minimized(false);
+            if let Err(err) = mw.show() {
+                tracing::error!("Failed to show main window from tray: {:?}", err);
+            }
+            #[cfg(target_os = "macos")]
+            activate_macos_app();
         }
     });
 
@@ -356,10 +489,14 @@ where
         let Some(main_window) = mw_weak.upgrade() else {
             return;
         };
-        let player_props = main_window.global::<PlayerProps>();
-        let current = player_props.get_current_song();
-        if current.id == song_id {
-            update_cover(&main_window, image);
+        let cover_helper = main_window.global::<CoverHelper>();
+        cover_helper.set_cover_revision(cover_helper.get_cover_revision().wrapping_add(1));
+        if !song_id.is_empty() {
+            let player_props = main_window.global::<PlayerProps>();
+            let current = player_props.get_current_song();
+            if current.id == song_id {
+                update_cover(&main_window, image);
+            }
         }
     })
 }
@@ -375,7 +512,11 @@ fn setup_cover_helper(main_window: &MainWindow, state_manager: &StateManager) {
         move |song_model| {
             trace!("Fetching high-res cover for song {}", song_model.title);
             let song_id = song_model.id.to_string();
-            let cover_url = song_model.coverPathUrlHigh.to_string();
+            let cover_url = if !song_model.coverPathUrlHigh.is_empty() {
+                song_model.coverPathUrlHigh.to_string()
+            } else {
+                song_model.coverPathUrlLow.to_string()
+            };
             handle_cover_fetch(
                 mw_high.clone(),
                 cache_dir_high.clone(),
@@ -630,24 +771,29 @@ fn setup_song_cbs(
         }
     );
 
+    main_content::smart_playlist::register_callbacks(main_window, state_manager);
+
     let sm = state_manager.clone();
-    let main_window_weak_add = main_window.as_weak();
+    let main_window_weak = main_window.as_weak();
     crate::slint_cb!(
         main_window.global::<AppCallbacks>(),
         on_add_song_to_queue,
         move |song_model| {
             let song = Song::from(song_model);
-            let origin = main_window_weak_add
+            let message = format_queue_toast_message(std::slice::from_ref(&song), "Added");
+            let origin = main_window_weak
                 .upgrade()
                 .map(|window| {
                     playback_source_for_page(window.global::<AppProps>().get_active_page())
                 })
                 .unwrap_or(PlaybackSource::Manual);
             let sm = sm.clone();
+            let weak = main_window_weak.clone();
             tokio::spawn(
                 async move {
                     let queue = sm.get_player_handler();
                     queue.add_to_queue_with_origin(vec![song], origin).await;
+                    show_toast(&weak, message);
                 }
                 .in_current_span(),
             );
@@ -677,7 +823,13 @@ fn setup_song_cbs(
                     return;
                 }
             }
+            let message = if action == SongDetailAction::AddToQueue && !songs.is_empty() {
+                Some(format_queue_toast_message(&songs, "Added"))
+            } else {
+                None
+            };
             let sm = sm.clone();
+            let weak = main_window_weak.clone();
             tokio::spawn(
                 async move {
                     let queue = sm.get_player_handler();
@@ -687,6 +839,9 @@ fn setup_song_cbs(
                         }
                         SongDetailAction::AddToQueue => {
                             queue.add_to_queue_with_origin(songs, origin).await;
+                            if let Some(toast_message) = message {
+                                show_toast(&weak, toast_message);
+                            }
                         }
                     }
                 }
@@ -813,12 +968,156 @@ pub(crate) fn update_player_event_props(player_props: &PlayerProps, event: &Play
     }
 }
 
+const FAVORITES_PLAYLIST_ID: &str = "favorites";
+const FAVORITES_PLAYLIST_NAME: &str = "Favorites";
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn sync_favorite_state(
+    main_window_weak: slint::Weak<MainWindow>,
+    state_manager: StateManager,
+    song_id: Option<String>,
+) {
+    let is_favorite = match song_id {
+        Some(id) => match state_manager
+            .get_database()
+            .is_song_in_playlist(FAVORITES_PLAYLIST_ID, &id)
+            .await
+        {
+            Ok(found) => found,
+            Err(err) => {
+                tracing::error!(
+                    "Failed to check favorite state for song '{}': {:?}",
+                    id,
+                    err
+                );
+                false
+            }
+        },
+        None => false,
+    };
+
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(main_window) = main_window_weak.upgrade() {
+            main_window
+                .global::<PlayerProps>()
+                .set_is_favorite(is_favorite);
+        }
+    });
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn ensure_favorites_playlist(database: &database::Database) {
+    let existing = database
+        .get_playlists(
+            Playlist {
+                playlist_id: Some(FAVORITES_PLAYLIST_ID.to_string()),
+                ..Default::default()
+            },
+            false,
+        )
+        .await;
+    match existing {
+        Ok(list) if !list.is_empty() => {}
+        Ok(_) => {
+            if let Err(err) = database
+                .create_playlist(Playlist {
+                    playlist_id: Some(FAVORITES_PLAYLIST_ID.to_string()),
+                    playlist_name: FAVORITES_PLAYLIST_NAME.to_string(),
+                    library_item: Some(true),
+                    ..Default::default()
+                })
+                .await
+            {
+                tracing::error!("Failed to create Favorites playlist: {:?}", err);
+            }
+        }
+        Err(err) => {
+            tracing::error!("Failed to query Favorites playlist: {:?}", err);
+        }
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn toggle_current_song_favorite(
+    main_window_weak: slint::Weak<MainWindow>,
+    state_manager: StateManager,
+) {
+    let Some(song) = state_manager
+        .get_player_handler()
+        .player_data
+        .current_song()
+    else {
+        return;
+    };
+    let Some(song_id) = song.get_id().map(|id| id.into_owned()) else {
+        return;
+    };
+    let database = state_manager.get_database();
+    let currently_favorite = match database
+        .is_song_in_playlist(FAVORITES_PLAYLIST_ID, &song_id)
+        .await
+    {
+        Ok(found) => found,
+        Err(err) => {
+            tracing::error!(
+                "Failed to check favorite state for song '{}': {:?}",
+                song_id,
+                err
+            );
+            false
+        }
+    };
+
+    let next_state = if currently_favorite {
+        match database
+            .remove_from_playlist(FAVORITES_PLAYLIST_ID, &[song_id.clone()])
+            .await
+        {
+            Ok(()) => false,
+            Err(err) => {
+                tracing::error!(
+                    "Failed to remove song '{}' from Favorites: {:?}",
+                    song_id,
+                    err
+                );
+                true
+            }
+        }
+    } else {
+        ensure_favorites_playlist(&database).await;
+        match database
+            .add_to_playlist(FAVORITES_PLAYLIST_ID, &[song])
+            .await
+        {
+            Ok(added_songs) => {
+                record_playlist_adds(&database, &added_songs).await;
+                true
+            }
+            Err(err) => {
+                tracing::error!("Failed to add song '{}' to Favorites: {:?}", song_id, err);
+                false
+            }
+        }
+    };
+
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(main_window) = main_window_weak.upgrade() {
+            main_window
+                .global::<PlayerProps>()
+                .set_is_favorite(next_state);
+        }
+    });
+}
+
 #[tracing::instrument(level = "debug", skip_all)]
 fn apply_current_song(
     main_window_weak: slint::Weak<MainWindow>,
     state_manager: StateManager,
     song: Option<Song>,
 ) {
+    let song_id = song
+        .as_ref()
+        .and_then(|current| current.get_id().map(|id| id.into_owned()));
     let active_idx = if song.is_some() {
         state_manager
             .get_player_handler()
@@ -827,6 +1126,10 @@ fn apply_current_song(
     } else {
         -1
     };
+    tokio::spawn(
+        sync_favorite_state(main_window_weak.clone(), state_manager.clone(), song_id)
+            .in_current_span(),
+    );
     let _ = slint::invoke_from_event_loop(move || {
         let Some(main_window) = main_window_weak.upgrade() else {
             return;
@@ -992,6 +1295,34 @@ fn setup_player_bottom_bar_callbacks(main_window: &MainWindow, state_manager: &S
                 async move {
                     let player_handler = sm.get_player_handler();
                     player_handler.set_volume(volume as u8).await;
+                }
+                .in_current_span(),
+            );
+        }
+    );
+
+    let sm = state_manager.clone();
+    let mw_weak = main_window.as_weak();
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_toggle_favorite,
+        move || {
+            let sm = sm.clone();
+            let mw_weak = mw_weak.clone();
+            tokio::spawn(toggle_current_song_favorite(mw_weak, sm).in_current_span());
+        }
+    );
+
+    let sm = state_manager.clone();
+    crate::slint_cb!(
+        main_window.global::<BottomBarCallbacks>(),
+        on_skip_song,
+        move || {
+            let sm = sm.clone();
+            tokio::spawn(
+                async move {
+                    let player_handler = sm.get_player_handler();
+                    player_handler.skip_song().await;
                 }
                 .in_current_span(),
             );

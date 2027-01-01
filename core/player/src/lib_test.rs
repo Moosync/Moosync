@@ -1378,6 +1378,64 @@ async fn test_autoplay_play_index_remove_disable_and_clear_preserves(
 #[tokio::test]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
+async fn test_autoplay_recalculates_completely_when_main_queue_changes(
+    player_handler: Arc<PlayerHandler>,
+) {
+    struct EchoAutoplayResolver {
+        calls: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::autoplay::AutoplayResolver for EchoAutoplayResolver {
+        #[tracing::instrument(level = "debug", skip_all)]
+        async fn fetch_recommendations(&self, related_songs: Vec<Song>) -> Vec<Song> {
+            let ids: Vec<String> = related_songs
+                .iter()
+                .filter_map(|song| song.get_id().map(|id| id.into_owned()))
+                .collect();
+            self.calls.lock().unwrap().push(ids.clone());
+            vec![create_mock_song(
+                &format!("auto_for_{}", ids.join("_")),
+                "Generated",
+            )]
+        }
+    }
+
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    player_handler
+        .autoplay
+        .set_resolver(Arc::new(EchoAutoplayResolver {
+            calls: Arc::clone(&calls),
+        }));
+
+    let s1 = create_mock_song("s1", "Song 1");
+    let s2 = create_mock_song("s2", "Song 2");
+    player_handler.play_now(vec![s1]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    assert_eq!(
+        player_handler.autoplay.get_queue()[0].get_id().as_deref(),
+        Some("auto_for_s1")
+    );
+
+    player_handler.add_to_queue(vec![s2]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    assert_eq!(
+        player_handler.autoplay.get_queue()[0].get_id().as_deref(),
+        Some("auto_for_s1_s2")
+    );
+
+    player_handler.remove_from_queue(1).await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    assert_eq!(
+        player_handler.autoplay.get_queue()[0].get_id().as_deref(),
+        Some("auto_for_s1")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
 async fn test_on_prequeued_transition_advances_without_resetting_src() {
     let player_handler = player_handler();
     let song1 = create_mock_song("1", "Song 1");

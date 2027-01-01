@@ -56,6 +56,7 @@ message ExtensionCommand {
     PlayerFadeOutRequest player_fade_out = 45;
     PlayerFadeInRequest player_fade_in = 46;
     RepeatModeChangedRequest repeat_mode_changed = 47;
+    RequestedSmartPlaylistRequest requested_smart_playlist = 48;
   }
 }
 
@@ -105,6 +106,7 @@ message ExtensionCommandResponse {
     PlayerFadeOutResponse player_fade_out = 45;
     PlayerFadeInResponse player_fade_in = 46;
     RepeatModeChangedResponse repeat_mode_changed = 47;
+    RequestedSmartPlaylistResponse requested_smart_playlist = 48;
   }
 }
 
@@ -242,6 +244,17 @@ message RequestedRecommendationsRequest {
 
 message RequestedRecommendationsResponse {
   repeated Song songs = 1;
+}
+
+message RequestedSmartPlaylistRequest {
+  optional string name = 1;
+  optional SmartPlaylistConfig config = 2;
+  repeated Song seed_songs = 3;
+}
+
+message RequestedSmartPlaylistResponse {
+  optional Playlist playlist = 1;
+  repeated Song songs = 2;
 }
 
 message RequestedLyricsRequest {
@@ -458,6 +471,7 @@ message MainCommand {
     GetSettingRequest get_setting = 86;
     SetSettingRequest set_setting = 87;
     ResetSettingRequest reset_setting = 88;
+    PreloadSongsRequest preload_songs = 89;
   }
   reserved 2;
 }
@@ -551,6 +565,7 @@ message MainCommandResponse {
     GetSettingResponse get_setting = 87;
     SetSettingResponse set_setting = 88;
     ResetSettingResponse reset_setting = 89;
+    PreloadSongsResponse preload_songs = 90;
   }
   reserved 2;
 }
@@ -942,6 +957,7 @@ enum ExtensionProviderScope {
   PROVIDER_ACCESS = 23;
   ACCOUNT_MANAGEMENT = 24;
   SETTINGS_CONTROLS = 25;
+  SMART_PLAYLIST = 26;
 }
 
 message ProviderStatus {
@@ -1515,3 +1531,9 @@ message ResetSettingRequest {
 message ResetSettingResponse {
   bool success = 1;
 }
+
+message PreloadSongsRequest {
+  repeated Song songs = 1;
+}
+
+message PreloadSongsResponse {}

@@ -1,0 +1,133 @@
+import { ScrollView } from "std-widgets.slint";
+import { SettingsPages, Theme } from "../constants_mobile.slint";
+import { BottomSheetMobile } from "bottom_sheet_mobile.slint";
+import { IconButton } from "icon_button_mobile.slint";
+import { PillButton } from "pill_button_mobile.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
+import { SettingsState } from "../settings/settings_props.slint";
+
+export component LanSyncDevicesModalMobile inherits BottomSheetMobile {
+    base_content_height: 380px;
+
+    close => {
+        LanSyncState.show_devices_modal = false;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.paddingXs;
+        padding-right: Theme.paddingXs;
+        alignment: space-between;
+
+        Text {
+            text: @tr("Devices");
+            font-size: Theme.modelTitle;
+            font-weight: 700;
+            color: Theme.textPrimary;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        IconButton {
+            accessible-label: @tr("Close");
+            icon_source: @image-url("../icons/cross.svg");
+            icon_size: Theme.iconSizeMd;
+            clicked => {
+                LanSyncState.show_devices_modal = false;
+            }
+        }
+    }
+
+    if LanSyncState.has_online_peers: ScrollView {
+        vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
+
+        VerticalLayout {
+            width: parent.visible-width;
+            spacing: Theme.spacingSm;
+
+            for peer in LanSyncState.peers: Rectangle {
+                visible: peer.online;
+                height: peer.online ? self.preferred-height : 0px;
+                background: Theme.primary;
+                border-radius: Theme.borderRadiusMd;
+
+                if peer.online: VerticalLayout {
+                    padding: Theme.paddingMd;
+                    spacing: Theme.spacingSm;
+
+                    HorizontalLayout {
+                        spacing: Theme.spacingSm;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Rectangle {
+                                width: Theme.statusDotSize;
+                                height: Theme.statusDotSize;
+                                border-radius: Theme.statusDotSize / 2;
+                                background: Theme.accent;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.spacingTiny;
+
+                            Text {
+                                text: peer.name;
+                                font-size: Theme.body;
+                                font-weight: 600;
+                                color: Theme.textPrimary;
+                                overflow: elide;
+                            }
+
+                            if peer.address != "": Text {
+                                text: peer.address;
+                                font-size: Theme.caption;
+                                color: Theme.textSecondary;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    PillButton {
+                        width: 100%;
+                        text: @tr("Play on this device");
+                        clicked => {
+                            LanSyncState.send_queue(peer.peer_id);
+                            LanSyncState.show_devices_modal = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !LanSyncState.has_online_peers: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        spacing: Theme.spacingMd;
+
+        Text {
+            text: @tr("No paired devices are online right now.");
+            font-size: Theme.body;
+            color: Theme.textSecondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            PillButton {
+                text: @tr("Open LAN Sync settings");
+                filled: false;
+                clicked => {
+                    LanSyncState.show_devices_modal = false;
+                    SettingsState.active_page = SettingsPages.LanSync;
+                    SettingsState.show_settings = true;
+                }
+            }
+        }
+    }
+}

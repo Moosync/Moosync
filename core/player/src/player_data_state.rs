@@ -41,6 +41,15 @@ pub struct PlayerDataState {
     /// Fires when playback seeks to a new timestamp (e.g.,
     /// `Duration::from_secs(30)`).
     pub on_seeked: SubscriberList<Duration>,
+    /// Fires when the user explicitly clicks the Skip Song (dislike) button.
+    pub on_song_skipped: SubscriberList<Song>,
+    /// Fires when the user replays a track (Previous to restart/revisit or
+    /// repeat mode looping the active track).
+    pub on_song_replayed: SubscriberList<Song>,
+    /// Fires after `on_queue_updated` when the user adds or removes queue
+    /// items, but not when playback advances, reorders, or consumes
+    /// autoplay tracks.
+    pub on_queue_edited: SubscriberList<()>,
 }
 
 impl PlayerDataState {
@@ -70,6 +79,9 @@ impl PlayerDataState {
             on_player_event: SubscriberList::new(),
             on_volume_changed: SubscriberList::new(),
             on_seeked: SubscriberList::new(),
+            on_song_skipped: SubscriberList::new(),
+            on_song_replayed: SubscriberList::new(),
+            on_queue_edited: SubscriberList::new(),
         }
     }
 
@@ -86,6 +98,22 @@ impl PlayerDataState {
         let queue = self.bundle.read().unwrap().data.song_queue.clone();
         self.on_queue_updated.emit(queue);
         self.persist();
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn emit_queue_edited(&self) {
+        self.emit_queue_updated();
+        self.on_queue_edited.emit(());
+    }
+
+    /// Emits a queue edit unless the change only consumed an autoplay track.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn emit_queue_changed_by(&self, origin: PlaybackSource) {
+        if origin == PlaybackSource::Autoplay {
+            self.emit_queue_updated();
+            return;
+        }
+        self.emit_queue_edited();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -198,6 +226,25 @@ impl PlayerDataState {
             .collect()
     }
 
+    /// Returns songs the user queued that should steer autoplay: every upcoming
+    /// track plus the active one unless autoplay picked it. Already passed
+    /// tracks only count through qualified play history.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn autoplay_seed_songs(&self) -> Vec<Song> {
+        let is_autoplay_pick = self.current_playback_source() == PlaybackSource::Autoplay;
+        let guard = self.bundle.read().unwrap();
+        let current_idx = guard.data.current_idx as usize;
+        let start = current_idx + usize::from(is_autoplay_pick);
+        let seeds: Vec<Song> = guard.data.song_queue.iter().skip(start).cloned().collect();
+        if seeds.is_empty()
+            && is_autoplay_pick
+            && let Some(current) = guard.data.song_queue.get(current_idx)
+        {
+            return vec![current.clone()];
+        }
+        seeds
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn upcoming_songs_to_prefetch(&self) -> Vec<Song> {
         let guard = self.bundle.read().unwrap();
@@ -223,7 +270,7 @@ impl PlayerDataState {
             guard.data.append_songs(songs);
             guard.sources.extend(repeat_n(origin, count));
         }
-        self.emit_queue_updated();
+        self.emit_queue_edited();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -244,7 +291,7 @@ impl PlayerDataState {
                 .sources
                 .splice(insert_pos..insert_pos, repeat_n(origin, count));
         }
-        self.emit_queue_updated();
+        self.emit_queue_edited();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -265,7 +312,7 @@ impl PlayerDataState {
                 guard.data.current_idx += 1;
             }
         }
-        self.emit_queue_updated();
+        self.emit_queue_edited();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -306,7 +353,23 @@ impl PlayerDataState {
             guard.data.clear_and_set(songs);
             guard.sources = vec![origin; count];
         }
-        self.emit_queue_updated();
+        self.emit_queue_changed_by(origin);
+    }
+
+    /// Replaces the entire queue with `songs` and selects the item at `idx`,
+    /// tagging each item with `origin`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn clear_and_set_with_index(&self, songs: Vec<Song>, idx: usize, origin: PlaybackSource) {
+        {
+            let mut guard = self.bundle.write().unwrap();
+            let count = songs.len();
+            guard.data.clear_and_set(songs);
+            guard.sources = vec![origin; count];
+            if count > 0 {
+                guard.data.set_index(idx.min(count - 1));
+            }
+        }
+        self.emit_queue_edited();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -328,7 +391,7 @@ impl PlayerDataState {
                 .splice(insert_pos..insert_pos, repeat_n(origin, count));
             guard.data.set_index(insert_pos);
         }
-        self.emit_queue_updated();
+        self.emit_queue_changed_by(origin);
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -409,7 +472,7 @@ impl PlayerDataState {
                 }
             }
         }
-        self.emit_queue_updated();
+        self.emit_queue_edited();
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -432,7 +495,7 @@ impl PlayerDataState {
             guard.data.clear_except_current();
             is_single
         };
-        self.emit_queue_updated();
+        self.emit_queue_edited();
         is_single
     }
 

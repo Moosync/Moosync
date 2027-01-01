@@ -6,12 +6,17 @@ use std::{
 };
 
 use cache::{CacheCategory, CacheManager};
-use image::{DynamicImage, ImageFormat, load_from_memory, open};
+use futures::future::join_all;
+use image::{
+    DynamicImage, GenericImage, ImageFormat, RgbaImage, imageops::FilterType, load_from_memory,
+    open,
+};
 pub use image_utils::{
     HIGH_RES_THUMBNAIL_SIZE, LOW_RES_THUMBNAIL_SIZE, find_cached_low_path,
-    find_cached_or_local_path, find_cached_path, get_safe_name, resize_image,
+    find_cached_or_local_path, find_cached_path, get_safe_name, is_usable_cover_path, resize_image,
     save_local_image_as_webp,
 };
+use sha2::{Digest, Sha256};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use tokio::{fs, task::spawn_blocking};
 use tracing::Instrument;
@@ -20,6 +25,19 @@ use tracing::Instrument;
 use super::android::get_android_context;
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
+const COLLAGE_CANVAS_SIZE: u32 = 600;
+const COLLAGE_HALF_SIZE: u32 = 300;
+
+/// Computes a deterministic SHA-256 hex digest for collage cache filenames.
+#[tracing::instrument(level = "debug", skip_all)]
+fn stable_collage_hash(urls: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    for url in urls {
+        hasher.update(url.as_bytes());
+        hasher.update(b"|");
+    }
+    hex::encode(hasher.finalize())
+}
 
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn dynamic_image_to_pixel_buffer(
@@ -82,22 +100,22 @@ where
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn download_image_bytes(cover_url: &str) -> Option<Vec<u8>> {
-    let response = match HTTP_CLIENT.get(cover_url).send().await {
+async fn download_image_bytes(url: &str) -> Option<Vec<u8>> {
+    let response = match HTTP_CLIENT.get(url).send().await {
         Ok(resp) if resp.status() == reqwest::StatusCode::OK => resp,
         Ok(resp) => {
             tracing::error!("Image request failed with status: {}", resp.status());
             return None;
         }
         Err(error) => {
-            tracing::error!("Failed to fetch image {cover_url}: {error:?}");
+            tracing::error!("Failed to fetch image {url}: {error:?}");
             return None;
         }
     };
     match response.bytes().await {
         Ok(bytes) => Some(bytes.to_vec()),
         Err(error) => {
-            tracing::error!("Failed to read response bytes from {cover_url}: {error:?}");
+            tracing::error!("Failed to read response bytes from {url}: {error:?}");
             None
         }
     }
@@ -448,4 +466,104 @@ pub async fn generate_blurred_cover_disk_cache(
     .unwrap_or(false);
 
     if saved { Some(blurred_path) } else { None }
+}
+
+/// Generates and caches a crisp 600x600 WebP collage from up to 4 distinct
+/// cover image URLs or paths (2-split for 2-3 covers, 2x2 grid for 4 covers).
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn generate_collage_image(cover_urls: &[String], cache_dir: &Path) -> Option<PathBuf> {
+    let mut unique_urls = Vec::with_capacity(4);
+    for raw_url in cover_urls {
+        let trimmed = raw_url.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let candidate = trimmed.to_string();
+        if !unique_urls.contains(&candidate) {
+            unique_urls.push(candidate);
+            if unique_urls.len() == 4 {
+                break;
+            }
+        }
+    }
+
+    if unique_urls.is_empty() {
+        return None;
+    }
+    if unique_urls.len() == 1 {
+        return resolve_image(&unique_urls[0], cache_dir).await;
+    }
+
+    let img_cache_dir = cache_dir.join("image_cache");
+    let collage_path = img_cache_dir.join(format!(
+        "collage_{}.webp",
+        stable_collage_hash(&unique_urls)
+    ));
+    if collage_path.exists() {
+        return Some(collage_path);
+    }
+
+    let resolved_paths: Vec<PathBuf> =
+        join_all(unique_urls.iter().map(|url| resolve_image(url, cache_dir)))
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+
+    if resolved_paths.is_empty() {
+        return None;
+    }
+    if resolved_paths.len() == 1 {
+        return resolved_paths.into_iter().next();
+    }
+
+    if !img_cache_dir.exists() {
+        let _ = fs::create_dir_all(&img_cache_dir).await;
+    }
+    let save_path = collage_path.clone();
+    let cache_root = cache_dir.to_path_buf();
+    let saved = spawn_blocking(move || {
+        let decoded: Vec<DynamicImage> = resolved_paths
+            .into_iter()
+            .filter_map(|path| open(&path).ok())
+            .collect();
+        if decoded.len() < 2 {
+            return false;
+        }
+
+        let mut canvas = RgbaImage::new(COLLAGE_CANVAS_SIZE, COLLAGE_CANVAS_SIZE);
+        if decoded.len() >= 4 {
+            let positions = [
+                (0, 0),
+                (COLLAGE_HALF_SIZE, 0),
+                (0, COLLAGE_HALF_SIZE),
+                (COLLAGE_HALF_SIZE, COLLAGE_HALF_SIZE),
+            ];
+            for (img, (x, y)) in decoded.iter().take(4).zip(positions) {
+                let tile = img
+                    .resize_to_fill(COLLAGE_HALF_SIZE, COLLAGE_HALF_SIZE, FilterType::Lanczos3)
+                    .to_rgba8();
+                let _ = canvas.copy_from(&tile, x, y);
+            }
+        } else {
+            let positions = [(0, 0), (COLLAGE_HALF_SIZE, 0)];
+            for (img, (x, y)) in decoded.iter().take(2).zip(positions) {
+                let tile = img
+                    .resize_to_fill(COLLAGE_HALF_SIZE, COLLAGE_CANVAS_SIZE, FilterType::Lanczos3)
+                    .to_rgba8();
+                let _ = canvas.copy_from(&tile, x, y);
+            }
+        }
+
+        let cache_manager = CacheManager::new(cache_root);
+        cache_manager
+            .write_with(CacheCategory::ImageCache, "app", &save_path, |target| {
+                DynamicImage::ImageRgba8(canvas).save_with_format(target, ImageFormat::WebP)
+            })
+            .is_ok()
+    })
+    .await
+    .unwrap_or(false);
+
+    if saved { Some(collage_path) } else { None }
 }

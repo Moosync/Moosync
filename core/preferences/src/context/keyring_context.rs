@@ -12,7 +12,14 @@ pub struct KeyringContext {
 impl KeyringContext {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(service: &str, user: &str) -> Result<Self, keyring::Error> {
-        let entry = Entry::new(service, user).ok();
+        let disable_keyring = cfg!(test)
+            || std::env::var_os("MOOSYNC_DISABLE_KEYRING").is_some()
+            || std::env::var_os("MOOSYNC_ENABLE_DUMMY_PLAYER").is_some();
+        let entry = if disable_keyring {
+            None
+        } else {
+            Entry::new(service, user).ok()
+        };
         Ok(Self {
             entry,
             fallback: Mutex::new(None),

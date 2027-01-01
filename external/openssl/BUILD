@@ -146,12 +146,14 @@ configure_make(
 configure_make(
     name = "openssl_default",
     args = select({
+        "@platforms//os:ios": [],
         "@platforms//os:macos": [],
         "//conditions:default": ["-j"],
     }),
     configure_command = select({
         "//:android_x86_64_config": "Configure",
         "//:android_arm64_config": "Configure",
+        "@platforms//os:ios": "Configure",
         "//conditions:default": "config",
     }),
     configure_in_place = True,
@@ -160,9 +162,22 @@ configure_make(
     ] + select({
         "//:android_x86_64_config": ["linux-generic64"],
         "//:android_arm64_config": ["linux-generic64"],
+        # The toolchain's ARFLAGS are for libtool, not for ar.
+        "//:ios_device_config": [
+            "ios64-xcrun",
+            "ARFLAGS=qc",
+        ],
+        "//:ios_simulator_config": [
+            "iossimulator-arm64-xcrun",
+            "ARFLAGS=qc",
+        ],
         "//conditions:default": [],
     }),
     env = select({
+        "@platforms//os:ios": {
+            "AR": "",
+            "PERL": "$$EXT_BUILD_ROOT$$/$(PERL)",
+        },
         "@platforms//os:macos": {
             "AR": "",
             "PERL": "$$EXT_BUILD_ROOT$$/$(PERL)",

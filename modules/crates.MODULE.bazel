@@ -13,6 +13,8 @@ crates.from_cargo(
         "aarch64-apple-darwin",
         "x86_64-linux-android",
         "aarch64-linux-android",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
     ],
 )
 crates.annotation(
@@ -20,6 +22,13 @@ crates.annotation(
     patch_args = ["-p1"],
     patches = [
         "//patches:wasmtime_environ_16k_android.patch",
+    ],
+)
+crates.annotation(
+    crate = "skia-bindings",
+    patch_args = ["-p1"],
+    patches = [
+        "//patches:skia_bindings_target_metal.patch",
     ],
 )
 crates.annotation(
@@ -64,6 +73,20 @@ crates.annotation_select(
     },
     crate = "rusty_ffmpeg",
     triples = ["x86_64-linux-android"],
+)
+crates.annotation_select(
+    build_script_env = {
+        "BINDGEN_EXTRA_CLANG_ARGS": "--target=arm64-apple-ios17.0",
+    },
+    crate = "rusty_ffmpeg",
+    triples = ["aarch64-apple-ios"],
+)
+crates.annotation_select(
+    build_script_env = {
+        "BINDGEN_EXTRA_CLANG_ARGS": "--target=arm64-apple-ios17.0-simulator",
+    },
+    crate = "rusty_ffmpeg",
+    triples = ["aarch64-apple-ios-sim"],
 )
 crates.annotation_select(
     build_script_data = [

@@ -252,6 +252,43 @@ fn test_preferences_get_secure_legacy_unencrypted_fallback(prefs_context: TestPr
 
 #[rstest]
 #[traced_test]
+fn test_sync_round_trip_plain_and_secure(prefs_context: TestPrefsContext) {
+    let TestPrefsContext { prefs, .. } = prefs_context;
+    let mut item = prefs.load(&MUSIC_PATHS);
+    item.value = Some(PreferenceValue {
+        value: Some(preference_value::Value::StringValue(
+            "http://a:b".to_string(),
+        )),
+    });
+    assert_ok!(prefs.save(item));
+    assert_ok!(prefs.set_secure("pkg.token".to_string(), Some("secret".to_string())));
+
+    let plain = prefs.read_for_sync("music_paths").unwrap();
+    let secure = prefs.read_for_sync("pkg.token").unwrap();
+    assert!(!plain.secure);
+    assert!(secure.secure);
+    assert!(prefs.read_for_sync("missing").is_none());
+    assert!(prefs.keys().contains(&"pkg.token".to_string()));
+
+    assert_ok!(prefs.write_from_sync("other.token", Some(secure)));
+    assert_ok!(prefs.write_from_sync("other.plain", Some(plain)));
+    assert_ok_eq_x!(
+        prefs.get_secure::<String>("other.token".to_string()),
+        "secret".to_string()
+    );
+    assert_eq!(
+        prefs.get("other.plain").unwrap().value.unwrap().value,
+        Some(preference_value::Value::StringValue(
+            "http://a:b".to_string()
+        ))
+    );
+
+    assert_ok!(prefs.write_from_sync("other.plain", None));
+    assert!(prefs.get("other.plain").is_none());
+}
+
+#[rstest]
+#[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_preferences_encrypt_decrypt_bytes_roundtrip(prefs_context: TestPrefsContext) {
     let TestPrefsContext { prefs, .. } = prefs_context;

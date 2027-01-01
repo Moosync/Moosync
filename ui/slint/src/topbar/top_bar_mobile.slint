@@ -65,6 +65,23 @@ export component TopBarMobile inherits Rectangle {
                 alignment: center;
 
                 IconButton {
+                    accessible-label: @tr("Build Smart Playlist");
+                    icon_source: @image-url("../icons/explore.svg");
+                    icon_size: Theme.iconSizeLg;
+                    width: Theme.mobileIconButtonSize;
+                    height: Theme.mobileIconButtonSize;
+                    clicked => {
+                        let songs = SongSelectionState.selected_songs;
+                        SongSelectionState.trigger_clear_selection();
+                        AppCallbacks.open_smart_playlist_modal_with_songs(songs);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                IconButton {
                     accessible-label: @tr("Select all");
                     icon_source: @image-url("../icons/select_all.svg");
                     icon_size: Theme.iconSizeLg;

@@ -17,9 +17,9 @@ pub trait ThemeExt {
     fn get_theme_item_or_default(&self) -> ThemeItem;
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 theme_macro::generate_theme_impl!("ui/slint/src/constants.slint");
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 theme_macro::generate_theme_impl!("ui/slint/src/constants_mobile.slint");
 
 impl ThemeExt for ThemeDetails {

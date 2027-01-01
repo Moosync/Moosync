@@ -50,6 +50,13 @@ export global ContextMenuItems {
                 has_sub_menu: false,
                 sub_items: [],
             },
+            {
+                action_id: "create_smart_playlist",
+                title: @tr("Build Smart Playlist"),
+                icon: @image-url("../icons/playlists.svg"),
+                has_sub_menu: false,
+                sub_items: [],
+            },
         ];
     }
 
@@ -59,6 +66,13 @@ export global ContextMenuItems {
                 action_id: "play_now",
                 title: @tr("Play Now"),
                 icon: @image-url("../icons/plain_play.svg"),
+                has_sub_menu: false,
+                sub_items: [],
+            },
+            {
+                action_id: "create_smart_playlist",
+                title: @tr("Build Smart Playlist"),
+                icon: @image-url("../icons/playlists.svg"),
                 has_sub_menu: false,
                 sub_items: [],
             },
@@ -103,6 +117,13 @@ export global ContextMenuItems {
                 sub_items: [],
             },
             {
+                action_id: "create_smart_playlist",
+                title: @tr("Build Smart Playlist"),
+                icon: @image-url("../icons/playlists.svg"),
+                has_sub_menu: false,
+                sub_items: [],
+            },
+            {
                 action_id: "remove_from_playlist",
                 title: @tr("Remove from Playlist"),
                 icon: @image-url("../icons/cross.svg"),
@@ -128,14 +149,11 @@ export global ContextMenuItems {
                 has_sub_menu: false,
                 sub_items: [],
             },
-            {
-                action_id: "save_playlist",
-                title: @tr("Save Playlist"),
-                icon: @image-url("../icons/playlists.svg"),
-                has_sub_menu: false,
-                sub_items: [],
-            },
         ];
+    }
+
+    pure public function get_add_to_library_title() -> string {
+        return @tr("Add to Library");
     }
 
     pure public function get_add_to_playlist_title() -> string {

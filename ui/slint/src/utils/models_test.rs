@@ -119,6 +119,7 @@ fn test_album_model_to_album() {
     let model = AlbumModel {
         id: "alb123".into(),
         title: "Greatest Hits".into(),
+        artist: "Various".into(),
         coverPathUrl: "https://example.com/cover.jpg".into(),
         songs_count: 12,
         coverPath: Image::default(),
@@ -404,6 +405,7 @@ fn test_to_extension_item_with_permissions_and_scopes() {
     ExtensionProviderScope::SettingsControls,
     ProviderScope::SettingsControls
 )]
+#[case(ExtensionProviderScope::SmartPlaylist, ProviderScope::SmartPlaylist)]
 #[traced_test]
 #[tracing::instrument(level = "debug", skip_all)]
 fn test_provider_scope_from_proto(

@@ -288,6 +288,7 @@ impl From<Album> for AlbumModel {
             id: album.album_id().into(),
             songs_count: album.album_song_count as i32,
             title: album.album_name().into(),
+            artist: album.album_artist.as_deref().unwrap_or_default().into(),
             extension: extension.into(),
         }
     }
@@ -299,6 +300,7 @@ impl From<AlbumModel> for Album {
         Self {
             album_id: (!model.id.is_empty()).then(|| model.id.to_string()),
             album_name: (!model.title.is_empty()).then(|| model.title.to_string()),
+            album_artist: (!model.artist.is_empty()).then(|| model.artist.to_string()),
             album_coverpath_high: (!model.coverPathUrl.is_empty())
                 .then(|| model.coverPathUrl.to_string()),
             album_coverpath_low: (!model.coverPathUrl.is_empty())
@@ -520,6 +522,7 @@ impl From<ExtensionProviderScope> for ProviderScope {
             ExtensionProviderScope::ProviderAccess => ProviderScope::ProviderAccess,
             ExtensionProviderScope::AccountManagement => ProviderScope::AccountManagement,
             ExtensionProviderScope::SettingsControls => ProviderScope::SettingsControls,
+            ExtensionProviderScope::SmartPlaylist => ProviderScope::SmartPlaylist,
         }
     }
 }

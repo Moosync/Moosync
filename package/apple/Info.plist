@@ -14,14 +14,29 @@
         <string>Moosync</string>
         <key>CFBundleIconFile</key>
         <string>icon.icns</string>
-        <key>CFBundlePackageType</key>
-        <string>APPL</string>
+        <key>CFBundleURLTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleURLName</key>
+                <string>app.moosync.moosync</string>
+                <key>CFBundleURLSchemes</key>
+                <array>
+                    <string>moosync</string>
+                </array>
+            </dict>
+        </array>
         <key>LSMinimumSystemVersion</key>
         <string>10.15</string>
         <key>CFBundleShortVersionString</key>
         <string>{VERSION}</string>
         <key>CFBundleVersion</key>
         <string>{RELEASE}</string>
+        <key>NSBonjourServices</key>
+        <array>
+            <string>_moosync._tcp</string>
+        </array>
+        <key>NSLocalNetworkUsageDescription</key>
+        <string>Moosync finds your other devices on this network to sync your library with them.</string>
         <key>NSHighResolutionCapable</key>
         <true />
     </dict>

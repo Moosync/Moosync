@@ -14,6 +14,7 @@ use assertables::assert_some;
 use extensions_proto::moosync::types::{
     ExtensionManifest, HostPermission, ManifestPermissions, PathPermission,
 };
+use extism::{Manifest, PluginBuilder, Wasm};
 use prost::Message;
 use rstest::rstest;
 use tempdir::TempDir;
@@ -27,7 +28,7 @@ use crate::{
     context::{
         extism_context::{
             CompileSlotGuard, ExtismContext, MAX_CONCURRENT_COMPILATIONS, PluginFailureKind,
-            classify_extism_error,
+            classify_extism_error, interpreter_config,
         },
         mod_test::MockReply,
     },
@@ -94,6 +95,49 @@ fn test_classify_extism_error(
     let actual = classify_extism_error(exit_code, was_cancelled);
 
     assert_eq!(actual, expected);
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_interpreter_config_runs_plugins() {
+    let module_returning_zero = b"\0asm\x01\0\0\0\x01\x05\x01\x60\0\x01\x7f\x03\x02\x01\0\
+        \x07\x07\x01\x03run\0\0\x0a\x06\x01\x04\0\x41\0\x0b";
+    let manifest = Manifest::new([Wasm::data(module_returning_zero.to_vec())]);
+    let mut plugin = PluginBuilder::new(manifest)
+        .with_wasi(true)
+        .with_cache_disabled()
+        .with_wasmtime_config(interpreter_config().unwrap())
+        .build()
+        .unwrap();
+
+    let output = plugin.call::<&str, Vec<u8>>("run", "").unwrap();
+
+    assert!(output.is_empty());
+}
+
+#[test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_interpreter_config_runs_gc_allocation() {
+    let gc_module = r#"(module
+  (type $box (struct (field i64) (field i64) (field i64) (field i64) (field i64) (field i64)))
+  (func (export "run") (result i32)
+    (drop (struct.new $box
+      (i64.const 1) (i64.const 2) (i64.const 3)
+      (i64.const 4) (i64.const 5) (i64.const 6)))
+    (i32.const 0)))"#;
+    let manifest = Manifest::new([Wasm::data(gc_module.as_bytes().to_vec())]);
+    let mut plugin = PluginBuilder::new(manifest)
+        .with_wasi(true)
+        .with_cache_disabled()
+        .with_wasmtime_config(interpreter_config().unwrap())
+        .build()
+        .unwrap();
+
+    let output = plugin.call::<&str, Vec<u8>>("run", "").unwrap();
+
+    assert!(output.is_empty());
 }
 
 #[test]

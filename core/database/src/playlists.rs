@@ -1,5 +1,6 @@
 use std::fmt::Debug;
 
+use prost::Message;
 use songs_proto::moosync::types::{GetSongOptions, Playlist, Song};
 use tracing::{info, trace, warn};
 use types::prelude::SongsExt;
@@ -32,22 +33,28 @@ impl PlaylistRepository {
     async fn insert_playlist(&self, playlist: &Playlist) -> Result<String, DatabaseError> {
         let id = playlist.playlist_id.as_ref().unwrap().clone();
         let song_count = playlist.playlist_song_count as i64;
+        let smart_config = playlist
+            .smart_playlist_config
+            .as_ref()
+            .map(Message::encode_to_vec);
         trace!("Inserting playlist");
-        sqlx::query!(
+        sqlx::query(
             "INSERT INTO playlists (
                 playlist_id, playlist_name, playlist_coverpath, playlist_song_count,
-                playlist_desc, playlist_path, extension, icon, library_item
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE(?9, 1))",
-            playlist.playlist_id,
-            playlist.playlist_name,
-            playlist.playlist_coverpath,
-            song_count,
-            playlist.playlist_desc,
-            playlist.playlist_path,
-            playlist.extension,
-            playlist.icon,
-            playlist.library_item,
+                playlist_desc, playlist_path, extension, icon, library_item,
+                smart_playlist_config
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE(?9, 1), ?10)",
         )
+        .bind(&playlist.playlist_id)
+        .bind(&playlist.playlist_name)
+        .bind(&playlist.playlist_coverpath)
+        .bind(song_count)
+        .bind(&playlist.playlist_desc)
+        .bind(&playlist.playlist_path)
+        .bind(&playlist.extension)
+        .bind(&playlist.icon)
+        .bind(playlist.library_item)
+        .bind(smart_config)
         .execute(&self.pools.write)
         .await
         .map_err(DatabaseError::Query)?;
@@ -227,22 +234,28 @@ impl PlaylistRepository {
     pub async fn update_playlist(&self, playlist: &Playlist) -> Result<(), DatabaseError> {
         trace!("Updating playlist");
         let song_count = playlist.playlist_song_count as i64;
-        sqlx::query!(
+        let smart_config = playlist
+            .smart_playlist_config
+            .as_ref()
+            .map(Message::encode_to_vec);
+        sqlx::query(
             "UPDATE playlists SET
                 playlist_name = ?1, playlist_coverpath = ?2, playlist_song_count = ?3,
                 playlist_desc = ?4, playlist_path = ?5, extension = ?6, icon = ?7,
-                library_item = COALESCE(?8, library_item)
-             WHERE playlist_id = ?9",
-            playlist.playlist_name,
-            playlist.playlist_coverpath,
-            song_count,
-            playlist.playlist_desc,
-            playlist.playlist_path,
-            playlist.extension,
-            playlist.icon,
-            playlist.library_item,
-            playlist.playlist_id,
+                library_item = COALESCE(?8, library_item),
+                smart_playlist_config = COALESCE(?9, smart_playlist_config)
+             WHERE playlist_id = ?10",
         )
+        .bind(&playlist.playlist_name)
+        .bind(&playlist.playlist_coverpath)
+        .bind(song_count)
+        .bind(&playlist.playlist_desc)
+        .bind(&playlist.playlist_path)
+        .bind(&playlist.extension)
+        .bind(&playlist.icon)
+        .bind(playlist.library_item)
+        .bind(smart_config)
+        .bind(&playlist.playlist_id)
         .execute(&self.pools.write)
         .await
         .map_err(DatabaseError::Query)?;

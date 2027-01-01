@@ -43,7 +43,7 @@ pub use context::{AudioPlayerContext, RodioPlayerContext};
 #[cfg(any(test, debug_assertions))]
 pub use context::{DummyAudioPlayerContext, DummyPersistContext};
 use extensions_proto::moosync::types::{LoadingEvent, PlayerState, player_event::Event};
-pub use mux_player::{MuxPlayer, ResolvedSongDetails};
+pub use mux_player::{CacheSongOutcome, MuxPlayer, ResolvedSongDetails};
 pub use player_data_ext::PlayerDataExt;
 pub use player_data_state::PlayerDataState;
 use player_proto::moosync::types::RepeatMode;
@@ -298,6 +298,14 @@ impl PlayerHandler {
         let ph_queue = ph.clone();
         ph.player_data.on_queue_updated.listen(move |_| {
             ph_queue.invalidate_prequeued_if_stale();
+        });
+
+        let ph_edited = ph.clone();
+        ph.player_data.on_queue_edited.listen(move |()| {
+            ph_edited.autoplay.recalculate_for_queue(
+                ph_edited.player_data.autoplay_seed_songs(),
+                ph_edited.player_data.queue_song_ids(),
+            );
         });
 
         let ph_repeat = ph.clone();
@@ -928,6 +936,20 @@ impl PlayerHandler {
         true
     }
 
+    /// Explicitly skips the current track, records it as skipped for taste
+    /// profiles, removes it from autoplay candidates, and advances to the next
+    /// track.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn skip_song(&self) {
+        if let Some(song) = self.player_data.current_song() {
+            if let Some(id) = song.get_id() {
+                self.autoplay.remove_by_id(id.as_ref());
+            }
+            self.player_data.on_song_skipped.emit(song);
+        }
+        self.next().await;
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn next(&self) {
         self.reset_consecutive_load_failures();
@@ -964,11 +986,20 @@ impl PlayerHandler {
             return;
         }
         self.reset_consecutive_load_failures();
-        if self.player_data.get_current_idx() > 0 {
-            self.cancel_prequeued_next().await;
-            let should_crossfade = self.should_crossfade_on_skip().await;
-            self.player_data.rewind_index();
-            self.transition_to_current_song(should_crossfade).await;
+        let pos = self.player.get_current_pos().unwrap_or_default();
+        if pos >= Duration::from_secs(3) || self.player_data.get_current_idx() == 0 {
+            if let Some(song) = self.player_data.current_song() {
+                self.player_data.on_song_replayed.emit(song);
+            }
+            self.seek(Duration::ZERO).await;
+            return;
+        }
+        self.cancel_prequeued_next().await;
+        let should_crossfade = self.should_crossfade_on_skip().await;
+        self.player_data.rewind_index();
+        self.transition_to_current_song(should_crossfade).await;
+        if let Some(song) = self.player_data.current_song() {
+            self.player_data.on_song_replayed.emit(song);
         }
     }
 
@@ -1098,6 +1129,9 @@ impl PlayerHandler {
             RepeatMode::RepeatOnce => {
                 self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
                 if self.player_data.get_current_idx() < self.player_data.queue_len() {
+                    if let Some(song) = self.player_data.current_song() {
+                        self.player_data.on_song_replayed.emit(song);
+                    }
                     let seq = self.next_transition_seq();
                     if let Err(e) = self.load_and_play_current_with_skip(seq).await {
                         tracing::error!("Failed to play song: {:?}", e);
@@ -1106,6 +1140,9 @@ impl PlayerHandler {
             }
             RepeatMode::RepeatInfinite => {
                 if self.player_data.get_current_idx() < self.player_data.queue_len() {
+                    if let Some(song) = self.player_data.current_song() {
+                        self.player_data.on_song_replayed.emit(song);
+                    }
                     let seq = self.next_transition_seq();
                     if let Err(e) = self.load_and_play_current_with_skip(seq).await {
                         tracing::error!("Failed to play song: {:?}", e);
@@ -1138,12 +1175,13 @@ impl PlayerHandler {
 
         match target {
             Some(PrequeuedTrack {
+                song,
                 origin: PrequeueOrigin::Repeat,
-                ..
             }) => {
                 if self.player_data.get_repeat_mode() == RepeatMode::RepeatOnce {
                     self.player_data.set_repeat_mode(RepeatMode::RepeatNone);
                 }
+                self.player_data.on_song_replayed.emit(song);
             }
             Some(PrequeuedTrack {
                 song,
@@ -1195,6 +1233,15 @@ impl PlayerHandler {
         self.player.set_audio_cache_context(context);
     }
 
+    /// Downloads a remote song into the audio cache. Local files are skipped.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn schedule_preload(&self, songs: Vec<Song>) { self.prefetch.schedule_preload(songs); }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn cache_song(&self, song: &Song) -> Result<CacheSongOutcome, PlayerError> {
+        self.player.cache_song(song).await
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_resolver(&self, resolver: Arc<dyn SourceResolver>) {
         self.player.set_resolver(resolver);
@@ -1202,7 +1249,16 @@ impl PlayerHandler {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn set_song_src(&self, song: &Song) -> Result<(), PlayerError> {
-        let resolved = self.player.load_song_with_details(song).await?;
+        self.set_song_src_with_fresh(song, false).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn set_song_src_with_fresh(&self, song: &Song, fresh: bool) -> Result<(), PlayerError> {
+        let resolved = if fresh {
+            self.player.load_song_fresh_with_details(song).await?
+        } else {
+            self.player.load_song_with_details(song).await?
+        };
         let resolved_duration = resolved.duration.filter(|d| !d.is_zero()).filter(|_| {
             let existing_secs = song
                 .song
@@ -1232,6 +1288,96 @@ impl PlayerHandler {
         }
         self.prefetch.reset_for_song(song);
         Ok(())
+    }
+
+    /// Replaces the queue and autoplay queue from a LAN transfer, ignoring any
+    /// stale cached audio/URLs and seeking before playback starts.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn apply_transferred_queue(
+        &self,
+        songs: Vec<Song>,
+        autoplay_songs: Vec<Song>,
+        idx: usize,
+        position: Duration,
+        is_playing: bool,
+    ) {
+        let _ = self.stop().await;
+        self.player.invalidate_pending_ended();
+
+        if autoplay_songs.is_empty() {
+            self.autoplay.replace_queue_direct(Vec::new());
+            self.player_data
+                .clear_and_set_with_index(songs, idx, PlaybackSource::Queue);
+        } else {
+            self.player_data
+                .clear_and_set_with_index(songs, idx, PlaybackSource::Queue);
+            self.autoplay.replace_queue_direct(autoplay_songs);
+        }
+
+        let seq = self.next_transition_seq();
+        let current = self.player_data.current_song();
+        if current.is_some() {
+            self.autoplay.maybe_fetch(self.player_data.queue_song_ids());
+        }
+        self.player_data.on_song_changed.emit(current.clone());
+        self.player_data
+            .emit_player_event(Event::TimeUpdate(Default::default()));
+        self.player.set_playback_source(String::new());
+        self.player.clear_cache_status();
+
+        let Some(song) = current else {
+            self.stop_and_pause_state().await;
+            return;
+        };
+
+        self.player_data
+            .emit_player_event(Event::Loading(LoadingEvent {}));
+        match self.set_song_src_with_fresh(&song, true).await {
+            Ok(()) => {
+                if !self.is_transition_current(seq) {
+                    return;
+                }
+                if position > Duration::ZERO {
+                    if let Err(err) = self.player.seek(position).await {
+                        tracing::warn!("Failed to seek after queue transfer: {:?}", err);
+                    }
+                    if let Ok(actual_pos) = self.player.get_current_pos() {
+                        self.player_data.emit_player_event(Event::TimeUpdate(
+                            core_to_proto_duration(actual_pos),
+                        ));
+                        self.player_data.on_seeked.emit(actual_pos);
+                    }
+                }
+                if is_playing {
+                    if let Err(err) = self.start_loaded_playback().await {
+                        tracing::error!("Failed to play transferred song: {:?}", err);
+                        if self.handle_song_load_failure(seq).await {
+                            let _ = self.load_and_play_current_with_skip(seq).await;
+                        }
+                    } else {
+                        self.reset_consecutive_load_failures();
+                    }
+                } else {
+                    if let Err(err) = self.player.pause().await {
+                        tracing::error!("Failed to pause after queue transfer: {:?}", err);
+                    }
+                    self.player_data.set_is_playing(false);
+                    self.player_data.emit_player_event(Event::Pause(true));
+                }
+            }
+            Err(PlayerError::WidevineConsentRequired) => {
+                tracing::info!("Pausing playback while waiting for Widevine CDM consent");
+                self.stop_and_pause_state().await;
+            }
+            Err(err) => {
+                tracing::error!("Failed to load transferred song: {:?}", err);
+                if is_playing && self.handle_song_load_failure(seq).await {
+                    let _ = self.load_and_play_current_with_skip(seq).await;
+                } else if !is_playing {
+                    self.stop_and_pause_state().await;
+                }
+            }
+        }
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -1315,11 +1461,15 @@ impl PlayerHandler {
         tokio::spawn(
             async move {
                 let mut prefetch_ticker = interval(Duration::from_secs(2));
+                let preload_notify = prefetch_worker.prefetch.preload_notify();
                 loop {
-                    prefetch_ticker.tick().await;
+                    tokio::select! {
+                        _ = prefetch_ticker.tick() => {}
+                        _ = preload_notify.notified() => {}
+                    }
                     prefetch_worker
                         .prefetch
-                        .prefetch_upcoming(&prefetch_worker.player)
+                        .prefetch_and_preload(&prefetch_worker.player)
                         .await;
                 }
             }

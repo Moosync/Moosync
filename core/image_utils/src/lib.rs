@@ -14,6 +14,23 @@ mod lib_test;
 pub const LOW_RES_THUMBNAIL_SIZE: u32 = 80;
 pub const HIGH_RES_THUMBNAIL_SIZE: u32 = 800;
 
+/// Returns `true` when `path` is a remote/content URI or an existing local
+/// file.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn is_usable_cover_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("content://")
+    {
+        return true;
+    }
+    Path::new(trimmed).exists()
+}
+
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -199,10 +216,10 @@ pub async fn download_single_image(url: &str, img_cache_dir: &Path) -> Option<(P
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn download_and_save_image(
+pub async fn download_and_save_image_with_url(
     cover_urls: &[String],
     img_cache_dir: &Path,
-) -> Option<(PathBuf, PathBuf)> {
+) -> Option<(String, PathBuf, PathBuf)> {
     if let Err(e) = create_dir_all(img_cache_dir) {
         error!("Failed to create image cache directory {img_cache_dir:?}: {e:?}");
         return None;
@@ -210,11 +227,21 @@ pub async fn download_and_save_image(
 
     for url in cover_urls {
         if !url.is_empty()
-            && let Some(paths) = download_single_image(url, img_cache_dir).await
+            && let Some((high, low)) = download_single_image(url, img_cache_dir).await
         {
-            return Some(paths);
+            return Some((url.clone(), high, low));
         }
     }
 
     None
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn download_and_save_image(
+    cover_urls: &[String],
+    img_cache_dir: &Path,
+) -> Option<(PathBuf, PathBuf)> {
+    download_and_save_image_with_url(cover_urls, img_cache_dir)
+        .await
+        .map(|(_, high, low)| (high, low))
 }

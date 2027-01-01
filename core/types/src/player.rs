@@ -238,6 +238,8 @@ pub trait CachedStream: Read + Seek + Send {
 }
 
 pub trait AudioCacheContext: Send + Sync {
+    #[tracing::instrument(level = "trace", skip_all)]
+    fn is_enabled(&self) -> bool { true }
     fn register_key(&self, url: &str, cache_key: &str);
     fn open_stream(
         &self,
@@ -305,6 +307,8 @@ pub trait AudioCacheContext: Send + Sync {
     fn on_cache_status_changed(&self) -> Option<&SubscriberList<(String, AudioCacheStatus)>> {
         None
     }
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn invalidate_key(&self, _cache_key: &str) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

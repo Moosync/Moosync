@@ -4,7 +4,7 @@ use image::{DynamicImage, ImageFormat, RgbaImage};
 
 use super::{
     find_cached_low_path, find_cached_or_local_path, find_cached_path, get_extension_from_bytes,
-    get_safe_name, resize_image, save_local_image_as_webp,
+    get_safe_name, is_usable_cover_path, resize_image, save_local_image_as_webp,
 };
 
 #[test]
@@ -74,4 +74,22 @@ fn test_save_local_image_as_webp() {
     assert_eq!(loaded.width(), 800);
     assert_eq!(loaded.height(), 400);
     let _ = std::fs::remove_dir_all(&base_dir);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_is_usable_cover_path() {
+    assert!(!is_usable_cover_path(""));
+    assert!(!is_usable_cover_path("   "));
+    assert!(is_usable_cover_path("http://example.com/cover.jpg"));
+    assert!(is_usable_cover_path("https://example.com/cover.jpg"));
+    assert!(is_usable_cover_path("content://media/external/images/1"));
+    assert!(!is_usable_cover_path(
+        "/nonexistent/moosync/image_cache/missing.webp"
+    ));
+
+    let temp_file = std::env::temp_dir().join("moosync_test_usable_cover.bin");
+    std::fs::write(&temp_file, b"ok").unwrap();
+    assert!(is_usable_cover_path(temp_file.to_str().unwrap()));
+    let _ = std::fs::remove_file(&temp_file);
 }

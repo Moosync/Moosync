@@ -25,7 +25,8 @@ use extensions_proto::moosync::types::{
     OpenExternalUrlResponse, PauseRequest, PauseResponse, PerformAccountLogoutRequest,
     PerformAccountLogoutResponse, PlayPauseRequest, PlayPauseResponse, PlayQueueIndexRequest,
     PlayQueueIndexResponse, PlayRequest, PlayResponse, PlaySongRequest, PlaySongResponse,
-    PreferenceData, PrevSongRequest, PrevSongResponse, QueueState, ReadProcessStdoutRequest,
+    PreferenceData, PreloadSongsRequest, PreloadSongsResponse, PrevSongRequest, PrevSongResponse,
+    QueueState, ReadProcessStdoutRequest,
     ReadProcessStdoutResponse, ReadSockRequest, ReadSockResponse, RegisterOauthResponse,
     RegisterUserPreferenceResponse, RemoveFromPlaylistRequest, RemoveFromPlaylistResponse,
     RemoveFromQueueRequest, RemoveFromQueueResponse, RemoveSongResponse, RenamePlaylistRequest,
@@ -292,6 +293,7 @@ pub trait ReplyHandler: Send + Sync + 'static {
         move_queue_item(MoveQueueItemRequest) -> MoveQueueItemResponse,
         clear_queue(ClearQueueRequest) -> ClearQueueResponse,
         play_queue_index(PlayQueueIndexRequest) -> PlayQueueIndexResponse,
+        preload_songs(PreloadSongsRequest) -> PreloadSongsResponse,
         delete_playlist(DeletePlaylistRequest) -> DeletePlaylistResponse,
         rename_playlist(RenamePlaylistRequest) -> RenamePlaylistResponse,
         remove_from_playlist(RemoveFromPlaylistRequest) -> RemoveFromPlaylistResponse,
@@ -730,6 +732,9 @@ impl DispatchCommand for main_command::Command {
             main_command::Command::PlayQueueIndex(req) => reply_handler
                 .play_queue_index(package_name, req)
                 .map(main_command_response::Response::PlayQueueIndex),
+            main_command::Command::PreloadSongs(req) => reply_handler
+                .preload_songs(package_name, req)
+                .map(main_command_response::Response::PreloadSongs),
             main_command::Command::DeletePlaylist(req) => reply_handler
                 .delete_playlist(package_name, req)
                 .map(main_command_response::Response::DeletePlaylist),

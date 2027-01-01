@@ -6,7 +6,8 @@ use extensions_proto::moosync::types::{
     AddToQueueRequest, DeletePlaylistRequest, ExtensionAccountDetail, ExtensionManifest,
     ExtensionProviderScope, GetRepeatModeRequest, GetSettingRequest, ListAllAccountsRequest,
     ListProvidersRequest, ListSettingsRequest, MoveQueueItemRequest, PlayRequest, PlaySongRequest,
-    PlayerState, RemoveFromPlaylistRequest, RemoveFromQueueRequest, RenamePlaylistRequest,
+    PlayerState, PreloadSongsRequest, RemoveFromPlaylistRequest, RemoveFromQueueRequest,
+    RenamePlaylistRequest,
     ResetSettingRequest, ScopePermission, SeekRequest, SetRepeatRequest, SetSettingRequest,
     SetVolumeRequest, SystemTimeRequest, TriggerScanRequest,
 };
@@ -1300,4 +1301,60 @@ async fn test_reply_handler_settings_controls_validation_and_extension_prefs(
         Some(&PreferenceRawValue::BoolValue(true))
     );
     assert!(result.7.is_err());
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_reply_handler_preload_songs_requires_player_controls_scope(
+    reply_context: TestReplyContext,
+) {
+    let TestReplyContext {
+        _temp_dir,
+        sm,
+        handler,
+    } = reply_context;
+    let ext_root = _temp_dir.path().join("extensions");
+    register_manifest_extension(
+        &sm,
+        &ext_root,
+        "app.test.no_preload",
+        &[ExtensionProviderScope::PlaylistContextMenu],
+    )
+    .await;
+    register_manifest_extension(
+        &sm,
+        &ext_root,
+        "app.test.with_preload",
+        &[ExtensionProviderScope::PlayerControls],
+    )
+    .await;
+    let song = Song {
+        song: Some(InnerSong {
+            id: Some("remote_1".to_string()),
+            title: Some("Remote Track".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let (denied, allowed) = tokio::task::spawn_blocking(move || {
+        let denied = handler.preload_songs(
+            "app.test.no_preload",
+            PreloadSongsRequest {
+                songs: vec![song.clone()],
+            },
+        );
+        let allowed = handler.preload_songs(
+            "app.test.with_preload",
+            PreloadSongsRequest { songs: vec![song] },
+        );
+        (denied, allowed)
+    })
+    .await
+    .unwrap();
+
+    assert!(matches!(denied, Err(ExtensionError::MissingScope { .. })));
+    assert_ok!(allowed);
 }

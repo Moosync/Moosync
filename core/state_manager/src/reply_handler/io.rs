@@ -179,7 +179,13 @@ pub(super) fn open_external_url(
 ) -> Result<bool, ExtensionError> {
     #[cfg(target_os = "android")]
     let result = handler.state_manager.get_android_context().open_url(&url);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    let result = if ios_bridge::open_url(&url) {
+        Ok(())
+    } else {
+        Err("no app can open this URL")
+    };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let result = open::that_detached(&url);
     match result {
         Ok(()) => Ok(true),

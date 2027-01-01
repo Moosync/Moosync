@@ -175,7 +175,7 @@ impl EntityRepository {
         inclusive: bool,
     ) -> Result<Vec<Playlist>, DatabaseError> {
         let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
-            "SELECT playlist_id, playlist_name, playlist_coverpath, playlist_song_count, playlist_desc, playlist_path, extension, icon, library_item FROM playlists",
+            "SELECT playlist_id, playlist_name, playlist_coverpath, playlist_song_count, playlist_desc, playlist_path, extension, icon, library_item, smart_playlist_config FROM playlists",
         );
         let mut has_where = false;
         let joiner = if inclusive { " AND " } else { " OR " };
@@ -207,14 +207,10 @@ impl EntityRepository {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn get_songs_by_options(
+    async fn hydrate_inner_songs(
         &self,
-        options: GetSongOptions,
+        fetched_songs: Vec<InnerSong>,
     ) -> Result<Vec<Song>, DatabaseError> {
-        trace!("Getting songs by options");
-        let inclusive = options.inclusive.unwrap_or_default();
-        let fetched_songs = self.fetch_inner_songs(&options, inclusive).await?;
-
         if fetched_songs.is_empty() {
             return Ok(vec![]);
         }
@@ -238,6 +234,54 @@ impl EntityRepository {
             });
         }
         Ok(ret)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_songs_by_options(
+        &self,
+        options: GetSongOptions,
+    ) -> Result<Vec<Song>, DatabaseError> {
+        trace!("Getting songs by options");
+        let inclusive = options.inclusive.unwrap_or_default();
+        let fetched_songs = self.fetch_inner_songs(&options, inclusive).await?;
+        self.hydrate_inner_songs(fetched_songs).await
+    }
+
+    /// Batch-loads songs by ID (including hidden `show_in_library = 0` entries),
+    /// preserving the order of `ids`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_songs_by_ids(&self, ids: &[String]) -> Result<Vec<Song>, DatabaseError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut fetched_songs = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(500) {
+            let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(ALLSONGS_SELECT);
+            qb.push(" WHERE a._id IN (");
+            let mut sep = qb.separated(", ");
+            for id in chunk {
+                sep.push_bind(id);
+            }
+            sep.push_unseparated(")");
+
+            let rows: Vec<DbInnerSongRow> = qb
+                .build_query_as()
+                .fetch_all(&self.pools.read)
+                .await
+                .map_err(DatabaseError::Query)?;
+            fetched_songs.extend(rows.into_iter().map(Into::into));
+        }
+
+        let hydrated = self.hydrate_inner_songs(fetched_songs).await?;
+        let mut by_id: HashMap<String, Song> = hydrated
+            .into_iter()
+            .filter_map(|song| {
+                let id = song.song.as_ref()?.id.clone()?;
+                Some((id, song))
+            })
+            .collect();
+        Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

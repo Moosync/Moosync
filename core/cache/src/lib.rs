@@ -16,7 +16,8 @@ pub use models::{
     OrphanCacheKind,
 };
 
-/// Symmetric encryption hook used by [`CacheManager`] to protect sensitive cache files.
+/// Symmetric encryption hook used by [`CacheManager`] to protect sensitive
+/// cache files.
 pub trait CacheCrypto: Send + Sync {
     /// Encrypts plaintext bytes for at-rest storage.
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CacheError>;

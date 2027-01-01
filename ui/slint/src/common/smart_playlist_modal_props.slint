@@ -1,0 +1,21 @@
+import { ExtensionProviderItem } from "../types/extension_view.slint";
+
+export struct SmartPlaylistSeedItem {
+    id: string,
+    title: string,
+    artists: string,
+    selected: bool,
+}
+
+export global SmartPlaylistState {
+    in-out property <bool> show_modal: false;
+    in-out property <bool> is_generating: false;
+    in-out property <string> generation_status: "";
+    in-out property <string> error_message: "";
+    in-out property <[SmartPlaylistSeedItem]> library_songs: [];
+    in-out property <int> selected_count: 0;
+    in-out property <string> song_filter: "";
+    in-out property <bool> is_loading_songs: false;
+    in-out property <[ExtensionProviderItem]> providers: [];
+    in-out property <int> selected_provider_count: 0;
+}

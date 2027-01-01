@@ -12,7 +12,9 @@ use songs_proto::moosync::types::Song;
 use types::android::AndroidJNIContext;
 use types::plugin::{Plugin, PluginContext};
 pub mod error;
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "ios")]
+use crate::context::ios::IosMprisContext;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::context::{DummyContext, SouvlakiMprisContext};
 use crate::{context::MprisContext, error::MprisError};
 
@@ -98,7 +100,13 @@ impl MprisHolder {
         Self::new_with_context(context)
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new() -> Result<MprisHolder, MprisError> {
+        Self::new_with_context(Box::new(IosMprisContext))
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new() -> Result<MprisHolder, MprisError> {
         #[cfg(target_os = "windows")]

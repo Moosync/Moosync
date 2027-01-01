@@ -344,7 +344,8 @@ pub(crate) fn append_for_you_songs(
     sync_active_feed(main_window, false);
 }
 
-/// Appends a single provider's recommendations tab to `ExplorePageProps`.
+/// Adds a single provider's recommendations tab to `ExplorePageProps`, keeping
+/// built-in feeds ahead of extension feeds.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn append_recommendation(
     main_window: &MainWindow,
@@ -567,7 +568,7 @@ fn handle_provider_result(
         Ok(songs) => songs,
         Err(err) => {
             error!(
-                "Failed to fetch recommendations from extension '{}': {:?}",
+                "Failed to fetch recommendations from provider '{}': {:?}",
                 detail.package_name, err
             );
             return;
@@ -615,14 +616,14 @@ async fn stream_provider_recommendations(
     let mut wave_state =
         ForYouWaveState::new(suppression.id_set.clone(), suppression.key_set.clone());
 
-    let mut stream = extensions.with(|extension| {
+    let mut provider_stream = extensions.with(|extension| {
         let exclude_ids = suppression.wire_exclude_ids.clone();
         let exclude_keys = suppression.wire_exclude_keys.clone();
         async move {
             let result =
                 fetch_extension_recommendations(&extension, refresh, exclude_ids, exclude_keys)
                     .await;
-            (extension, result)
+            (extension.get_extension_detail(), result)
         }
         .in_current_span()
     });
@@ -632,11 +633,11 @@ async fn stream_provider_recommendations(
             let timer = sleep_until(deadline);
             pin!(timer);
             select! {
-                item = stream.next() => Some(item),
+                item = provider_stream.next() => Some(item),
                 () = &mut timer => None,
             }
         } else {
-            Some(stream.next().await)
+            Some(provider_stream.next().await)
         };
 
         if fetch_generation.load(Ordering::SeqCst) != generation {
@@ -665,7 +666,7 @@ async fn stream_provider_recommendations(
                 );
                 return true;
             }
-            Some(Some((extension, result))) => {
+            Some(Some((detail, result))) => {
                 handle_provider_result(
                     main_window_weak,
                     state_manager,
@@ -673,7 +674,7 @@ async fn stream_provider_recommendations(
                     generation,
                     suppression,
                     &mut wave_state,
-                    extension.get_extension_detail(),
+                    detail,
                     result,
                 );
             }

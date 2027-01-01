@@ -126,7 +126,13 @@ async fn sync_music_paths(
         .map(PathBuf::from)
         .collect::<Vec<_>>();
 
-    #[cfg(not(target_os = "android"))]
+    // The Files app exposes the documents folder, so it always holds music.
+    #[cfg(target_os = "ios")]
+    if let Some(user_dirs) = UserDirs::new() {
+        scan_dirs.push(user_dirs.document_dir);
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if scan_dirs.is_empty()
         && let Some(user_dirs) = UserDirs::new()
     {

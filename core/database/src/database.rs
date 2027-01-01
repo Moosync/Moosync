@@ -24,6 +24,7 @@ use crate::{
     pool::create_pools,
     search::SearchRepository,
     songs::SongRepository,
+    sync::SyncRepository,
 };
 
 #[derive(Clone)]
@@ -34,6 +35,7 @@ pub struct Database {
     search: SearchRepository,
     analytics: AnalyticsRepository,
     cache: CacheRepository,
+    pub sync: SyncRepository,
     pub on_songs_added: SubscriberList<Vec<Song>>,
     pub on_songs_removed: SubscriberList<Vec<String>>,
     pub on_song_updated: SubscriberList<Song>,
@@ -68,6 +70,7 @@ impl Database {
             playlists: PlaylistRepository::new(pools.clone()),
             search: SearchRepository::new(pools.clone()),
             analytics,
+            sync: SyncRepository::new(pools.clone()),
             cache: CacheRepository::new(pools),
             on_songs_added: SubscriberList::new(),
             on_songs_removed: SubscriberList::new(),
@@ -121,6 +124,13 @@ impl Database {
             self.on_songs_added.emit(songs.to_vec());
         }
         Ok(())
+    }
+
+    /// Makes sure `songs` are stored and playable without listing new ones in
+    /// All Songs.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn ensure_songs_exist_hidden(&self, songs: &mut [Song]) -> Result<(), DatabaseError> {
+        self.songs.ensure_songs_exist_hidden(songs).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
@@ -275,6 +285,11 @@ impl Database {
         options: GetSongOptions,
     ) -> Result<Vec<Song>, DatabaseError> {
         self.entities.get_songs_by_options(options).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn get_songs_by_ids(&self, ids: &[String]) -> Result<Vec<Song>, DatabaseError> {
+        self.entities.get_songs_by_ids(ids).await
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

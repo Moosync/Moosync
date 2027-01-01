@@ -2,8 +2,11 @@ use std::sync::Arc;
 
 use cache::{CacheCrypto, CacheError};
 use database::Database;
+use extensions::ExtensionHandler;
 use file_scanner::ScannerHolder;
+use lan_sync::LanSyncService;
 use logging::LogController;
+use player::PlayerHandler;
 use preferences::{
     PreferenceConfig,
     keys::{LOG_COMPONENT_PREFS, LOG_CUSTOM_FILTER, LOG_LEVEL, PreferenceItemExt, TRACY_PROFILING},
@@ -53,6 +56,7 @@ pub struct StateManager {
     pub(crate) plugins: Arc<PluginRegistry>,
     pub interceptors: Arc<Interceptors>,
     pub context: PluginContext,
+    lan_sync: Arc<LanSyncService>,
 
     runtime: Handle,
     pub hooks: Arc<tokio::sync::Mutex<Vec<Arc<dyn hooks::Hook>>>>,
@@ -77,6 +81,9 @@ impl CacheCrypto for PreferenceCacheCrypto {
 }
 
 impl StateManager {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn get_lan_sync(&self) -> Arc<LanSyncService> { Arc::clone(&self.lan_sync) }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn get_cache_dir(&self) -> std::path::PathBuf { self.context.cache_dir.clone() }
 
@@ -161,6 +168,12 @@ impl StateManager {
 
         let interceptors = Interceptors::default();
         let runtime = Handle::current();
+        let lan_sync = LanSyncService::new(
+            plugins.get::<Database>(),
+            plugins.get::<PreferenceConfig>(),
+            plugins.get::<PlayerHandler>(),
+        )
+        .map_err(|err| StateManagerError::General(format!("LAN sync: {err}")))?;
 
         let hooks_vec: Vec<Arc<dyn hooks::Hook>> = vec![
             Arc::new(hooks::registries::ExtensionRegistriesHook::new()),
@@ -174,6 +187,7 @@ impl StateManager {
             Arc::new(hooks::oauth::OauthHook::new()),
             Arc::new(hooks::extensions::ExtensionsHook::new()),
             Arc::new(hooks::updater::UpdaterHook::new()),
+            Arc::new(hooks::lan_sync::LanSyncHook::new()),
         ];
         let hooks = Arc::new(tokio::sync::Mutex::new(hooks_vec));
 
@@ -181,6 +195,7 @@ impl StateManager {
             plugins: Arc::new(plugins),
             interceptors: Arc::new(interceptors),
             context,
+            lan_sync,
             runtime,
             hooks,
         })

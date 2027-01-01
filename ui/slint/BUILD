@@ -6,6 +6,7 @@ SRC_LIST = [
     "src/accounts_test.rs",
     "src/android_bridge.rs",
     "src/error.rs",
+    "src/ios.rs",
     "src/lib.rs",
     "src/lib_test.rs",
     "src/main_content/album_content.rs",
@@ -39,6 +40,8 @@ SRC_LIST = [
     "src/main_content/queue_test.rs",
     "src/main_content/search.rs",
     "src/main_content/search_test.rs",
+    "src/main_content/smart_playlist.rs",
+    "src/main_content/smart_playlist_test.rs",
     "src/pages.rs",
     "src/pages_test.rs",
     "src/settings/extensions.rs",
@@ -48,6 +51,8 @@ SRC_LIST = [
     "src/settings/mod.rs",
     "src/settings/cache.rs",
     "src/settings/cache_test.rs",
+    "src/settings/lan_sync.rs",
+    "src/settings/lan_sync_test.rs",
     "src/settings/paths.rs",
     "src/settings/paths_test.rs",
     "src/settings/system.rs",
@@ -329,6 +334,7 @@ alias(
     name = "slint_app",
     actual = select({
         "@platforms//os:android": ":slint_app_android",
+        "@platforms//os:ios": ":slint_app_ios",
         "//conditions:default": ":slint_app_desktop",
     }),
 )
@@ -372,6 +378,7 @@ ICONS = [
     "src/icons/albums.svg",
     "src/icons/artists.svg",
     "src/icons/cache.svg",
+    "src/icons/lan_sync.svg",
     "src/icons/chevron.svg",
     "src/icons/cross.svg",
     "src/icons/ellipsis.svg",
@@ -463,6 +470,12 @@ SLINT_SOURCES = [
     "src/common/grid_page_layout_mobile.slint",
     "src/common/icon_button.slint",
     "src/common/icon_button_mobile.slint",
+    "src/common/lan_sync_blocking_modal.slint",
+    "src/common/lan_sync_blocking_modal_mobile.slint",
+    "src/common/lan_sync_conflict_modal.slint",
+    "src/common/lan_sync_conflict_modal_mobile.slint",
+    "src/common/lan_sync_devices_modal.slint",
+    "src/common/lan_sync_devices_modal_mobile.slint",
     "src/common/logout_confirm_modal.slint",
     "src/common/logout_confirm_modal_mobile.slint",
     "src/common/modal.slint",
@@ -484,6 +497,9 @@ SLINT_SOURCES = [
     "src/common/scroll_activity_mobile.slint",
     "src/common/scrollable_text_input_mobile.slint",
     "src/common/selection_props.slint",
+    "src/common/smart_playlist_modal.slint",
+    "src/common/smart_playlist_modal_mobile.slint",
+    "src/common/smart_playlist_modal_props.slint",
     "src/common/song_details.slint",
     "src/common/song_details_mobile.slint",
     "src/common/song_item_components.slint",
@@ -498,6 +514,7 @@ SLINT_SOURCES = [
     "src/common/spinner_mobile.slint",
     "src/common/status_tooltip.slint",
     "src/common/text_button.slint",
+    "src/common/toast_props.slint",
     "src/common/update_modal.slint",
     "src/common/update_modal_mobile.slint",
     "src/common/updater_props.slint",
@@ -552,6 +569,9 @@ SLINT_SOURCES = [
     "src/settings/cache.slint",
     "src/settings/cache_mobile.slint",
     "src/settings/cache_props.slint",
+    "src/settings/lan_sync.slint",
+    "src/settings/lan_sync_mobile.slint",
+    "src/settings/lan_sync_props.slint",
     "src/settings/dropdown.slint",
     "src/settings/dropdown_mobile.slint",
     "src/settings/extensions.slint",
@@ -649,6 +669,7 @@ cargo_build_script(
 
 COMMON_DEPS = [
     "//core/cache",
+    "//core/lan_sync",
     "//core/image_utils",
     "//core/logging",
     "//core/database",
@@ -667,6 +688,7 @@ COMMON_DEPS = [
     "//core/types/protos:themes_rs",
     "@crates//:csscolorparser",
     "@crates//:futures",
+    "@crates//:hex",
     "@crates//:humansize",
     "@crates//:i-slint-backend-testing",
     "@crates//:image",
@@ -678,6 +700,7 @@ COMMON_DEPS = [
     "@crates//:regex",
     "@crates//:reqwest",
     "@crates//:rstest",
+    "@crates//:sha2",
     "@crates//:slint",
     "@crates//:tempdir",
     "@crates//:thiserror",
@@ -690,6 +713,7 @@ COMMON_DEPS = [
     "@platforms//os:android": [
         "@crates//:jni",
     ],
+    "@platforms//os:ios": ["//core/ios_bridge"],
     "//conditions:default": [
         "@crates//:auto-launch",
         "@crates//:rfd",
@@ -749,10 +773,33 @@ rust_binary(
     }) + select({
         "@platforms//os:windows": [],
         "@platforms//os:android": [],
+        "@platforms//os:ios": [],
         "//conditions:default": [
             "@crates//:tikv-jemallocator",
         ],
     }),
+)
+
+rust_binary(
+    name = "slint_app_ios",
+    srcs = ["src/main.rs"],
+    compile_data = select({
+        "//:ios_simulator_config": [
+            "//package/ios:Simulator.entitlements",
+            "//package/ios:simulator_entitlements_der",
+        ],
+        "//conditions:default": [],
+    }),
+    edition = "2021",
+    rustc_flags = select({
+        "//:ios_simulator_config": [
+            "-Clink-arg=-Wl,-sectcreate,__TEXT,__entitlements,$(execpath //package/ios:Simulator.entitlements)",
+            "-Clink-arg=-Wl,-sectcreate,__TEXT,__ents_der,$(execpath //package/ios:simulator_entitlements_der)",
+        ],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = ["@platforms//os:ios"],
+    deps = [":slint_app_lib_mobile"],
 )
 
 rust_shared_library(

@@ -8,9 +8,7 @@ import { ListView } from "std-widgets.slint";
 import { AppCallbacks, ContextMenuCallbacks } from "../callbacks.slint";
 import { Button } from "../common/button.slint";
 import { PillButton } from "../common/pill_button.slint";
-import { TextButton } from "../common/text_button.slint";
 import { IconButton } from "../common/icon_button.slint";
-import { SongDetails } from "../common/song_details.slint";
 import { LyricsView } from "lyrics_view.slint";
 import { ContextMenu } from "../common/context_menu.slint";
 import { Utils, DefaultIconType } from "../utils.slint";
@@ -18,6 +16,7 @@ import { SavePlaylistState } from "../common/save_playlist_modal_props.slint";
 import { QueuePageProps } from "queue_props.slint";
 import { PlayerProps } from "../bottombar/playback_props.slint";
 import { WindowInfo } from "../window_info.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
 import {
     SongItemThumbnail,
     SongItemInfo,
@@ -35,10 +34,18 @@ component QueueListItem inherits Rectangle {
     in-out property <int> drag-source-idx: -1;
     in-out property <int> drag-target-idx: -1;
     in-out property <length> drag-mouse-y: -Theme.borderWidth;
-    in property <length> list-viewport-y: 0px;
     callback clicked();
     callback remove-clicked();
     callback open_context_menu(length, length);
+    callback drag-hover(int, int, length);
+
+    property <bool> row_hovered: item_touch.has-hover || remove_btn.has_hover;
+    property <length> swipe_x: 0px;
+    property <bool> is_swiping: false;
+    property <bool> pointer_down: false;
+    property <length> press_x: 0px;
+    property <length> press_y: 0px;
+    property <length> swipe_threshold: 100px;
 
     accessible-role: list-item;
     accessible-label: root.song.title;
@@ -47,7 +54,7 @@ component QueueListItem inherits Rectangle {
     DragArea {
         width: 100%;
         height: 100%;
-        allow-move: root.draggable;
+        allow-move: root.draggable && !root.is_swiping;
         // preferred-action: DragAction.move;
         data: AppCallbacks.string-to-transfer(root.drag-prefix + root.model-idx);
 
@@ -65,10 +72,7 @@ component QueueListItem inherits Rectangle {
                         return DragAction.none;
                     }
                     if (!is_autoplay) {
-                        root.drag-source-idx = AppCallbacks.transfer-to-string(event.data).to-float();
-                        root.drag-target-idx = root.item-idx;
-                        // Computes y coordinate of mouse relative to visible list viewport
-                        root.drag-mouse-y = root.item-idx * (Theme.songListItemHeight + Theme.paddingSm) + event.position.y + root.list-viewport-y;
+                        root.drag-hover(AppCallbacks.transfer-to-string(event.data).to-float(), root.item-idx, event.position.y);
                     }
                     return DragAction.move;
                 }
@@ -93,61 +97,155 @@ component QueueListItem inherits Rectangle {
 
                 Rectangle {
                     height: Theme.songListItemHeight;
-                    background: root.is-ghost ? Theme.accent.transparentize(0.9) : (item_touch.has-hover ? rgba(255, 255, 255, 0.05) : transparent);
                     border-radius: Theme.borderRadiusMd;
-                    border-width: root.is-ghost ? Theme.borderWidth : 0px;
-                    border-color: root.is-ghost ? Theme.accent.transparentize(0.7) : transparent;
-                    opacity: root.is-ghost ? 0.4 : 1.0;
+                    clip: root.swipe_x != 0px;
 
-                    item_touch := TouchArea {
+                    // Swipe-to-remove red backdrop (slides revealed left or right)
+                    if (root.swipe_x != 0px): Rectangle {
                         width: 100%;
                         height: 100%;
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                                root.drag-source-idx = -1;
-                                root.drag-target-idx = -1;
-                                root.drag-mouse-y = -Theme.borderWidth;
+                        border-radius: Theme.borderRadiusMd;
+                        background: Math.abs(root.swipe_x) >= root.swipe_threshold ? #e53935 : #e53935.with-alpha(0.65);
+
+                        animate background {
+                            duration: Theme.durationFast;
+                            easing: ease-in-out;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.paddingLg;
+                            padding-right: Theme.paddingLg;
+                            spacing: Theme.spacingSm;
+                            alignment: root.swipe_x > 0px ? start : end;
+                            opacity: Math.min(1.0, Math.abs(root.swipe_x) / root.swipe_threshold);
+
+                            if (root.swipe_x < 0px): Text {
+                                text: Math.abs(root.swipe_x) >= root.swipe_threshold ? @tr("Release to remove") : @tr("Remove");
+                                color: #ffffff;
+                                font-size: Theme.body;
+                                font-weight: 600;
+                                vertical-alignment: center;
                             }
-                            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
-                                root.open_context_menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                Image {
+                                    source: @image-url("../icons/cross.svg");
+                                    width: Theme.iconSizeMd;
+                                    height: Theme.iconSizeMd;
+                                    colorize: #ffffff;
+                                }
+                            }
+
+                            if (root.swipe_x > 0px): Text {
+                                text: Math.abs(root.swipe_x) >= root.swipe_threshold ? @tr("Release to remove") : @tr("Remove");
+                                color: #ffffff;
+                                font-size: Theme.body;
+                                font-weight: 600;
+                                vertical-alignment: center;
                             }
                         }
-                        clicked => { root.clicked(); }
                     }
 
-                    HorizontalLayout {
-                        padding-left: Theme.paddingXs;
-                        padding-right: Theme.paddingXs;
-                        padding-top: Theme.paddingXs;
-                        padding-bottom: Theme.paddingXs;
-                        spacing: Theme.spacingMd;
+                    // Foreground row (shifts horizontally on swipe, keeps highlight over remove cross)
+                    Rectangle {
+                        x: root.swipe_x;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        background: root.is-ghost ? Theme.accent.transparentize(0.9) : (root.row_hovered ? rgba(255, 255, 255, 0.08) : transparent);
+                        border-radius: Theme.borderRadiusMd;
+                        border-width: root.is-ghost ? Theme.borderWidth : 0px;
+                        border-color: root.is-ghost ? Theme.accent.transparentize(0.7) : transparent;
+                        opacity: root.is-ghost ? 0.4 : 1.0;
 
-                        SongItemThumbnail {
-                            song: root.song;
-                            show_play_overlay: !root.is-active;
-                            play_clicked => {
-                                root.clicked();
+                        animate x {
+                            duration: root.is_swiping ? 0ms : Theme.durationFast;
+                            easing: ease-out;
+                        }
+
+                        item_touch := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    root.pointer_down = true;
+                                    root.press_x = self.mouse-x;
+                                    root.press_y = self.mouse-y;
+                                    root.is_swiping = false;
+                                }
+                                if (event.kind == PointerEventKind.move && root.pointer_down) {
+                                    let dx = self.mouse-x - root.press_x;
+                                    let dy = self.mouse-y - root.press_y;
+                                    if (root.is_swiping || (Math.abs(dx) > 14px && Math.abs(dx) > Math.abs(dy) * 1.5)) {
+                                        root.is_swiping = true;
+                                        root.swipe_x = dx;
+                                    }
+                                }
+                                if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                    if (root.is_swiping) {
+                                        let should_remove = Math.abs(root.swipe_x) >= root.swipe_threshold;
+                                        root.swipe_x = 0px;
+                                        root.is_swiping = false;
+                                        root.pointer_down = false;
+                                        if (should_remove && event.kind == PointerEventKind.up) {
+                                            root.remove-clicked();
+                                        }
+                                    } else {
+                                        root.pointer_down = false;
+                                    }
+                                    root.drag-source-idx = -1;
+                                    root.drag-target-idx = -1;
+                                    root.drag-mouse-y = -Theme.borderWidth;
+                                }
+                                if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                                    root.open_context_menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                            clicked => {
+                                if (!root.is_swiping && Math.abs(root.swipe_x) < 4px) {
+                                    root.clicked();
+                                }
                             }
                         }
 
-                        SongItemInfo {
-                            song: root.song;
-                            title_color: root.is-active ? Theme.accent : Theme.textPrimary;
-                            horizontal-stretch: 1;
-                        }
+                        HorizontalLayout {
+                            padding-left: Theme.paddingXs;
+                            padding-right: Theme.paddingXs;
+                            padding-top: Theme.paddingXs;
+                            padding-bottom: Theme.paddingXs;
+                            spacing: Theme.spacingMd;
 
-                        VerticalLayout {
-                            alignment: center;
-                            opacity: (item_touch.has-hover || root.is-active) ? 1.0 : 0.0;
+                            SongItemThumbnail {
+                                song: root.song;
+                                show_play_overlay: !root.is-active;
+                                play_clicked => {
+                                    root.clicked();
+                                }
+                            }
 
-                            IconButton {
-                                accessible-label: @tr("Remove from queue");
-                                icon_source: @image-url("../icons/cross.svg");
-                                icon_size: Theme.iconSizeMd;
-                                width: Theme.iconSizeLg;
-                                height: Theme.iconSizeLg;
-                                icon_color: #ff5555;
-                                clicked => { root.remove-clicked(); }
+                            SongItemInfo {
+                                song: root.song;
+                                title_color: root.is-active ? Theme.accent : Theme.textPrimary;
+                                horizontal-stretch: 1;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                visible: root.row_hovered || root.is-active;
+
+                                remove_btn := IconButton {
+                                    accessible-label: @tr("Remove from queue");
+                                    icon_source: @image-url("../icons/cross.svg");
+                                    icon_size: Theme.iconSizeMd;
+                                    width: Theme.iconSizeLg + Theme.paddingXs;
+                                    height: Theme.iconSizeLg + Theme.paddingXs;
+                                    border-radius: Theme.borderRadiusSm;
+                                    background: self.has_hover ? #ff5555.with-alpha(0.22) : transparent;
+                                    icon_color: self.has_hover ? #ff8080 : #ff5555;
+                                    clicked => { root.remove-clicked(); }
+                                }
                             }
                         }
                     }
@@ -173,10 +271,66 @@ export component QueuePage inherits Rectangle {
     property <bool> context_menu_is_autoplay: false;
 
     property <[SongModel]> queue-alias <=> QueuePageProps.queue;
+    property <bool> show_queue_alias <=> QueuePageProps.show_queue;
+    property <bool> needs_initial_scroll: false;
     property <bool> lyrics_visible: QueuePageProps.show_queue && QueuePageProps.show_lyrics && WindowInfo.window-size > WindowInfo.md;
+    property <image> current_cover_high: (CoverHelper.cover_revision >= 0 && PlayerProps.current_song.coverPathHigh.width == 0 && (PlayerProps.current_song.coverPathUrlHigh != "" || PlayerProps.current_song.coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(PlayerProps.current_song) : PlayerProps.current_song.coverPathHigh;
+    property <image> current_cover: Utils.load_image_or_default(
+        root.current_cover_high.width > 0 ? root.current_cover_high : PlayerProps.current_song.coverPathLow,
+        DefaultIconType.Song,
+    );
+
+    function scroll_to_active() {
+        if (QueuePageProps.active-idx < 0 || QueuePageProps.queue.length == 0) {
+            return;
+        }
+        let row_h = Theme.songListItemHeight + Theme.paddingSm;
+        let divider_h = QueuePageProps.autoplay_queue.length > 0 ? Theme.sizeXl : 0px;
+        let total_h = (QueuePageProps.queue.length + QueuePageProps.autoplay_queue.length) * row_h + divider_h;
+        let effective_h = Math.max(list-view.content-height, total_h);
+        let min_y = Math.min(0px, -(effective_h - list-view.height));
+        list-view.content-y = Math.max(min_y, Math.min(0px, -(QueuePageProps.active-idx * row_h)));
+    }
+
+    function schedule_scroll_to_active() {
+        root.scroll_to_active();
+        scroll_to_active_timer.running = false;
+        scroll_to_active_timer.running = true;
+    }
+
+    scroll_to_active_timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (QueuePageProps.show_queue && root.drag-source-idx == -1) {
+                root.scroll_to_active();
+            }
+        }
+    }
 
     changed lyrics_visible => {
         AppCallbacks.lyrics_visibility_changed(self.lyrics_visible);
+    }
+
+    changed show_queue_alias => {
+        if (self.show_queue_alias) {
+            root.needs_initial_scroll = true;
+            if (QueuePageProps.active-idx >= 0 && QueuePageProps.queue.length > 0) {
+                root.needs_initial_scroll = false;
+                root.schedule_scroll_to_active();
+            }
+        } else {
+            root.needs_initial_scroll = false;
+            scroll_to_active_timer.running = false;
+        }
+    }
+
+    changed active-idx => {
+        if (QueuePageProps.show_queue && self.active-idx >= 0 && root.drag-source-idx == -1) {
+            root.needs_initial_scroll = false;
+            root.schedule_scroll_to_active();
+        }
     }
 
     // Resets drag source, target, and mouse Y coordinates when the queue list changes.
@@ -184,6 +338,10 @@ export component QueuePage inherits Rectangle {
         root.drag-source-idx = -1;
         root.drag-target-idx = -1;
         root.drag-mouse-y = -Theme.borderWidth;
+        if (root.needs_initial_scroll && QueuePageProps.show_queue && QueuePageProps.active-idx >= 0 && QueuePageProps.queue.length > 0) {
+            root.needs_initial_scroll = false;
+            root.schedule_scroll_to_active();
+        }
     }
 
     // Scroll the viewport and update the active drop target index dynamically when drag-mouse-y changes.
@@ -233,193 +391,389 @@ export component QueuePage inherits Rectangle {
             height: parent.height;
             source: QueuePageProps.blurred-cover;
             image-fit: cover;
-            opacity: 0.85;
         }
 
         Rectangle {
-            background: rgba(15, 15, 15, 0.65);
+            background: rgba(12, 12, 16, 0.78);
         }
     }
 
     HorizontalLayout {
         width: 100%;
         height: 100%;
-        padding: Theme.paddingLg * 2;
-        spacing: Theme.spacingXl * 2;
+        padding: Theme.paddingLg * 1.5;
+        spacing: Theme.spacingXl;
 
-        if (!QueuePageProps.show_lyrics): SongDetails {
-            song: PlayerProps.current_song;
-
-            if QueuePageProps.playback_source != "": Text {
-                accessible-label: QueuePageProps.playback_source;
-                text: QueuePageProps.playback_source;
-                color: Theme.textSecondary;
-                font-size: Theme.caption;
-                overflow: elide;
-                width: 100%;
-            }
-
-            if QueuePageProps.cache_status != "": Text {
-                accessible-label: QueuePageProps.cache_status;
-                text: QueuePageProps.cache_status;
-                color: Theme.textSecondary;
-                font-size: Theme.caption;
-                overflow: elide;
-                width: 100%;
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                padding-top: Theme.spacingSm;
-
-                TextButton {
-                    text: @tr("Show Lyrics");
-                    font_size: Theme.subtitle;
-                    clicked => {
-                        QueuePageProps.show_lyrics = true;
-                    }
-                }
-            }
-        }
-
-        if (QueuePageProps.show_lyrics): LyricsView { }
-
-        VerticalLayout {
+        stage_area := Rectangle {
             horizontal-stretch: 1;
-            spacing: Theme.spacingXl;
+            min-width: 0px;
+            visible: WindowInfo.window-size > WindowInfo.md;
 
-            HorizontalLayout {
-                height: Theme.searchBarHeight;
+            if (!QueuePageProps.show_lyrics): hero_stage := VerticalLayout {
+                width: 100%;
+                height: 100%;
+                alignment: center;
                 spacing: Theme.spacingMd;
+                padding-left: Theme.paddingLg;
+                padding-right: Theme.paddingLg;
 
-                PillButton {
-                    text: @tr("Save as playlist");
-                    clicked => {
-                        if (QueuePageProps.queue.length > 0) {
-                            SavePlaylistState.songs = QueuePageProps.queue;
-                            SavePlaylistState.show_modal = true;
+                property <length> hero_size: Math.min(440px, Math.max(240px, Math.min(stage_area.height - 210px, stage_area.width - 80px)));
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    Rectangle {
+                        width: hero_stage.hero_size;
+                        height: hero_stage.hero_size;
+                        border-radius: Theme.borderRadiusXl;
+                        background: rgba(24, 24, 30, 0.85);
+                        border-width: 1px;
+                        border-color: rgba(255, 255, 255, 0.12);
+                        clip: true;
+
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.current_cover;
+                            image-fit: cover;
                         }
                     }
                 }
 
-                PillButton {
-                    text: @tr("Clear");
-                    clicked => {
-                        AppCallbacks.clear-queue();
+                VerticalLayout {
+                    spacing: Theme.spacingXxs;
+                    alignment: center;
+
+                    Text {
+                        text: PlayerProps.current_song.title;
+                        color: #ffffff;
+                        font-size: 24px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if PlayerProps.current_song.artists_str != "": Text {
+                        text: PlayerProps.current_song.artists_str;
+                        color: rgba(255, 255, 255, 0.80);
+                        font-size: Theme.modelTitle;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if PlayerProps.current_song.album_name != "" || PlayerProps.current_song.duration_str != "": Text {
+                        text: (PlayerProps.current_song.album_name != "" && PlayerProps.current_song.duration_str != "")
+                            ? (PlayerProps.current_song.album_name + " · " + PlayerProps.current_song.duration_str)
+                            : (PlayerProps.current_song.album_name != "" ? PlayerProps.current_song.album_name : PlayerProps.current_song.duration_str);
+                        color: rgba(255, 255, 255, 0.60);
+                        font-size: Theme.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if QueuePageProps.playback_source != "": Text {
+                        accessible-label: QueuePageProps.playback_source;
+                        text: QueuePageProps.playback_source;
+                        color: rgba(255, 255, 255, 0.56);
+                        font-size: Theme.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if QueuePageProps.cache_status != "": Text {
+                        accessible-label: QueuePageProps.cache_status;
+                        text: QueuePageProps.cache_status;
+                        color: rgba(255, 255, 255, 0.56);
+                        font-size: Theme.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: Theme.spacingXs;
+
+                    PillButton {
+                        text: @tr("Show Lyrics");
+                        clicked => {
+                            QueuePageProps.show_lyrics = true;
+                        }
+                    }
+                }
+            }
+
+            if (QueuePageProps.show_lyrics): HorizontalLayout {
+                width: 100%;
+                height: 100%;
+                spacing: Theme.spacingXl;
+
+                VerticalLayout {
+                    width: 230px;
+                    alignment: center;
+                    spacing: Theme.spacingSm;
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: 196px;
+                            height: 196px;
+                            border-radius: Theme.borderRadiusLg;
+                            background: rgba(24, 24, 30, 0.85);
+                            border-width: 1px;
+                            border-color: rgba(255, 255, 255, 0.12);
+                            clip: true;
+
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: root.current_cover;
+                                image-fit: cover;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: PlayerProps.current_song.title;
+                        color: #ffffff;
+                        font-size: Theme.modelTitle;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if PlayerProps.current_song.artists_str != "": Text {
+                        text: PlayerProps.current_song.artists_str;
+                        color: rgba(255, 255, 255, 0.78);
+                        font-size: Theme.body;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if QueuePageProps.playback_source != "": Text {
+                        accessible-label: QueuePageProps.playback_source;
+                        text: QueuePageProps.playback_source;
+                        color: rgba(255, 255, 255, 0.56);
+                        font-size: Theme.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if QueuePageProps.cache_status != "": Text {
+                        accessible-label: QueuePageProps.cache_status;
+                        text: QueuePageProps.cache_status;
+                        color: rgba(255, 255, 255, 0.56);
+                        font-size: Theme.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: Theme.spacingXs;
+
+                        PillButton {
+                            text: @tr("Hide Lyrics");
+                            clicked => {
+                                QueuePageProps.show_lyrics = false;
+                            }
+                        }
                     }
                 }
 
                 Rectangle {
                     horizontal-stretch: 1;
+                    min-width: 0px;
+                    background: rgba(18, 18, 22, 0.45);
+                    border-radius: Theme.borderRadiusLg;
+                    border-width: 1px;
+                    border-color: rgba(255, 255, 255, 0.08);
+                    clip: true;
+
+                    HorizontalLayout {
+                        padding: Theme.paddingLg;
+
+                        LyricsView {
+                            fill_width: true;
+                        }
+                    }
                 }
             }
+        }
 
-            Rectangle {
-                vertical-stretch: 1;
-                border-radius: Theme.borderRadiusLg;
-                clip: true;
+        Rectangle {
+            horizontal-stretch: WindowInfo.window-size > WindowInfo.md ? 0 : 1;
+            min-width: WindowInfo.window-size > WindowInfo.md ? 360px : 0px;
+            max-width: WindowInfo.window-size > WindowInfo.md ? 360px : 10000px;
+            background: rgba(16, 16, 20, 0.84);
+            border-radius: Theme.borderRadiusLg;
+            border-width: 1px;
+            border-color: rgba(255, 255, 255, 0.08);
+            clip: true;
 
-                list-view := ListView {
-                    width: 100%;
-                    height: 100%;
-                    horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                width: 100%;
+                height: 100%;
+                padding: Theme.paddingMd;
+                spacing: Theme.spacingMd;
 
-                    for index in (QueuePageProps.queue.length + (QueuePageProps.autoplay_queue.length > 0 ? 1 + QueuePageProps.autoplay_queue.length : 0)): VerticalLayout {
-                        if (index < QueuePageProps.queue.length): VerticalLayout {
-                            padding-right: Theme.paddingSm;
+                HorizontalLayout {
+                    height: Theme.searchBarHeight;
+                    spacing: Theme.spacingXs;
 
-                            property <int> mapped-idx: root.get-mapped-idx(index, root.drag-source-idx, root.drag-target-idx);
-                            property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
+                    Text {
+                        text: @tr("Queue");
+                        color: #ffffff;
+                        font-size: Theme.modelTitle;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
 
-                            QueueListItem {
-                                song: mapped-song;
-                                item-idx: index;
-                                model-idx: mapped-idx;
-                                is-active: mapped-idx == QueuePageProps.active-idx;
-                                is-ghost: mapped-idx == root.drag-source-idx && index == root.drag-target-idx;
-                                drag-source-idx <=> root.drag-source-idx;
-                                drag-target-idx <=> root.drag-target-idx;
-                                drag-mouse-y <=> root.drag-mouse-y;
-                                list-viewport-y: list-view.content-y;
+                    VerticalLayout {
+                        alignment: center;
 
-                                clicked => {
-                                    AppCallbacks.play-queue-index(mapped-idx);
-                                }
-                                remove-clicked => {
-                                    AppCallbacks.remove-from-queue(mapped-idx);
-                                }
-                                open_context_menu(gx, gy) => {
-                                    root.context_menu_song = mapped-song;
-                                    root.context_menu_model_idx = mapped-idx;
-                                    root.context_menu_is_autoplay = false;
-                                    queue_context_menu.show_at(
-                                        gx - queue_context_menu.absolute-position.x,
-                                        gy - queue_context_menu.absolute-position.y);
-                                }
+                        IconButton {
+                            accessible-label: @tr("Devices");
+                            icon_source: @image-url("../icons/lan_sync.svg");
+                            icon_size: Theme.iconSizeMd;
+                            active: LanSyncState.has_online_peers;
+                            clicked => {
+                                LanSyncState.show_devices_modal = true;
                             }
                         }
+                    }
 
-                        if (index == QueuePageProps.queue.length): HorizontalLayout {
-                            height: Theme.sizeXl;
-                            padding-right: Theme.paddingSm;
-                            spacing: Theme.spacingMd;
-
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-
-                                Rectangle {
-                                    height: Theme.borderWidth;
-                                    background: Theme.textSecondary.transparentize(0.6);
-                                }
-                            }
-
-                            Text {
-                                text: @tr("Auto-play Queue");
-                                font-size: Theme.caption;
-                                font-weight: 600;
-                                color: Theme.textSecondary;
-                                vertical-alignment: center;
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-
-                                Rectangle {
-                                    height: Theme.borderWidth;
-                                    background: Theme.textSecondary.transparentize(0.6);
-                                }
+                    PillButton {
+                        text: @tr("Save as playlist");
+                        clicked => {
+                            if (QueuePageProps.queue.length > 0) {
+                                SavePlaylistState.songs = QueuePageProps.queue;
+                                SavePlaylistState.show_modal = true;
                             }
                         }
+                    }
 
-                        if (index > QueuePageProps.queue.length): VerticalLayout {
-                            padding-right: Theme.paddingSm;
+                    PillButton {
+                        text: @tr("Clear");
+                        clicked => {
+                            AppCallbacks.clear-queue();
+                        }
+                    }
+                }
 
-                            property <int> autoplay-idx: index - QueuePageProps.queue.length - 1;
+                Rectangle {
+                    vertical-stretch: 1;
 
-                            QueueListItem {
-                                song: QueuePageProps.autoplay_queue[autoplay-idx];
-                                item-idx: autoplay-idx;
-                                model-idx: autoplay-idx;
-                                is-active: false;
-                                draggable: true;
-                                accept-drop: true;
-                                drag-prefix: "autoplay:";
+                    list-view := ListView {
+                        width: 100%;
+                        height: 100%;
+                        horizontal-scrollbar-policy: always-off;
 
-                                clicked => {
-                                    AppCallbacks.play-autoplay-index(autoplay-idx);
+                        for index in (QueuePageProps.queue.length + (QueuePageProps.autoplay_queue.length > 0 ? 1 + QueuePageProps.autoplay_queue.length : 0)): VerticalLayout {
+                            height: index == QueuePageProps.queue.length ? Theme.sizeXl : (Theme.songListItemHeight + Theme.paddingSm);
+                            if (index < QueuePageProps.queue.length): VerticalLayout {
+                                padding-right: Theme.paddingSm;
+
+                                property <int> mapped-idx: root.get-mapped-idx(index, root.drag-source-idx, root.drag-target-idx);
+                                property <SongModel> mapped-song: QueuePageProps.queue[mapped-idx];
+
+                                QueueListItem {
+                                    song: mapped-song;
+                                    item-idx: index;
+                                    model-idx: mapped-idx;
+                                    is-active: mapped-idx == QueuePageProps.active-idx;
+                                    is-ghost: mapped-idx == root.drag-source-idx && index == root.drag-target-idx;
+                                    drag-source-idx <=> root.drag-source-idx;
+                                    drag-target-idx <=> root.drag-target-idx;
+                                    drag-mouse-y <=> root.drag-mouse-y;
+
+                                    drag-hover(src, target, local_y) => {
+                                        root.drag-source-idx = src;
+                                        root.drag-target-idx = target;
+                                        root.drag-mouse-y = target * (Theme.songListItemHeight + Theme.paddingSm) + local_y + list-view.content-y;
+                                    }
+
+                                    clicked => {
+                                        AppCallbacks.play-queue-index(mapped-idx);
+                                    }
+                                    remove-clicked => {
+                                        AppCallbacks.remove-from-queue(mapped-idx);
+                                    }
+                                    open_context_menu(gx, gy) => {
+                                        root.context_menu_song = mapped-song;
+                                        root.context_menu_model_idx = mapped-idx;
+                                        root.context_menu_is_autoplay = false;
+                                        queue_context_menu.show_at(
+                                            gx - queue_context_menu.absolute-position.x,
+                                            gy - queue_context_menu.absolute-position.y);
+                                    }
                                 }
-                                remove-clicked => {
-                                    AppCallbacks.remove-from-autoplay-queue(autoplay-idx);
+                            }
+
+                            if (index == QueuePageProps.queue.length): HorizontalLayout {
+                                height: Theme.sizeXl;
+                                padding-right: Theme.paddingSm;
+                                spacing: Theme.spacingMd;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+
+                                    Rectangle {
+                                        height: Theme.borderWidth;
+                                        background: rgba(255, 255, 255, 0.25);
+                                    }
                                 }
-                                open_context_menu(gx, gy) => {
-                                    root.context_menu_song = QueuePageProps.autoplay_queue[autoplay-idx];
-                                    root.context_menu_model_idx = autoplay-idx;
-                                    root.context_menu_is_autoplay = true;
-                                    queue_context_menu.show_at(
-                                        gx - queue_context_menu.absolute-position.x,
-                                        gy - queue_context_menu.absolute-position.y);
+
+                                Text {
+                                    text: @tr("Auto-play Queue");
+                                    font-size: Theme.caption;
+                                    font-weight: 600;
+                                    color: rgba(255, 255, 255, 0.68);
+                                    vertical-alignment: center;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+
+                                    Rectangle {
+                                        height: Theme.borderWidth;
+                                        background: rgba(255, 255, 255, 0.25);
+                                    }
+                                }
+                            }
+
+                            if (index > QueuePageProps.queue.length): VerticalLayout {
+                                padding-right: Theme.paddingSm;
+
+                                property <int> autoplay-idx: index - QueuePageProps.queue.length - 1;
+
+                                QueueListItem {
+                                    song: QueuePageProps.autoplay_queue[autoplay-idx];
+                                    item-idx: autoplay-idx;
+                                    model-idx: autoplay-idx;
+                                    is-active: false;
+                                    draggable: true;
+                                    accept-drop: true;
+                                    drag-prefix: "autoplay:";
+
+                                    clicked => {
+                                        AppCallbacks.play-autoplay-index(autoplay-idx);
+                                    }
+                                    remove-clicked => {
+                                        AppCallbacks.remove-from-autoplay-queue(autoplay-idx);
+                                    }
+                                    open_context_menu(gx, gy) => {
+                                        root.context_menu_song = QueuePageProps.autoplay_queue[autoplay-idx];
+                                        root.context_menu_model_idx = autoplay-idx;
+                                        root.context_menu_is_autoplay = true;
+                                        queue_context_menu.show_at(
+                                            gx - queue_context_menu.absolute-position.x,
+                                            gy - queue_context_menu.absolute-position.y);
+                                    }
                                 }
                             }
                         }

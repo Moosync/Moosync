@@ -131,6 +131,15 @@ rust_library(
         "@crates//:url",
     ] + select({
         "@platforms//os:android": ["@crates//:jni"],
+        "@platforms//os:ios": [
+            "//core/ios_bridge",
+            "@crates//:ar",
+            "@crates//:libloading",
+            "@crates//:lzma-rust2",
+            "@crates//:roxmltree",
+            "@crates//:tar",
+            "@crates//:zip",
+        ],
         "//conditions:default": [
             "@crates//:ar",
             "@crates//:libloading",

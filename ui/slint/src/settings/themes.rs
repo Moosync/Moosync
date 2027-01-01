@@ -150,9 +150,9 @@ fn mark_system_inset_override(constant_name: &str) {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 theme_macro::generate_theme_ui_helpers!("ui/slint/src/constants.slint");
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 theme_macro::generate_theme_ui_helpers!("ui/slint/src/constants_mobile.slint");
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -369,7 +369,7 @@ impl ThemesPageHandler {
             }
         };
 
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         theme_macro::generate_theme_apply!(
             "ui/slint/src/constants.slint",
             theme_global,
@@ -377,7 +377,7 @@ impl ThemesPageHandler {
             set_color,
             set_length
         );
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         theme_macro::generate_theme_apply!(
             "ui/slint/src/constants_mobile.slint",
             theme_global,

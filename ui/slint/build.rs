@@ -7,10 +7,10 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_bundled_translations("locales")
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
-    let is_android = env::var("CARGO_CFG_TARGET_OS")
-        .map(|s| s == "android")
+    let is_mobile = env::var("CARGO_CFG_TARGET_OS")
+        .map(|s| s == "android" || s == "ios")
         .unwrap_or(false);
-    let default_entry = if is_android {
+    let default_entry = if is_mobile {
         "src/app_mobile.slint".to_string()
     } else {
         "src/app.slint".to_string()

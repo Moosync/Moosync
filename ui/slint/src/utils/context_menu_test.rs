@@ -1,20 +1,24 @@
 use rstest::rstest;
-use slint::{ComponentHandle, Model, ModelRc};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use songs_proto::moosync::types::{
+    GetSongOptions, InnerSong, PlaybackSource, Playlist, SearchableSong, Song, SongType,
+};
 use tracing_test::traced_test;
 
 use super::{
-    ACTION_ADD_TO_PLAYLIST_NEW, ACTION_ADD_TO_QUEUE, ACTION_CLEAR_QUEUE_AND_PLAY, ACTION_PLAY_NEXT,
-    ACTION_PLAY_NOW, ACTION_REMOVE_FROM_PLAYLIST, PREFIX_ADD_TO_PLAYLIST, PREFIX_EXTENSION,
-    PREFIX_GOTO_ALBUM, PREFIX_GOTO_ARTIST, PREFIX_TOGGLE_EXTENSION, build_album_context_menu_items,
-    build_artist_context_menu_items, build_genre_context_menu_items,
-    build_playlist_context_menu_items, build_queue_context_menu_items,
-    build_song_context_menu_items, dispatch_album_context_action, dispatch_artist_context_action,
-    dispatch_genre_context_action, handle_extension_context_action,
-    handle_toggle_extension_context_action,
+    ACTION_ADD_TO_LIBRARY, ACTION_ADD_TO_PLAYLIST_NEW, ACTION_ADD_TO_QUEUE,
+    ACTION_CLEAR_QUEUE_AND_PLAY, ACTION_PLAY_NEXT, ACTION_PLAY_NOW, ACTION_REMOVE_FROM_PLAYLIST,
+    PREFIX_ADD_TO_PLAYLIST, PREFIX_EXTENSION, PREFIX_GOTO_ALBUM, PREFIX_GOTO_ARTIST,
+    PREFIX_TOGGLE_EXTENSION, build_album_context_menu_items, build_artist_context_menu_items,
+    build_genre_context_menu_items, build_playlist_context_menu_items,
+    build_queue_context_menu_items, build_song_context_menu_items, dispatch_album_context_action,
+    dispatch_artist_context_action, dispatch_genre_context_action,
+    handle_extension_context_action, handle_toggle_extension_context_action,
 };
 use crate::{
     AlbumContentPageProps, AlbumModel, AppCallbacks, AppProps, ArtistContentPageProps, ArtistModel,
-    ExtensionProviderItem, GenreModel, MainWindow, Pages, PlaylistContentPageProps, PlaylistModel,
+    ContextMenuItem, ExtensionProviderItem, GenreModel, MainWindow, Pages,
+    PlaylistContentPageProps, PlaylistModel, PlaylistsPageProps, SongModel,
     test_utils::{TestSlintSmContext, main_window, state_manager_fixture},
 };
 
@@ -32,7 +36,7 @@ async fn test_build_song_context_menu_items(
 
     let items = build_song_context_menu_items(&main_window, state_manager.clone(), &song_models);
 
-    assert_eq!(items.row_count(), 4);
+    assert_eq!(items.row_count(), 5);
     for i in 0..items.row_count() {
         let item = items.row_data(i).unwrap();
         assert!(item.icon.size().width > 0);
@@ -56,10 +60,10 @@ async fn test_build_queue_context_menu_items(
     let autoplay_items =
         build_queue_context_menu_items(&main_window, state_manager, &song_models, 0, true);
 
-    assert_eq!(items.row_count(), 2);
-    assert_eq!(autoplay_items.row_count(), 3);
+    assert_eq!(items.row_count(), 3);
+    assert_eq!(autoplay_items.row_count(), 4);
     assert_eq!(
-        autoplay_items.row_data(2).unwrap().action_id.as_str(),
+        autoplay_items.row_data(3).unwrap().action_id.as_str(),
         "not_interested"
     );
 }
@@ -202,7 +206,7 @@ async fn test_build_playlist_context_menu_items(
 
     let items = build_playlist_context_menu_items(&main_window, state_manager, &playlist_models);
 
-    assert_eq!(items.row_count(), 3);
+    assert_eq!(items.row_count(), 2);
 }
 
 #[rstest]
@@ -281,9 +285,9 @@ async fn test_build_entity_context_menu_items(
         build_artist_context_menu_items(&main_window, &state_manager, &artist_models);
     let genre_items = build_genre_context_menu_items(&main_window, &state_manager, &genre_models);
 
-    assert_eq!(album_items.row_count(), 4);
-    assert_eq!(artist_items.row_count(), 4);
-    assert_eq!(genre_items.row_count(), 4);
+    assert_eq!(album_items.row_count(), 5);
+    assert_eq!(artist_items.row_count(), 5);
+    assert_eq!(genre_items.row_count(), 5);
 }
 
 #[rstest]
@@ -547,4 +551,231 @@ async fn test_handle_toggle_extension_context_action_toggles_active_page_provide
         *captured.borrow(),
         Some(("app.moosync.ext_toggle".to_string(), true))
     );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_populate_navigation_items_uses_name_fallback_without_ids(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let artist_one = ArtistModel {
+        title: "The Chainsmokers".into(),
+        ..Default::default()
+    };
+    let artist_two = ArtistModel {
+        title: "ROZES".into(),
+        ..Default::default()
+    };
+    let song = crate::SongModel {
+        id: "explore_1".into(),
+        title: "Roses".into(),
+        album_name: "Bouquet".into(),
+        artists: ModelRc::new(slint::VecModel::from(vec![artist_one, artist_two])),
+        ..Default::default()
+    };
+    let song_models = ModelRc::new(slint::VecModel::from(vec![song]));
+
+    let items = build_song_context_menu_items(&main_window, sm, &song_models);
+
+    let album_item = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id.starts_with(PREFIX_GOTO_ALBUM))
+        .unwrap();
+    let artist_menu = (0..items.row_count())
+        .filter_map(|i| items.row_data(i))
+        .find(|item| item.action_id == super::ACTION_GOTO_ARTIST)
+        .unwrap();
+    assert_eq!(album_item.action_id.as_str(), "goto_album:name:Bouquet");
+    assert_eq!(artist_menu.sub_items.row_count(), 2);
+    assert_eq!(
+        artist_menu
+            .sub_items
+            .row_data(0)
+            .unwrap()
+            .action_id
+            .as_str(),
+        "goto_artist:name:The Chainsmokers"
+    );
+    assert_eq!(
+        artist_menu
+            .sub_items
+            .row_data(1)
+            .unwrap()
+            .action_id
+            .as_str(),
+        "goto_artist:name:ROZES"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_resolve_goto_album_and_artist_preserve_remote_metadata(
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let db = sm.get_database();
+    let remote_song = songs_proto::moosync::types::Song {
+        song: Some(songs_proto::moosync::types::InnerSong {
+            id: Some("taste_1".into()),
+            title: Some("Roses".into()),
+            extension: Some("app.moosync.taste_explorer".into()),
+            song_cover_path_high: Some("https://example.com/roses.jpg".into()),
+            ..Default::default()
+        }),
+        album: Some(songs_proto::moosync::types::Album {
+            album_name: Some("Bouquet".into()),
+            ..Default::default()
+        }),
+        artists: vec![songs_proto::moosync::types::Artist {
+            artist_name: Some("The Chainsmokers".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let resolved_album =
+        super::resolve_goto_album(&db, "name:Bouquet", std::slice::from_ref(&remote_song)).await;
+    let resolved_artist =
+        super::resolve_goto_artist(&db, "name:The Chainsmokers", &[remote_song]).await;
+
+    assert_eq!(resolved_album.album_name.as_deref(), Some("Bouquet"));
+    assert_eq!(
+        resolved_album.album_artist.as_deref(),
+        Some("The Chainsmokers")
+    );
+    assert_eq!(
+        resolved_album.album_coverpath_high.as_deref(),
+        Some("https://example.com/roses.jpg")
+    );
+    assert_eq!(
+        resolved_album.extension.as_deref(),
+        Some("app.moosync.taste_explorer")
+    );
+    assert_eq!(
+        resolved_artist.artist_name.as_deref(),
+        Some("The Chainsmokers")
+    );
+    assert_eq!(
+        resolved_artist.extension.as_deref(),
+        Some("app.moosync.taste_explorer")
+    );
+}
+
+#[rstest]
+#[tokio::test]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+async fn test_add_to_library_menu_visibility_and_action(
+    main_window: MainWindow,
+    state_manager_fixture: TestSlintSmContext,
+) {
+    let TestSlintSmContext { sm, .. } = state_manager_fixture;
+    let remote_song = Song {
+        song: Some(InnerSong {
+            id: Some("spotify:track:lib_1".to_string()),
+            title: Some("Remote Library Track".to_string()),
+            r#type: SongType::Url as i32,
+            extension: Some("app.moosync.spotify".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let local_song = Song {
+        song: Some(InnerSong {
+            id: Some("local_1".to_string()),
+            title: Some("Local Track".to_string()),
+            path: Some("/music/local.mp3".to_string()),
+            r#type: SongType::Local as i32,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let remote_models = ModelRc::new(VecModel::from(vec![SongModel::from(remote_song.clone())]));
+    let local_models = ModelRc::new(VecModel::from(vec![SongModel::from(local_song)]));
+
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::Search);
+    let search_remote_items =
+        super::build_song_context_menu_items(&main_window, sm.clone(), &remote_models);
+    let search_local_items =
+        super::build_song_context_menu_items(&main_window, sm.clone(), &local_models);
+
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::AllSongs);
+    let all_songs_remote_items =
+        super::build_song_context_menu_items(&main_window, sm.clone(), &remote_models);
+
+    main_window
+        .global::<AppProps>()
+        .set_active_page(Pages::PlaylistContent);
+    main_window
+        .global::<PlaylistsPageProps>()
+        .set_selected_playlist(PlaylistModel {
+            id: "remote_pl_1".into(),
+            title: "Remote Mix".into(),
+            extension: "app.moosync.spotify".into(),
+            ..Default::default()
+        });
+    let playlist_remote_items =
+        super::build_song_context_menu_items(&main_window, sm.clone(), &remote_models);
+
+    super::execute_song_context_action_with_origin(
+        main_window.as_weak(),
+        sm.clone(),
+        vec![remote_song],
+        ACTION_ADD_TO_LIBRARY,
+        PlaybackSource::Playlist,
+    )
+    .await;
+
+    let has_action = |items: &ModelRc<ContextMenuItem>| {
+        (0..items.row_count()).any(|idx| {
+            items
+                .row_data(idx)
+                .is_some_and(|item| item.action_id == ACTION_ADD_TO_LIBRARY)
+        })
+    };
+    let db = sm.get_database();
+    let library_songs = db
+        .get_songs_by_options(GetSongOptions {
+            song: Some(SearchableSong {
+                show_in_library: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let saved_playlists = db
+        .get_playlists(
+            Playlist {
+                playlist_id: Some("remote_pl_1".to_string()),
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
+    let linked_songs = db.get_playlist_songs("remote_pl_1").await.unwrap();
+
+    assert!(has_action(&search_remote_items));
+    assert!(!has_action(&search_local_items));
+    assert!(!has_action(&all_songs_remote_items));
+    assert!(has_action(&playlist_remote_items));
+    assert_eq!(library_songs.len(), 1);
+    assert_eq!(
+        library_songs[0].song.as_ref().and_then(|s| s.id.as_deref()),
+        Some("spotify:track:lib_1")
+    );
+    assert_eq!(saved_playlists.len(), 1);
+    assert_eq!(saved_playlists[0].playlist_name, "Remote Mix");
+    assert_eq!(linked_songs.len(), 1);
 }

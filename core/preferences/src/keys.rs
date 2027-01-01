@@ -72,8 +72,8 @@ impl PreferencePlatform {
     pub fn is_supported(self) -> bool {
         match self {
             Self::All => true,
-            Self::Desktop => !cfg!(target_os = "android"),
-            Self::Mobile => cfg!(target_os = "android"),
+            Self::Desktop => !cfg!(any(target_os = "android", target_os = "ios")),
+            Self::Mobile => cfg!(any(target_os = "android", target_os = "ios")),
         }
     }
 }
@@ -431,7 +431,7 @@ define_preferences! {
     AUTOPLAY_WEIGHT = "autoplay_weight" => {
         type: NumberInputGroup,
         title: "Auto-play Queue Weight (%)",
-        subtitle: "Probability (0-100%) of picking a song from the auto-play queue instead of the normal queue",
+        subtitle: "Probability (0-100%) of playing an auto-play song before your queue finishes",
         validation: ">= 0 && <= 100",
         default_number: 50.0,
     };

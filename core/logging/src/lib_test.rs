@@ -4,7 +4,7 @@ use rstest::rstest;
 use tempdir::TempDir;
 use tracing_test::traced_test;
 
-use crate::{LogController, ProfilingMode, toggle_tracy_profiling_with};
+use crate::{LogController, ProfilingMode, build_env_filter, toggle_tracy_profiling_with};
 
 #[rstest]
 #[traced_test]
@@ -188,4 +188,22 @@ fn test_ui_log_layer_captures_structured_entries_only_when_reloaded() {
     assert_eq!(entry.origin, "Extension (spotify)");
     assert_eq!(entry.crate_name, "logging");
     assert!(entry.message.contains("Playback started"));
+}
+
+#[rstest]
+#[case("info")]
+#[case("debug,winit=trace")]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_build_env_filter_quiets_winit_on_ios(#[case] level: &str) {
+    let filter = build_env_filter(level).unwrap().to_string();
+
+    assert!(filter.contains("winit::platform_impl::ios=error"));
+}
+
+#[rstest]
+#[traced_test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_build_env_filter_rejects_invalid_levels() {
+    assert!(build_env_filter("winit=loudest").is_err());
 }

@@ -90,6 +90,41 @@ fn test_analytics_session_neither_skipped_nor_completed_between_15s_and_60_perce
 
 #[test]
 #[tracing::instrument(level = "debug", skip_all)]
+fn test_analytics_session_force_skipped_overrides_play_time() {
+    let start = Instant::now();
+    let mut session = make_session(make_song("s4", 100), 1000, true, start);
+    session.mark_skipped();
+    let end = start + Duration::from_secs(80);
+
+    let (listened, completed, skipped) = session.finalize(end);
+
+    assert!((listened - 80.0).abs() < 0.01);
+    assert!(!completed);
+    assert!(skipped);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
+fn test_analytics_session_split_for_replay_keeps_origin_and_restarts() {
+    let start = Instant::now();
+    let mut session = make_session(make_song("s5", 100), 1000, true, start);
+    session.source = PlaybackSource::Search;
+
+    let finished = session.split_for_replay(true, start + Duration::from_secs(70), 1070);
+    let (listened, completed, _) = finished.unwrap().finalize(start + Duration::from_secs(90));
+    assert!((listened - 70.0).abs() < 0.01);
+    assert!(completed);
+    assert!(session.replayed);
+    assert_eq!(session.source, PlaybackSource::Search);
+    assert_eq!(session.started_at, 1070);
+
+    let too_short = session.split_for_replay(true, start + Duration::from_secs(72), 1072);
+    assert!(too_short.is_none());
+    assert!(session.replayed);
+}
+
+#[test]
+#[tracing::instrument(level = "debug", skip_all)]
 fn test_session_id_tracker_persists_and_bumps_after_gap() {
     let mut tracker = SessionIdTracker::from_latest(Some((7, 10_000)));
 

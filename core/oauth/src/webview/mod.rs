@@ -10,7 +10,7 @@ mod script_test;
 #[cfg(test)]
 mod validation_test;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use context::desktop::run_desktop_helper_from_stdio;
 pub use models::{
     CapturedKeyRecord, WebviewKeyRule, WebviewLoginResult, WebviewLoginSpec, WebviewStorageType,

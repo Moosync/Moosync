@@ -117,6 +117,36 @@ platform(
     visibility = ["//visibility:public"],
 )
 
+platform(
+    name = "ios_arm64",
+    parents = ["@apple_support//platforms:ios_arm64"],
+    visibility = ["//visibility:public"],
+)
+
+platform(
+    name = "ios_sim_arm64",
+    parents = ["@apple_support//platforms:ios_sim_arm64"],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "ios_device_config",
+    constraint_values = [
+        "@platforms//os:ios",
+        "@apple_support//constraints:device",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "ios_simulator_config",
+    constraint_values = [
+        "@platforms//os:ios",
+        "@apple_support//constraints:simulator",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "libwindows_0_42_2",
     srcs = ["@crates__windows_x86_64_gnu-0.42.2//:lib/libwindows.a"],
@@ -209,6 +239,7 @@ test_suite(
         "//core/extensions:extensions_test",
         "//core/file_scanner:file_scanner_test",
         "//core/image_utils:image_utils_test",
+        "//core/lan_sync:lan_sync_test",
         "//core/logging:logging_test",
         "//core/mpris:mpris_test",
         "//core/oauth:oauth_test",

@@ -7,11 +7,11 @@ use {
     types::android::AndroidJNIContext,
 };
 
-#[cfg(not(any(target_os = "windows", target_os = "android")))]
+#[cfg(not(any(target_os = "windows", target_os = "android", target_os = "ios")))]
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn main() {
     if std::env::args_os().any(|arg| arg == "--internal-webview-login") {
         std::process::exit(oauth::webview::run_desktop_helper_from_stdio());
@@ -22,6 +22,9 @@ fn main() {
 
     run();
 }
+
+#[cfg(target_os = "ios")]
+fn main() { run(); }
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]

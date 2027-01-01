@@ -46,12 +46,20 @@ configure_make(
             "--host=aarch64-linux-android",
             "CPPFLAGS=--target=aarch64-linux-android31",
         ],
+        "@platforms//os:ios": [
+            "--host=aarch64-apple-darwin",
+            # The toolchain's flags are for libtool, not for ar.
+            "AR_FLAGS=cr",
+        ],
         "//tools/toolchains/mingw:windows_mingw": [
             "--host=x86_64-w64-mingw32",
         ],
         "//conditions:default": [],
     }),
     env = select({
+        "@platforms//os:ios": {
+            "AR": "",
+        },
         "@platforms//os:macos": {
             "AR": "",
         },

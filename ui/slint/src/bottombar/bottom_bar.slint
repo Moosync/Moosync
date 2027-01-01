@@ -6,6 +6,7 @@ import { Theme } from "../constants.slint";
 import { IconButton } from "../common/icon_button.slint";
 import { QueuePageProps } from "../main_content/queue_props.slint";
 import { AppCallbacks } from "../callbacks.slint";
+import { LanSyncState } from "../settings/lan_sync_props.slint";
 
 export component BottomBar inherits Rectangle {
     height: Theme.bottombarHeight;
@@ -53,6 +54,26 @@ export component BottomBar inherits Rectangle {
                 spacing: Theme.spacingXs;
                 // Right: Volume Slider Controls
                 VolumeControl { }
+
+                VerticalLayout {
+                    alignment: center;
+                    padding-bottom: Theme.spacingXs;
+                    padding-top: Theme.spacingXs / 2;
+
+                    IconButton {
+                        accessible-label: @tr("Devices");
+                        icon_source: @image-url("../icons/lan_sync.svg");
+                        icon_width: Theme.playbackControlsIconSize;
+                        icon_height: Theme.playbackControlsIconSize;
+                        active: LanSyncState.has_online_peers;
+                        width: Theme.playbackButtonSize;
+                        height: Theme.playbackButtonSize;
+                        border-radius: Theme.playbackButtonSize / 2;
+                        clicked => {
+                            LanSyncState.show_devices_modal = true;
+                        }
+                    }
+                }
 
                 VerticalLayout {
                     alignment: center;

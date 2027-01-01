@@ -14,9 +14,10 @@ export component SongDetails inherits HorizontalLayout {
         coverPathLow: @image-url("../icons/song_default.svg"),
     };
 
-    // High res cover image needs to be dynamically fetched with default fallback
+    // High res cover image needs to be dynamically fetched with low-res fallback while loading
+    property <image> fetched-high: (CoverHelper.cover_revision >= 0 && song.coverPathHigh.width == 0 && (song.coverPathUrlHigh != "" || song.coverPathUrlLow != "")) ? CoverHelper.fetch_cover_high(song) : song.coverPathHigh;
     property <image> cover-image: Utils.load_image_or_default(
-        song.coverPathHigh.width > 0 ? song.coverPathHigh : (song.id != "" ? CoverHelper.fetch_cover_high(song) : song.coverPathLow),
+        root.fetched-high.width > 0 ? root.fetched-high : song.coverPathLow,
         DefaultIconType.Song,
     );
 
@@ -33,7 +34,7 @@ export component SongDetails inherits HorizontalLayout {
             width: parent.visible-width;
             alignment: start;
 
-            Rectangle {
+            cover_box := Rectangle {
                 width: Theme.songDetailsThumbnailSize;
                 height: Theme.songDetailsThumbnailSize;
                 border-radius: Theme.borderRadiusLg;

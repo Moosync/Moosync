@@ -31,7 +31,10 @@ impl EntityListProvider for ArtistListProvider {
     async fn fetch_entities(state_manager: &StateManager) -> Result<Vec<Artist>, UiError> {
         tracing::debug!("Fetching artists from database");
         let database = state_manager.get_database();
-        Ok(database.get_artists(Artist::default(), false).await?)
+        database
+            .get_artists(Artist::default(), false)
+            .await
+            .map_err(|e| e.into())
     }
 }
 

@@ -266,48 +266,50 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
         let state_manager = self.state_manager.clone();
 
         while let Some(item) = stream.next().await {
-            let Some((detail, result)) = item else {
-                continue;
-            };
-            any_started = true;
-            match result {
-                Ok((songs, next_token)) => {
-                    let pagination = pagination.clone();
-                    let package_name = detail.package_name.clone();
-                    let state_manager_ui = state_manager.clone();
-                    let _ = weak.upgrade_in_event_loop(move |window| {
+            if let Some((detail, result)) = item {
+                any_started = true;
+                match result {
+                    Ok((songs, next_token)) => {
+                        let pagination = pagination.clone();
+                        let package_name = detail.package_name.clone();
+                        let state_manager_ui = state_manager.clone();
+                        let _ = weak.upgrade_in_event_loop(move |window| {
+                            let is_loading = {
+                                let mut guard = pagination.lock().unwrap();
+                                if !guard.contains_extension(&package_name) {
+                                    return;
+                                }
+                                guard.update_after_fetch(&package_name, next_token);
+                                guard.is_any_loading()
+                            };
+
+                            let mut current = P::get_songs(&window);
+                            append_deduplicated_songs(
+                                &mut current,
+                                map_songs_to_models(songs, Some(&detail)),
+                            );
+                            let model = make_lazy_song_model(&window, &state_manager_ui, current);
+                            P::set_songs(&window, model);
+                            P::set_loading(&window, is_loading);
+                        });
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            "Failed to fetch songs from extension {}: {:?}",
+                            detail.package_name,
+                            error
+                        );
                         let is_loading = {
                             let mut guard = pagination.lock().unwrap();
-                            if !guard.contains_extension(&package_name) {
-                                return;
-                            }
-                            guard.update_after_fetch(&package_name, next_token);
+                            guard.remove_extension(&detail.package_name);
                             guard.is_any_loading()
                         };
-
-                        let mut current = P::get_songs(&window);
-                        current.extend(map_songs_to_models(songs, Some(&detail)));
-                        let model = make_lazy_song_model(&window, &state_manager_ui, current);
-                        P::set_songs(&window, model);
-                        P::set_loading(&window, is_loading);
-                    });
-                }
-                Err(error) => {
-                    tracing::error!(
-                        "Failed to fetch songs from extension {}: {:?}",
-                        detail.package_name,
-                        error
-                    );
-                    let is_loading = {
-                        let mut guard = pagination.lock().unwrap();
-                        guard.remove_extension(&detail.package_name);
-                        guard.is_any_loading()
-                    };
-                    let package_name = detail.package_name;
-                    let _ = weak.upgrade_in_event_loop(move |window| {
-                        P::update_extensions_enabled(&window, &package_name, false);
-                        P::set_loading(&window, is_loading);
-                    });
+                        let package_name = detail.package_name;
+                        let _ = weak.upgrade_in_event_loop(move |window| {
+                            P::update_extensions_enabled(&window, &package_name, false);
+                            P::set_loading(&window, is_loading);
+                        });
+                    }
                 }
             }
         }
@@ -332,12 +334,13 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             .await;
 
         let mut stream = active_exts.with(|ext| {
-            let entity = entity.clone();
-            let page_token = extensions_to_fetch.get(ext.get_package_name()).cloned();
+            let pkg = ext.get_package_name();
+            let target_entity = entity.clone();
+            let page_token = extensions_to_fetch.get(pkg).cloned();
             async move {
                 let page_token = page_token?;
                 let detail = ext.get_extension_detail();
-                let result = P::fetch_extension_songs(&ext, entity, page_token).await;
+                let result = P::fetch_extension_songs(&ext, target_entity, page_token).await;
                 Some((detail, result))
             }
             .in_current_span()
@@ -375,7 +378,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             };
 
             let mut current = P::get_songs(&window);
-            current.extend(map_songs_to_models(songs, Some(&detail)));
+            append_deduplicated_songs(&mut current, map_songs_to_models(songs, Some(&detail)));
             let model = make_lazy_song_model(&window, &state_manager_ui, current);
             P::set_songs(&window, model);
             P::set_loading(&window, is_loading);
@@ -481,7 +484,16 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
                         queue.play_now_with_origin(initial_songs, origin).await;
                     }
                     SongDetailAction::AddToQueue => {
+                        let count = initial_songs.len();
                         queue.add_to_queue_with_origin(initial_songs, origin).await;
+                        if count > 0 {
+                            let msg = if count == 1 {
+                                "Added 1 song to queue".to_string()
+                            } else {
+                                format!("Added {count} songs to queue")
+                            };
+                            crate::show_toast(&weak, msg);
+                        }
                     }
                 }
 
@@ -583,7 +595,7 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             return;
         };
         let (entity, extension) = P::get_entity(&main_window);
-        P::set_loading(&main_window, !extension.is_empty());
+        P::set_loading(&main_window, true);
 
         let state_manager = self.state_manager.clone();
         let weak = self.weak.clone();
@@ -636,6 +648,54 @@ impl<P: EntitySongProvider> EntityContentCoordinator<P> {
             P::clear_ui(&main_window);
         }
     }
+}
+
+/// Appends `incoming` songs into `existing`, skipping tracks whose ID or
+/// normalized `(title, primary_artist)` already exists.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn append_deduplicated_songs(existing: &mut Vec<SongModel>, incoming: Vec<SongModel>) {
+    let mut seen_ids: HashSet<String> = existing
+        .iter()
+        .filter(|song| !song.id.is_empty())
+        .map(|song| song.id.to_string())
+        .collect();
+    let mut seen_keys: HashSet<(String, String)> = existing
+        .iter()
+        .filter(|song| !song.title.trim().is_empty())
+        .map(song_dedup_key)
+        .collect();
+
+    for song in incoming {
+        let id = song.id.to_string();
+        let has_id = !id.is_empty();
+        let key = song_dedup_key(&song);
+        let has_title = !key.0.is_empty();
+
+        let dup_id = has_id && seen_ids.contains(&id);
+        let dup_key = has_title && seen_keys.contains(&key);
+        if !dup_id && !dup_key {
+            if has_id {
+                seen_ids.insert(id);
+            }
+            if has_title {
+                seen_keys.insert(key);
+            }
+            existing.push(song);
+        }
+    }
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn song_dedup_key(song: &SongModel) -> (String, String) {
+    let title = song.title.trim().to_ascii_lowercase();
+    let primary_artist = song
+        .artists_str
+        .split(',')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    (title, primary_artist)
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

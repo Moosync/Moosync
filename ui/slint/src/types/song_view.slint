@@ -6,6 +6,7 @@ export struct LyricLineModel {
 export struct AlbumModel {
     id: string,
     title: string,
+    artist: string,
     songs_count: int,
     coverPath: image,
     coverPathUrl: string,
@@ -82,6 +83,7 @@ export struct SongModel {
 }
 
 export global CoverHelper {
+    in-out property <int> cover_revision: 0;
     pure callback fetch_cover_high(SongModel) -> image;
     pure callback fetch_cover_low(SongModel) -> image;
 }

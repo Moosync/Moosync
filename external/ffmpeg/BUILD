@@ -22,15 +22,36 @@ ANDROID_FFMPEG_ENV = {
     "PKG_CONFIG_SYSROOT_DIR": "",
 }
 
+IOS_FFMPEG_COMMON = [
+    "--target-os=darwin",
+    "--arch=arm64",
+    "--enable-cross-compile",
+    # Fills in the SDK path that the flags from Bazel's toolchain leave open.
+    "--cc=$$EXT_BUILD_ROOT/$(execpath @apple_support//crosstool:wrapped_clang)",
+    "--ld=$$EXT_BUILD_ROOT/$(execpath @apple_support//crosstool:wrapped_clang)",
+    "--enable-pic",
+    "--disable-audiotoolbox",
+    "--disable-videotoolbox",
+    "--disable-avfoundation",
+    "--disable-coreimage",
+    "--disable-indevs",
+    "--disable-outdevs",
+    "--extra-libs=\"-lvorbis -lvorbisenc -lvorbisfile -logg -lm -lpthread\"",
+]
+
 configure_make(
     name = "ffmpeg",
     args = select({
+        "@platforms//os:ios": [],
         "@platforms//os:macos": [],
         "//conditions:default": ["-j"],
     }),
     build_data = [
         "@nasm//:nasm",
-    ],
+    ] + select({
+        "@platforms//os:ios": ["@apple_support//crosstool:wrapped_clang"],
+        "//conditions:default": [],
+    }),
     configure_in_place = True,
     configure_options = [
         "--disable-everything",
@@ -111,6 +132,7 @@ configure_make(
         ],
         "//:android_x86_64_config": ANDROID_FFMPEG_ANDROID_COMMON + ["--arch=x86_64"],
         "//:android_arm64_config": ANDROID_FFMPEG_ANDROID_COMMON + ["--arch=aarch64"],
+        "@platforms//os:ios": IOS_FFMPEG_COMMON,
         "//conditions:default": [
             # Required so static archives can be linked into PIE executables (modern gcc default).
             "--enable-pic",

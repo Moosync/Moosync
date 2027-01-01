@@ -22,6 +22,8 @@ export component PlaylistContent inherits Rectangle {
             title: PlaylistsPageProps.selected-playlist.title,
             coverPathHigh: PlaylistsPageProps.selected-playlist.coverPath,
             coverPathLow: PlaylistsPageProps.selected-playlist.coverPath,
+            coverPathUrlHigh: PlaylistsPageProps.selected-playlist.coverPathUrl,
         };
+        empty_text: @tr("No playable music tracks found in this playlist");
     }
 }

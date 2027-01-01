@@ -11,10 +11,13 @@ export component LyricsView inherits HorizontalLayout {
     in property <bool> is_synced: QueuePageProps.is_synced;
     in property <bool> lyrics_loading: QueuePageProps.lyrics_loading;
     in property <bool> has_lyrics: QueuePageProps.has_lyrics;
+    in property <bool> fill_width: false;
 
     alignment: start;
     spacing: Theme.spacingMd;
-    width: WindowInfo.window-size > WindowInfo.md ? Theme.songDetailsThumbnailSize : 0px;
+    horizontal-stretch: root.fill_width ? 1 : 0;
+    min-width: root.fill_width ? 240px : (WindowInfo.window-size > WindowInfo.md ? Theme.songDetailsThumbnailSize : 0px);
+    max-width: root.fill_width ? 10000px : Theme.songDetailsThumbnailSize;
     visible: WindowInfo.window-size > WindowInfo.md;
 
     pure function get_line_opacity(idx: int, active_idx: int) -> float {
@@ -140,7 +143,7 @@ export component LyricsView inherits HorizontalLayout {
                 }
             }
 
-            HorizontalLayout {
+            if (!root.fill_width): HorizontalLayout {
                 spacing: Theme.spacingSm;
                 alignment: end;
 
@@ -264,10 +267,11 @@ export component LyricsView inherits HorizontalLayout {
                         }
 
                         text: line.text;
-                        color: self.is_active ? Theme.accent : Theme.textPrimary;
-                        font-size: self.is_active ? Theme.modelTitle : Theme.body;
+                        color: self.is_active ? Theme.accent : #ffffff;
+                        font-size: root.fill_width ? (self.is_active ? 22px : 16px) : (self.is_active ? Theme.modelTitle : Theme.body);
                         font-weight: self.is_active ? 700 : 500;
                         opacity: root.get_line_opacity(idx, root.active_index);
+                        horizontal-alignment: root.fill_width ? center : left;
                         wrap: word-wrap;
 
                         animate color {
@@ -299,9 +303,10 @@ export component LyricsView inherits HorizontalLayout {
 
                     for line[idx] in root.lyrics_lines: Text {
                         text: line.text;
-                        color: Theme.textPrimary;
-                        font-size: Theme.body;
-                        opacity: 0.85;
+                        color: #ffffff;
+                        font-size: root.fill_width ? 16px : Theme.body;
+                        opacity: 0.88;
+                        horizontal-alignment: root.fill_width ? center : left;
                         wrap: word-wrap;
                     }
                 }
